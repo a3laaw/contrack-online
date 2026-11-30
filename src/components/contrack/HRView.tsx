@@ -60,6 +60,9 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { errMessage, type User } from "./contrack-types";
 import { cn } from "@/lib/utils";
 import { SearchableSelect } from "./SearchableSelect";
+import { RefSuggestInput } from "./RefSuggestInput";
+import { useRefItemsByKey, useRefLists } from "./use-ref-lists";
+import { activeNamesByListKey } from "@/lib/ref-suggest-core";
 import {
   ATTENDANCE_STATUSES,
   attendanceLabel,
@@ -890,6 +893,13 @@ function EmployeeDialog({
     queryFn: () => apiGet<{ methods: PaymentMethodItem[] }>("/api/payment-methods"),
     enabled: open,
   });
+
+  // اقتراحات القوائم المرجعية (1k) — القسم والأقسام · المسمى والوظائف — تُجلب عند الفتح حصراً
+  const listsQuery = useRefLists(open);
+  const deptItems = useRefItemsByKey(listsQuery.data?.lists, "departments");
+  const jobItems = useRefItemsByKey(listsQuery.data?.lists, "jobs");
+  const deptSuggestions = React.useMemo(() => activeNamesByListKey([{ key: "departments", items: deptItems }], "departments"), [deptItems]);
+  const jobSuggestions = React.useMemo(() => activeNamesByListKey([{ key: "jobs", items: jobItems }], "jobs"), [jobItems]);
   const methodOpts = React.useMemo(
     () => (methodsQuery.data?.methods ?? []).filter((m) => m.isActive).map((m) => ({ value: String(m.id), label: m.name })),
     [methodsQuery.data]
@@ -954,11 +964,23 @@ function EmployeeDialog({
           </div>
           <div className="space-y-1.5">
             <Label>المسمى الوظيفي</Label>
-            <Input value={form.jobTitle} onChange={set("jobTitle")} placeholder="محاسب / سكرتير / مساح…" />
+            <RefSuggestInput
+              value={form.jobTitle}
+              onChange={(v) => setForm((f) => ({ ...f, jobTitle: v }))}
+              suggestions={jobSuggestions}
+              placeholder="محاسب / سكرتير / مساح…"
+              aria-label="المسمى الوظيفي"
+            />
           </div>
           <div className="space-y-1.5">
             <Label>القسم</Label>
-            <Input value={form.department} onChange={set("department")} placeholder="الإدارة / الحسابات…" />
+            <RefSuggestInput
+              value={form.department}
+              onChange={(v) => setForm((f) => ({ ...f, department: v }))}
+              suggestions={deptSuggestions}
+              placeholder="الإدارة / الحسابات…"
+              aria-label="القسم"
+            />
           </div>
           <div className="space-y-1.5">
             <Label>الرقم المدني</Label>

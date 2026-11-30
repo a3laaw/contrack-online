@@ -23,6 +23,9 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiPatch, apiPost } from "./api";
 import type { Customer } from "./contrack-types";
 import { errMessage } from "./contrack-types";
+import { RefSuggestInput } from "./RefSuggestInput";
+import { useRefItemsByKey, useRefLists } from "./use-ref-lists";
+import { areaSuggestions, rootNameFor } from "@/lib/ref-suggest-core";
 
 export interface CustomerFormData {
   name: string;
@@ -96,6 +99,11 @@ export function CustomerFormDialog({
   const set = (key: keyof CustomerFormData) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
 
+  // ===== اقتراحات القوائم المرجعية (1k) — تُجلب عند فتح الحوار حصراً =====
+  const listsQuery = useRefLists(open);
+  const areaItems = useRefItemsByKey(listsQuery.data?.lists, "areas");
+  const areaSugg = React.useMemo(() => areaSuggestions(areaItems, form.governorate), [areaItems, form.governorate]);
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!form.name.trim()) throw new ApiError("اسم العميل مطلوب", 400);
@@ -144,11 +152,30 @@ export function CustomerFormDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="c-gov">المحافظة</Label>
-            <Input id="c-gov" className="h-9" value={form.governorate} onChange={set("governorate")} />
+            <RefSuggestInput
+              id="c-gov"
+              value={form.governorate}
+              onChange={(v) => setForm((f) => ({ ...f, governorate: v }))}
+              suggestions={areaSugg.governorates}
+              aria-label="المحافظة"
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="c-area">المنطقة</Label>
-            <Input id="c-area" className="h-9" value={form.area} onChange={set("area")} />
+            <RefSuggestInput
+              id="c-area"
+              value={form.area}
+              onChange={(v) => setForm((f) => ({ ...f, area: v }))}
+              suggestions={areaSugg.areas}
+              aria-label="المنطقة"
+              onPick={(name) => {
+                // الأب الآلي — لا تجاوز لإدخال المستخدم: المحافظة تُملأ فقط وهي فارغة
+                if (!form.governorate.trim()) {
+                  const root = rootNameFor(name, areaItems);
+                  if (root) setForm((f) => (f.governorate.trim() ? f : { ...f, governorate: root }));
+                }
+              }}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="c-block">القطعة (Block)</Label>
