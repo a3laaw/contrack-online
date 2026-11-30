@@ -14,6 +14,7 @@ import {
   templatePlanRows,
   type AmountPolicy,
 } from "@/lib/contract-create";
+import { buildBoqItemCreates } from "@/lib/boq-doc-link-core";
 
 /** قائمة العقود: فلاتر q / status / customerId — مع القيمة الحالية والقبض وعدد الدفعات */
 export async function GET(req: NextRequest) {
@@ -210,6 +211,20 @@ export async function POST(req: NextRequest) {
     if (g.customerId !== customerId)
       return jsonError("المجموعة تخص عميلًا آخر — اختر مجموعة لنفس العميل");
     groupRow = { id: g.id, groupName: g.groupName };
+  }
+
+  // ب — الربط (docs/boq-doc-design.md §9): «ربط BOQ» عند إنشاء العقد — الجاهزة حصراً
+  // + نسخ بنودها لحظة الربط داخل المعاملة ذاتها (نسخ لا مرجع — العقد الموقّع ثابت)،
+  // وكل بند منسوخ يحمل مرجع أصله sourceDocItemId، والتعديلات اللاحقة على الأصل لا
+  // تلمس العقد. الربط بعرض سعر محوَّل لا يتعارض — البنود تندمج.
+  const boqDocId = Math.trunc(numOr(body.boqDocId, 0));
+  let boqDocRow: { id: number; name: string } | null = null;
+  if (boqDocId > 0) {
+    const d = await db.boqDoc.findUnique({ where: { id: boqDocId }, include: { _count: { select: { items: true } } } });
+    if (!d) return jsonError("وثيقة BOQ غير موجودة", 404);
+    if (d.status !== "ready") return jsonError("وثيقة BOQ ليست جاهزة للربط — عيّنها جاهزة من القوائم المرجعية أولًا");
+    if (d._count.items === 0) return jsonError("وثيقة BOQ الجاهزة بلا بنود — أضف بنودها أو استوردها أولًا");
+    boqDocRow = { id: d.id, name: d.name };
   }
 
   const startDate = parseDay(body.startDate);
@@ -472,6 +487,38 @@ export async function POST(req: NextRequest) {
           }
           transferredCount = qItems.length;
         }
+        // ب — الربط: نسخ بنود وثيقة BOQ الجاهزة لحظة الربط داخل المعاملة نفسها (§9) —
+        // كل بند يحمل أصلَه sourceDocItemId بنفس قاعدة الإجمالي الموحدة §4، والبنود
+        // مرتبة كما في الوثيقة (sortOrder,id)
+        let docCopiedCount = 0;
+        if (boqDocRow) {
+          const docItems = await tx.boqDocItem.findMany({
+            where: { docId: boqDocRow.id },
+            orderBy: [{ sortOrder: "asc" as const }, { id: "asc" as const }],
+          });
+          // النواة النقية هي المصدر الوحيد لخريطة النسخ وقاعدة الإجمالي §4
+          const creates = buildBoqItemCreates(
+            docItems.map((it) => ({
+              id: it.id,
+              itemNo: it.itemNo,
+              divisionCode: it.divisionCode,
+              divisionName: it.divisionName,
+              description: it.description,
+              qty: Number(it.qty),
+              unit: it.unit,
+              unitPrice: Number(it.unitPrice),
+              amount: Number(it.amount),
+              sortOrder: it.sortOrder,
+            }))
+          );
+          for (const c of creates) {
+            await tx.boqItem.create({
+              // عمودا الأثر بلا FK عمداً (§9): الأثر يبقى بعد حذف بند الأصل أو الوثيقة كاملة
+              data: { contractId: contract.id, sourceDocId: boqDocRow.id, ...c },
+            });
+          }
+          docCopiedCount = creates.length;
+        }
         // ر1/4 — إلحاق العقد بالمجموعة المختارة (صف الربط داخل المعاملة نفسها)
         if (groupRow) {
           await tx.contractGroupItem.create({
@@ -495,7 +542,11 @@ export async function POST(req: NextRequest) {
               fromQuote
                 ? ` — من تحويل عرض السعر ${fromQuote.quotationNumber}${transferredCount ? ` ورُحّلت بنوده (${transferredCount}) إلى بنود العقد` : ""}`
                 : ""
-            }${groupRow ? ` — مُلحق بمجموعة العقود «${groupRow.groupName}»` : ""}`,
+            }${groupRow ? ` — مُلحق بمجموعة العقود «${groupRow.groupName}»` : ""}${
+              boqDocRow && docCopiedCount
+                ? ` — مُربوط بجدول الكميات «${boqDocRow.name}» ونسخت بنوده (${docCopiedCount}) إلى بنود العقد`
+                : ""
+            }`,
             username: guard.user.username,
           },
         });

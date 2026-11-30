@@ -55,6 +55,7 @@ import { SearchableSelect } from "./SearchableSelect";
 import type {
   ContractTypesResponse,
   CustomersResponse,
+  ReadyBoqDocsResponse,
   TypeBundleComponentDTO,
   WorkflowStageDTO,
 } from "./contrack-types";
@@ -177,6 +178,11 @@ export function ContractNewPage({
     queryFn: () => apiGet(`/api/contract-groups?customerId=${fCustomerId}`),
     enabled: Boolean(presetQuote && fCustomerId),
   });
+  // ب — الربط (§9): منتقي وثائق BOQ الجاهزة (ذات البنود حصراً) — screen_contracts
+  const readyDocsQuery = useQuery<ReadyBoqDocsResponse>({
+    queryKey: ["boq-docs", "ready"],
+    queryFn: () => apiGet<ReadyBoqDocsResponse>("/api/boq-docs/ready"),
+  });
   // تحويل عرض سعر — الاسم والمبلغ مقترحان من العرض (وصف العرض = اسم العقد، الإجمالي = القيمة)
   const [fName, setFName] = React.useState(presetQuote?.name ?? "");
   const [fTypeId, setFTypeId] = React.useState("");
@@ -200,6 +206,8 @@ export function ContractNewPage({
   const [transferItems, setTransferItems] = React.useState(true);
   // ر1/4 — إضافة العقد إلى مجموعة عقود عند التحويل (اختياري)
   const [fGroupId, setFGroupId] = React.useState("");
+  // ب — الربط (docs/boq-doc-design.md §9): وثيقة BOQ الجاهزة المراد ربط العقد بها (اختياري)
+  const [fBoqDocId, setFBoqDocId] = React.useState("");
   const [supForm, setSupForm] = React.useState({ start: "", months: "", monthly: "", discount: "0" });
   const [bundleOn, setBundleOn] = React.useState<Record<string, BundleRowState>>({});
 
@@ -401,6 +409,8 @@ export function ContractNewPage({
       }
       // ر1/4 — إلحاق العقد بمجموعة عقود مختارة (اختياري)
       if (fGroupId) body.groupId = Number(fGroupId);
+      // ب — الربط (§9): نسخ بنود وثيقة BOQ الجاهزة لحظة الربط (اختياري)
+      if (fBoqDocId) body.boqDocId = Number(fBoqDocId);
       if (amountPolicy) body.amountPolicy = amountPolicy;
       return apiPost<{ contract: { id: number; contractNumber: string } }>("/api/contracts", body);
     },
@@ -761,6 +771,31 @@ export function ContractNewPage({
               placeholder="وصف موجز لنطاق العمل…"
             />
           </div>
+
+          {/* ب — الربط (docs/boq-doc-design.md §9): منتقي وثائق BOQ الجاهزة —
+              النسخ لحظة الربط لا ربط مرجعي، والتعديلات اللاحقة على الأصل لا تلمس العقد */}
+          <div className="grid grid-cols-1 gap-3 rounded-lg border border-border/60 bg-muted/30 p-3 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">ربط جدول الكميات BOQ (اختياري)</Label>
+              <SearchableSelect
+                value={fBoqDocId}
+                onValueChange={setFBoqDocId}
+                options={(readyDocsQuery.data?.docs ?? []).map((d) => ({
+                  value: String(d.id),
+                  label: `${d.name} — ${d.itemCount} بنداً (${fmtK(d.grandTotal)})`,
+                }))}
+                placeholder="بلا ربط (بنود العقد تُضاف يدويًا)"
+                searchPlaceholder="ابحث بالاسم أو المشروع…"
+                emptyText="لا وثائق جاهزة للربط — عيّن وثيقة «جاهزة» من القوائم المرجعية"
+                loading={readyDocsQuery.isLoading}
+              />
+            </div>
+            <p className="text-[11px] leading-5 text-muted-foreground md:pt-5">
+              الجاهزة حصراً وتُنسخ بنودها إلى العقد <span className="font-semibold">لحظة الربط</span> (نسخ لا مرجع) —
+              كل بند يحمل مرجع أصله لتتبع الفروق، والتعديلات اللاحقة على الأصل لا تلمس العقد (تمر بأوامر التغيير).
+            </p>
+          </div>
+
           <p className="text-xs text-muted-foreground">
             ملاحظة: مبلغ العقد لا يُعدَّل بعد الإنشاء — الزيادة والنقصان تتم عبر الملاحق المعتمدة.
           </p>

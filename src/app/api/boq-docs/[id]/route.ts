@@ -82,6 +82,15 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if (body.status !== undefined) {
     const status = String(body.status);
     if (status !== "draft" && status !== "ready") return jsonError("الحالة غير صالحة (draft أو ready)");
+    // §6 «العودة لمسودة متاحة ما لم يتربط» — حالة «مربوطة» مشتقة لا مخزنة (G9):
+    // وجود أي بند عقد منسوخ من هذه الوثيقة يمنع العودة لمسودة (§9-حارس)
+    if (status === "draft" && doc.status === "ready") {
+      const linked = await db.boqItem.findFirst({
+        where: { deleted: false, sourceDocId: docId },
+        select: { id: true },
+      });
+      if (linked) return jsonError("الوثيقة مربوطة بعقد — لا يمكن العودة لمسودة");
+    }
     data.status = status;
   }
   if (Object.keys(data).length === 0) return jsonError("لا توجد حقول للتعديل");

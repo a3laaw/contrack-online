@@ -357,6 +357,12 @@ model BoqItem {
   // يتحول إلى عقد يحمل بند العرض المصدر (نسخ لا مرجع — والمصدر للتقارير)
   sourceQuotationItemId Int?            @map("source_quotation_item_id")
   sourceQuotationItem   QuotationItem?  @relation("BoqItemSourceQuotation", fields: [sourceQuotationItemId], references: [id], onDelete: SetNull)
+  // ب — الربط (docs/boq-doc-design.md §9): بند منسوخ من وثيقة BOQ مستقلة لحظة الربط
+  // يحمل بند الأصل (نسخ لا مرجع — العقد الموقّع ثابت، والتعديلات اللاحقة على الأصل لا تلمس العقد).
+  // عمودا أثر بلا علاقة FK عمدًا — الأثر المعلق يبقى بعد حذف بند الأصل أو الوثيقة كاملة،
+  // فتظهر المقارنة «أصل محذوف» بدل ابتلاع الأثر (اكتشاف حي §9: FK+SetNull يبتلعه)
+  sourceDocItemId       Int?            @map("source_doc_item_id")
+  sourceDocId           Int?            @map("source_doc_id")
 
   @@index([contractId])
   @@map("boq_items")

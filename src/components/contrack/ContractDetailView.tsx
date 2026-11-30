@@ -90,6 +90,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost, getStoredToken } from "
 import { fetchBlobDownload } from "@/lib/download-blob";
 import type {
   BoqItemDTO,
+  BoqDocLinkResponse,
   BoqResponse,
   BoqStateResponse,
   BoqTimelineResponse,
@@ -3091,6 +3092,124 @@ const TIMELINE_ICONS: Record<string, string> = {
 /** ز3 — صف عرض موحد للبند: بيانات العرض الحية أو التاريخية + أعمدة الحالة الزمنية */
 type BoqStateViewRow = BoqItemDTO & { priorQty: number; currentQty: number; totalPct: number };
 
+/** ب+ج — بطاقة «BOQ المرتبط» (docs/boq-doc-design.md §9): هوية الأصل + شارات الملخص
+ *  + جدول الفروق مع الأصل الحالي — قراءة حصراً (التعديلات اللاحقة على الأصل لا تلمس
+ *  العقد: مقترحات لا أفعال). بلا بطاقة للعقود غير المربوطة — صفر تشويش على القائم. */
+function BoqLinkCard({ contractId }: { contractId: number }) {
+  const linkQuery = useQuery<BoqDocLinkResponse>({
+    queryKey: ["contract", contractId, "boq-doc-link"],
+    queryFn: () => apiGet<BoqDocLinkResponse>(`/api/contracts/${contractId}/boq-doc-link`),
+  });
+  if (!linkQuery.data?.linked || !linkQuery.data.doc || !linkQuery.data.summary) return null;
+  const { doc, summary, copiedCount } = linkQuery.data;
+  const diffs = (linkQuery.data.rows ?? []).filter((r) => r.kind !== "same");
+  const kindMeta: Record<string, { label: string; cls: string }> = {
+    same: { label: "مطابق", cls: "bg-status-done-bg text-status-done" },
+    changed: { label: "معدّل على الأصل", cls: "bg-status-warn-bg text-status-warn" },
+    added_in_doc: { label: "مضاف بالأصل بعد الربط", cls: "bg-status-info-bg text-status-info" },
+    missing_in_doc: { label: "أصل محذوف من الوثيقة", cls: "bg-status-danger-bg text-status-danger" },
+  };
+  return (
+    <Card className="border-border/70">
+      <CardContent className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link2 className="size-4 text-muted-foreground" aria-hidden />
+          <span className="text-sm font-bold">BOQ المرتبط</span>
+          <span className="text-sm" dir="auto">{doc.name}</span>
+          <Badge variant="outline" className="text-[11px]">
+            {doc.status === "ready" ? "جاهزة" : "مسودة"}
+          </Badge>
+          <Badge variant="outline" className="text-[11px] tabular-nums">
+            نُسخ {copiedCount ?? 0} بنداً لحظة الربط
+          </Badge>
+          {doc.projectName && (
+            <Badge variant="outline" className="text-[11px]" dir="auto">{doc.projectName}</Badge>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {doc.clientName && <span>المالك: <span dir="auto">{doc.clientName}</span></span>}
+          {doc.consultantName && <span>الاستشاري: <span dir="auto">{doc.consultantName}</span></span>}
+          <span>إجمالي الأصل الحالي: <span className="tabular-nums" dir="ltr">{formatKWD(doc.grandTotal)}</span> د.ك بـ{doc.itemCount} بنداً</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge className={`text-[11px] ${kindMeta.same.cls}`}>مطابق {summary.same}</Badge>
+          <Badge className={`text-[11px] ${kindMeta.changed.cls}`}>معدّل على الأصل {summary.changed}</Badge>
+          <Badge className={`text-[11px] ${kindMeta.added_in_doc.cls}`}>مضاف بالأصل {summary.addedInDoc}</Badge>
+          <Badge className={`text-[11px] ${kindMeta.missing_in_doc.cls}`}>أصل محذوف {summary.missingInDoc}</Badge>
+        </div>
+        {diffs.length === 0 ? (
+          <p className="text-xs text-status-done">النسخة مطابقة للأصل حرفيًا — لا فروق.</p>
+        ) : (
+          <div className="rounded-lg border border-border/60">
+            {/* جدول الفروق سطح المكتب */}
+            <Table className="hidden md:table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-28 text-start">البند</TableHead>
+                  <TableHead className="text-start">الوصف</TableHead>
+                  <TableHead className="w-44 text-start">الحالة</TableHead>
+                  <TableHead className="text-start">الفروق (الأصل ⇒ العقد)</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {diffs.map((r, i) => (
+                  <TableRow key={`${r.kind}-${i}`}>
+                    <TableCell className="text-xs" dir="ltr">{r.itemNo || "—"}</TableCell>
+                    <TableCell className="text-xs" dir="auto">{r.description}</TableCell>
+                    <TableCell>
+                      <Badge className={`text-[11px] ${kindMeta[r.kind].cls}`}>{kindMeta[r.kind].label}</Badge>
+                    </TableCell>
+                    <TableCell className="text-xs leading-5">
+                      {r.kind === "changed" ? (
+                        <ul className="space-y-0.5">
+                          {r.diffs.map((d) => (
+                            <li key={d.field}>
+                              {d.field}: <span dir="auto">{d.docValue}</span> ⇒ <span dir="auto">{d.contractValue}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : r.kind === "added_in_doc" ? (
+                        "بند أُضيف إلى الوثيقة بعد الربط — ليس في العقد (بأوامر التغيير إن لزم)"
+                      ) : (
+                        "أصل البند حُذف من الوثيقة بعد الربط — البند قائم بالعقد كما نُسخ"
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {/* بطاقات الجوال */}
+            <div className="space-y-2 p-2 md:hidden">
+              {diffs.map((r, i) => (
+                <div key={`${r.kind}-m-${i}`} className="rounded-md border border-border/50 p-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs tabular-nums" dir="ltr">{r.itemNo || "—"}</span>
+                    <Badge className={`text-[10px] ${kindMeta[r.kind].cls}`}>{kindMeta[r.kind].label}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs" dir="auto">{r.description}</p>
+                  {r.kind === "changed" && (
+                    <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                      {r.diffs.map((d) => (
+                        <li key={d.field}>
+                          {d.field}: <span dir="auto">{d.docValue}</span> ⇒ <span dir="auto">{d.contractValue}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">
+          التعديلات اللاحقة على الأصل لا تلمس العقد — التعديل بأوامر التغيير المعتمدة (نسخ لحظة الربط لا ربط مرجع).
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+
 function BoqPage({
   manager,
   cur,
@@ -3259,6 +3378,9 @@ function BoqPage({
           </div>
         )}
       </div>
+
+      {/* ب+ج — بطاقة «BOQ المرتبط»: هوية الأصل ومقارنة الفروق (docs/boq-doc-design.md §9) */}
+      <BoqLinkCard contractId={contractId} />
 
       {/* ①½ ز3 — خط زمن حالة BOQ: منتقي «افتح كما كان في…» + شريط الأحداث (docs/boq-state-timeline-design.md §5) */}
       <Card className="p-3">

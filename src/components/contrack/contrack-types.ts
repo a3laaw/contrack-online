@@ -916,6 +916,57 @@ export interface BoqResponse {
   items: BoqItemDTO[];
 }
 
+// ==================== ب+ج — وثيقة BOQ المستقلة: الربط والعرض (docs/boq-doc-design.md §9) ====================
+
+/** صف منتقي «ربط BOQ» عند إنشاء العقد — الجاهزة ذات البنود حصراً (المسار /api/boq-docs/ready) */
+export interface ReadyBoqDocDTO {
+  id: number;
+  name: string;
+  projectName: string;
+  clientName: string;
+  consultantName: string;
+  itemCount: number;
+  grandTotal: number;
+}
+
+export interface ReadyBoqDocsResponse {
+  docs: ReadyBoqDocDTO[];
+}
+
+/** فرق حقل واحد — قيمة الأصل مقابل قيمة العقد (مطابقة نواة boq-doc-link-core) */
+export interface BoqLinkFieldDiff {
+  field: string;
+  docValue: string;
+  contractValue: string;
+}
+
+export type BoqLinkRowKind = "same" | "changed" | "added_in_doc" | "missing_in_doc";
+
+export interface BoqLinkComparisonRow {
+  kind: BoqLinkRowKind;
+  itemNo: string;
+  description: string;
+  diffs: BoqLinkFieldDiff[];
+}
+
+/** «BOQ المرتبط» — الربط مشتق من بنود العقد الحاملة للأصل (G9) والمقارنة فوق الأصل الحالي */
+export interface BoqDocLinkResponse {
+  linked: boolean;
+  doc?: {
+    id: number;
+    name: string;
+    projectName: string;
+    clientName: string;
+    consultantName: string;
+    status: string;
+    itemCount: number;
+    grandTotal: number;
+  };
+  copiedCount?: number;
+  rows?: BoqLinkComparisonRow[];
+  summary?: { total: number; same: number; changed: number; addedInDoc: number; missingInDoc: number };
+}
+
 // ==================== ز3 — محرك الحالة الزمنية لـ BOQ (docs/boq-state-timeline-design.md §4) ====================
 
 /** صف حالة البند: بنية as-of + سابق/حالي/نسبة/متاح — كلها مشتقة لحظيًا (G9) */
