@@ -2,9 +2,11 @@
 
 /**
  * CustomerPortalLinks — ر5 «بوابة العميل — رابط الكشف المؤقت الآمن»
- * (docs/customer-portal-design.md د8): بطاقة تبويب «الكشف المالي» بملف العميل —
+ * (docs/customer-portal-design.md د8 + §9 المرحلة ب): بطاقة تبويب «الكشف المالي» بملف العميل —
  * إنشاء رابط (30/90/365 — د2) + عرض النص الصريح مرة واحدة (د1) + قائمة بشارات
  * الحالة وآخر استخدام (د3/د7) + إبطال فوري (د3). بلا شاشة جديدة ولا بلاطة للفريق.
+ * المرحلة ب: الرابط المشترك يصبح **صفحة البوابة** `/portal/{token}` (المؤشرات + الدفعات
+ * المستحقة + زر الكشف) والكشف PDF المباشر سطرًا ثانويًا — نفس الرمز يشغّل الاثنين (§9.1-4).
  * هوية NOVA · RTL · موبايل 390 — وURL يُبنى محليًا (النواة النقية بخادمية crypto لا تُستورد هنا).
  */
 
@@ -81,7 +83,7 @@ export function CustomerPortalLinks({
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [days, setDays] = React.useState<number>(PORTAL_DEFAULT_DAYS);
-  const [createdLink, setCreatedLink] = React.useState<{ url: string; expiresAt: string } | null>(null);
+  const [createdLink, setCreatedLink] = React.useState<{ pageUrl: string; pdfUrl: string; expiresAt: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = React.useState<PortalLinkRow | null>(null);
 
   const linksQuery = useQuery<PortalLinkRow[]>({
@@ -103,8 +105,11 @@ export function CustomerPortalLinks({
     onSuccess: (data) => {
       setCreateOpen(false);
       // د1 — النص الصريح مرة واحدة: يُبنى محليًا ويُعرض في حوار واحد ثم يُنسى من الذاكرة
+      // المرحلة ب (§9.1-4): الرابط المشترك صفحة البوابة — والكشف PDF سطرًا ثانويًا بنفس الرمز
+      const t = encodeURIComponent(data.token);
       setCreatedLink({
-        url: `${window.location.origin}/api/portal/statement/${encodeURIComponent(data.token)}`,
+        pageUrl: `${window.location.origin}/portal/${t}`,
+        pdfUrl: `${window.location.origin}/api/portal/statement/${t}`,
         expiresAt: data.expiresAt,
       });
       refresh();
@@ -154,7 +159,7 @@ export function CustomerPortalLinks({
             <div className="min-w-0">
               <h3 className="text-sm font-bold">بوابة العميل — روابط كشف مؤقتة</h3>
               <p className="text-xs text-muted-foreground">
-                رابط آمن يفتح كشف حساب {customerName || "العميل"} PDF بلا دخول النظام — يُخزَّن هاشًا ويُعرض مرة واحدة، ويمكن إبطاله فورًا.
+                رابط آمن يفتح للعميل صفحة بوابة خاصة به بلا دخول النظام — مؤشراته المالية والدفعات المستحقة وزر كشف PDF — يُخزَّن هاشًا ويُعرض مرة واحدة، ويمكن إبطاله فورًا.
               </p>
             </div>
           </div>
@@ -223,7 +228,7 @@ export function CustomerPortalLinks({
           <DialogHeader>
             <DialogTitle>إنشاء رابط كشف مؤقت</DialogTitle>
             <DialogDescription>
-              يفتح الرابط كشف حساب {customerName || "العميل"} PDF بلا دخول النظام — واختر المدة ثم أكمل.
+              يفتح الرابط صفحة بوابة خاصة بـ{customerName || "العميل"} بلا دخول النظام — المؤشرات والدفعات المستحقة وزر كشف PDF — واختر المدة ثم أكمل.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -265,20 +270,31 @@ export function CustomerPortalLinks({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <Input readOnly value={createdLink?.url ?? ""} dir="ltr" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="رابط الكشف المؤقت" />
+            <div>
+              <div className="mb-1 text-xs font-bold text-muted-foreground">رابط البوابة — شاركه مع العميل</div>
+              <Input readOnly value={createdLink?.pageUrl ?? ""} dir="ltr" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="رابط بوابة العميل" />
+            </div>
+            <div>
+              <div className="mb-1 text-xs text-muted-foreground">رابط الكشف PDF المباشر (نفس الرمز)</div>
+              <Input readOnly value={createdLink?.pdfUrl ?? ""} dir="ltr" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="رابط كشف PDF المباشر" />
+            </div>
             <p className="text-[11px] text-muted-foreground" dir="ltr">
               ينتهي تلقائيًا: {createdLink ? kwStamp(createdLink.expiresAt) : ""}
             </p>
           </div>
           <DialogFooter className="flex-row gap-2">
-            <Button variant="outline" onClick={() => createdLink && copyLink(createdLink.url)}>
+            <Button onClick={() => createdLink && copyLink(createdLink.pageUrl)}>
               <Copy className="h-4 w-4" aria-hidden="true" />
-              نسخ الرابط
+              نسخ رابط البوابة
+            </Button>
+            <Button variant="outline" onClick={() => createdLink && copyLink(createdLink.pdfUrl)}>
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              نسخ رابط PDF
             </Button>
             <Button variant="outline" asChild>
-              <a href={createdLink?.url ?? "#"} target="_blank" rel="noopener noreferrer">
+              <a href={createdLink?.pageUrl ?? "#"} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                فتح الكشف للتجربة
+                فتح البوابة للتجربة
               </a>
             </Button>
             <Button onClick={() => setCreatedLink(null)}>حفظتُه — إغلاق</Button>

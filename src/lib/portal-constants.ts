@@ -33,3 +33,18 @@ export const PORTAL_GENERIC_REJECT = "الرابط غير صالح أو منته
 
 /** أسباب الرفض الداخلية — للسجل وواجهة الفريق لا للطرف العام (د4) */
 export type PortalRejectReason = "not_found" | "expired" | "revoked";
+
+/* ==================== المرحلة ب — صفحة بوابة العميل (§9) ==================== */
+
+/**
+ * نطاق الكشف (§9.1-2) — حرفيًا مطابق لـSTATUS_HIDE_STATEMENT في report-server.ts
+ * (STATUS_CANCELLED + STATUS_DRAFT): «ملغى»/«ملغي»/«مسودة». خطاب مرجعي —
+ * لا يُعدَّل أحدهما دون الآخر (الصفحة رفيق الكشف لا قائمة موازية).
+ */
+export const PORTAL_STATEMENT_EXCLUDED_STATUSES = ["ملغى", "ملغي", "مسودة"] as const;
+
+/** حالة العقد النشط حرفيًا (§9.1-2 — مؤشر «قيمة العقود النشطة») */
+export const PORTAL_ACTIVE_STATUS = "نشط";
+
+/** عنوان السطر المجمّع لعقد بلا خطة دفعات له مستحق (§9.1-3 — هوية تقرير المستحقات) */
+export const PORTAL_NO_PLAN_DUE_TITLE = "مستحق على العقد بلا خطة دفعات";

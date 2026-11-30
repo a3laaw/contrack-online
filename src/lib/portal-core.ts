@@ -9,8 +9,11 @@ import {
   PORTAL_DEFAULT_DAYS,
   PORTAL_IP_FAIL_RATE_PER_HOUR,
   PORTAL_LINK_CHOICES,
+  PORTAL_ACTIVE_STATUS,
   PORTAL_LINK_STATUSES,
+  PORTAL_NO_PLAN_DUE_TITLE,
   PORTAL_RATE_WINDOW_MS,
+  PORTAL_STATEMENT_EXCLUDED_STATUSES,
   PORTAL_TOKEN_RATE_PER_HOUR,
   type PortalLinkDays,
   type PortalLinkStatus,
@@ -146,3 +149,130 @@ export const PORTAL_TOKEN_LENGTH = 43;
 /** عدد المدد المعتمدة في الحوار — فحص اتساق القوائم */
 export const PORTAL_CHOICES_COUNT = PORTAL_LINK_CHOICES.length;
 export const PORTAL_STATUS_COUNT = PORTAL_LINK_STATUSES.length;
+
+/* ==================== المرحلة ب — ملخص صفحة بوابة العميل (§9) ==================== */
+
+import { EPS, isDueNowLine, r3 } from "./contrack-core";
+
+/** سطر خطة دفعات كما تعيده نواة الحساب القائمة (بنيوي — بلا استيراد خادمي) */
+export interface PortalDueLineLike {
+  title: string;
+  dueDate: string;
+  amountN: number;
+  remaining: number;
+  state: string;
+  daysDiff: number;
+  stateLabel: string;
+}
+
+/** عقد كما تعيده loadContractsFinance (بنيوي — الحقول المستهلكة حصرًا) */
+export interface PortalContractLike {
+  contractNumber: string;
+  contractName: string;
+  status: string;
+  current: number;
+  dueNow: number;
+  hasPlan: boolean;
+  planLines: PortalDueLineLike[];
+}
+
+/** آخر دفعة — من استعلام المسار (سند قبض ساري أحدث بنطاق الكشف) */
+export interface PortalLastPayment {
+  date: string;
+  amount: number;
+  voucherNumber: string;
+}
+
+export interface PortalDueRow {
+  contractNumber: string;
+  contractName: string;
+  title: string;
+  dueDate: string;
+  amount: number;
+  remaining: number;
+  stateLabel: string;
+  overdue: boolean;
+}
+
+export interface PortalSummary {
+  activeValue: number;
+  activeCount: number;
+  dueTotal: number;
+  dues: PortalDueRow[];
+  lastPayment: PortalLastPayment | null;
+}
+
+/**
+ * ملخص صفحة البوابة (§9.1) — اشتقاق خالص فوق حقول المحرك الجاهزة:
+ * النطاق خارج الملغى/المسودة (نطاق الكشف PDF ذاته) · «قيمة العقود النشطة» = Σ
+ * current للحالة «نشط» حرفيًا · «المستحق غير المسدد» = Σ dueNow للمحرك (لا إعادة
+ * حساب — مصدر واحد) · الجدول تفصيل المؤشر: أسطر الخطة بمرشح dueNowStrict القائم
+ * ذاته + لكل عقد بلا خطة له متبقٍ سطر مجمّع واحد — فالهوية Σ متبقي الأسطر =
+ * المؤشر محفوظة (r3). القادمة غير المستحقة لا تظهر — المؤشر لا يكذب.
+ */
+export function derivePortalSummary(
+  contracts: PortalContractLike[],
+  today: string,
+  lastPayment: PortalLastPayment | null = null
+): PortalSummary {
+  const scope = contracts.filter(
+    (c) => !(PORTAL_STATEMENT_EXCLUDED_STATUSES as readonly string[]).includes(c.status)
+  );
+  const active = scope.filter((c) => c.status === PORTAL_ACTIVE_STATUS);
+
+  const dueTotal = r3(scope.reduce((s, c) => s + c.dueNow, 0));
+
+  const dues: PortalDueRow[] = [];
+  for (const c of scope) {
+    if (c.hasPlan) {
+      // مسند isDueNowLine القائم (dueNowStrict يستعمله ذاته) — الجدول تفصيل المؤشر لا حساب موازٍ (§9.1-3)
+      const dueLines = c.planLines.filter(isDueNowLine);
+      for (const l of dueLines) {
+        dues.push({
+          contractNumber: c.contractNumber,
+          contractName: c.contractName,
+          title: l.title,
+          dueDate: l.dueDate,
+          amount: r3(l.amountN),
+          remaining: r3(l.remaining),
+          stateLabel: l.stateLabel,
+          overdue: l.dueDate !== "" && l.dueDate < today,
+        });
+      }
+    } else if (c.dueNow > EPS) {
+      // هوية تقرير المستحقات القائم: بلا خطة ⇒ المتبقي كاملًا سطرًا مجمّعًا واحدًا
+      dues.push({
+        contractNumber: c.contractNumber,
+        contractName: c.contractName,
+        title: PORTAL_NO_PLAN_DUE_TITLE,
+        dueDate: "",
+        amount: r3(c.dueNow),
+        remaining: r3(c.dueNow),
+        stateLabel: "مستحقة",
+        overdue: false,
+      });
+    }
+  }
+  dues.sort((a, b) => {
+    if (a.dueDate !== b.dueDate) {
+      if (a.dueDate === "") return 1; // السطر المجمّع بلا تاريخ آخرًا
+      if (b.dueDate === "") return -1;
+      return a.dueDate < b.dueDate ? -1 : 1;
+    }
+    return a.contractNumber < b.contractNumber ? -1 : a.contractNumber > b.contractNumber ? 1 : 0;
+  });
+
+  return {
+    activeValue: r3(active.reduce((s, c) => s + c.current, 0)),
+    activeCount: active.length,
+    dueTotal,
+    dues,
+    lastPayment: lastPayment
+      ? {
+          date: lastPayment.date,
+          amount: r3(Number(lastPayment.amount) || 0),
+          voucherNumber: lastPayment.voucherNumber,
+        }
+      : null,
+  };
+}

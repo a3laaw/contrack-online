@@ -576,21 +576,27 @@ export interface ContractFinance {
 }
 
 export async function loadContractsFinance(
-  opts: { excludeStatuses?: string[]; includeStatuses?: string[]; onlyIds?: number[] } = {}
+  opts: { excludeStatuses?: string[]; includeStatuses?: string[]; onlyIds?: number[]; customerIds?: number[] } = {},
+  client: Prisma.TransactionClient = db
 ): Promise<ContractFinance[]> {
   const where: Prisma.ContractWhereInput = {};
   if (opts.onlyIds && opts.onlyIds.length > 0) where.id = { in: opts.onlyIds };
+  if (opts.customerIds && opts.customerIds.length > 0) where.customerId = { in: opts.customerIds };
   if (opts.includeStatuses && opts.includeStatuses.length > 0) where.status = { in: opts.includeStatuses };
   else if (opts.excludeStatuses && opts.excludeStatuses.length > 0) where.status = { notIn: opts.excludeStatuses };
 
-  const contracts = await db.contract.findMany({
+  // عميل اختياري (نمط buildCustomerStatement) — المسار العام للبوابة يمرر forCompany(companyId)
+  // من صف الرمز (§5 العزل — العميل بلا جلسة فالغلاف يرمي بلا غلاف) والقائم يجلب db كما هو.
+  const dbc = client;
+  const contracts = await dbc.contract.findMany({
     where,
     include: {
       customer: { select: { id: true, name: true, phone: true, address: true, governorate: true, area: true } },
       addendums: { select: { status: true, amountAdd: true, amountDeduct: true } },
       plan: {
         orderBy: [{ dueDate: "asc" }, { sortOrder: "asc" }],
-        include: { stage: { select: { name: true, endDate: true, isSkipped: true } } },
+        // startDate مطلوبة لشرط «عند بدء المرحلة» في نواة الحالة (محاذاة pay-view — درس ر5-ب)
+        include: { stage: { select: { name: true, endDate: true, startDate: true, isSkipped: true } } },
       },
       vouchers: {
         where: { vtype: "receipt", cancelled: false },
@@ -606,12 +612,12 @@ export async function loadContractsFinance(
     .filter((c) => Boolean(c.supStartDate) && c.supMonths > 0 && Number(c.supMonthly) > 0)
     .map((c) => c.id);
   const [linkRows, stageRows] = await Promise.all([
-    db.voucherPaymentLink.findMany({
+    dbc.voucherPaymentLink.findMany({
       where: { kind: "receipt", voucher: { contractId: { in: allIds }, vtype: "receipt", cancelled: false } },
       select: { voucherId: true, lineId: true, amount: true },
     }),
     supIds.length > 0
-      ? db.contractStage.findMany({
+      ? dbc.contractStage.findMany({
           where: { contractId: { in: supIds } },
           select: { contractId: true, name: true, endDate: true, supActualEnd: true },
         })
@@ -656,10 +662,16 @@ export async function loadContractsFinance(
     const stageInfoByLine = new Map<number, StageInfo>();
     const plan: PlanLine[] = c.plan.map((p) => {
       stageInfoByLine.set(p.id, { name: p.stage?.name || "", endDate: p.stage?.endDate || "", isSkipped: Boolean(p.stage?.isSkipped) });
+      // تمرير شرط الاستحقاق triggerKind كاملًا — بلا يغض نواة الحالة (awaiting_stage)
+      // فتعامل الدفعة المربوطة بمرحلة غير منجزة «بانتظار» لا «متأخرة» (محاذاة pay-view وقرار
+      // المالك الموثق بشروط الاستحقاق 2026-11 — اكتشفه التحقق الحي لر5-ب)
       return {
         id: p.id, title: p.title, dueDate: p.dueDate, amount: Number(p.amount),
         sortOrder: p.sortOrder, stageId: p.stageId, triggeredAt: p.triggeredAt, notes: p.notes,
-        stage: p.stage ? { isSkipped: p.stage.isSkipped, endDate: p.stage.endDate } : null,
+        triggerKind: p.triggerKind,
+        stage: p.stage
+          ? { isSkipped: p.stage.isSkipped, endDate: p.stage.endDate, startDate: p.stage.startDate }
+          : null,
       };
     });
     const computed = computeContractPaymentPlan(plan, receipts, links);

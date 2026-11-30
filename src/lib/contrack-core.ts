@@ -282,21 +282,21 @@ export function computeContractPaymentPlan(
   return { lines: labelled, collected, currentCoverage: r3(collected - pool) };
 }
 
+/** مسند «مستحقة الآن» الصارم — المصدر الواحد للمسند (يستعمله dueNowStrict وجدول بوابة العميل §9) */
+export function isDueNowLine(l: ComputedPlanLine): boolean {
+  return (
+    l.remaining > EPS &&
+    l.state !== "skipped" &&
+    l.state !== "awaiting_stage" &&
+    l.state !== "paid" &&
+    l.state !== "upcoming" &&
+    l.daysDiff <= 0
+  );
+}
+
 /** المستحق الآن (strict) — متأخرة/مستحقة فقط، تستبعد المغلق والملغى */
 export function dueNowStrict(lines: ComputedPlanLine[]): number {
-  return r3(
-    lines
-      .filter(
-        (l) =>
-          l.remaining > EPS &&
-          l.state !== "skipped" &&
-          l.state !== "awaiting_stage" &&
-          l.state !== "paid" &&
-          l.state !== "upcoming" &&
-          l.daysDiff <= 0
-      )
-      .reduce((s, l) => s + l.remaining, 0)
-  );
+  return r3(lines.filter(isDueNowLine).reduce((s, l) => s + l.remaining, 0));
 }
 
 /** الدفعات القابلة للربط بسند قبض (_REACHED) — متأخر/جزئي/مستحقة/قريبة(مثارة) */

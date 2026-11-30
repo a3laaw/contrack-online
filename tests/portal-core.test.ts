@@ -208,3 +208,177 @@ describe("بناء رابط الكشف (د8)", () => {
     );
   });
 });
+
+/* ==================== المرحلة ب — derivePortalSummary (§9.2) ==================== */
+
+import {
+  PORTAL_ACTIVE_STATUS,
+  PORTAL_NO_PLAN_DUE_TITLE,
+  PORTAL_STATEMENT_EXCLUDED_STATUSES,
+} from "../src/lib/portal-constants";
+import { derivePortalSummary } from "../src/lib/portal-core";
+import type { PortalContractLike, PortalDueLineLike } from "../src/lib/portal-core";
+
+function line(p: Partial<PortalDueLineLike> = {}): PortalDueLineLike {
+  return {
+    title: "دفعة",
+    dueDate: "2026-11-20",
+    amountN: 1000,
+    remaining: 1000,
+    state: "overdue",
+    daysDiff: -5,
+    stateLabel: "متأخر",
+    ...p,
+  };
+}
+
+function contract(p: Partial<PortalContractLike> = {}): PortalContractLike {
+  return {
+    contractNumber: "CON-1",
+    contractName: "عقد تجريبي",
+    status: "نشط",
+    current: 10000,
+    dueNow: 0,
+    hasPlan: false,
+    planLines: [],
+    ...p,
+  };
+}
+
+describe("derivePortalSummary — المرحلة ب (§9)", () => {
+  test("النطاق: الملغى/المسودة مستبعدان كليًا والمتوقف يُحتسب بالمستحق لا بالقيمة", () => {
+    const s = derivePortalSummary(
+      [
+        contract({ contractNumber: "A", status: "نشط", current: 5000, dueNow: 700 }),
+        contract({ contractNumber: "B", status: "متوقف", current: 8000, dueNow: 300 }),
+        contract({ contractNumber: "C", status: "ملغى", current: 99999, dueNow: 8888 }),
+        contract({ contractNumber: "D", status: "ملغي", current: 99999, dueNow: 8888 }),
+        contract({ contractNumber: "E", status: "مسودة", current: 99999, dueNow: 8888 }),
+      ],
+      "2026-11-28"
+    );
+    expect(PORTAL_STATEMENT_EXCLUDED_STATUSES).toEqual(["ملغى", "ملغي", "مسودة"]);
+    expect(s.activeValue).toBe(5000); // النشط حصرًا
+    expect(s.activeCount).toBe(1);
+    expect(s.dueTotal).toBe(1000); // 700 + 300 — الملغى/المسودة خارج النطاق
+  });
+
+  test("قيمة العقود النشطة = Σ current (الأصل+جوائز+إشراف مجمعًا من المحرك) بلا إعادة حساب", () => {
+    const s = derivePortalSummary(
+      [
+        contract({ status: "نشط", current: 12000.5 }),
+        contract({ status: "نشط", current: 3000.25 }),
+        contract({ status: "مغلق", current: 777 }),
+      ],
+      "2026-11-28"
+    );
+    expect(s.activeValue).toBe(15000.75);
+    expect(s.activeCount).toBe(2);
+  });
+
+  test("المستحق غير المسدد = Σ dueNow للمحرك حرفيًا — النواة لا تعيد حساب المستحق", () => {
+    const c = contract({
+      hasPlan: true,
+      dueNow: 333.333,
+      planLines: [
+        line({ title: "متأخرة", remaining: 333.333, state: "overdue", daysDiff: -3, stateLabel: "متأخر" }),
+        line({ title: "قادمة", dueDate: "2027-01-15", remaining: 500, state: "upcoming", daysDiff: 48, stateLabel: "لم يحل أجله" }),
+      ],
+    });
+    const s = derivePortalSummary([c], "2026-11-28");
+    expect(s.dueTotal).toBe(333.333); // من الحقل لا من الأسطر
+  });
+
+  test("الجدول تفصيل المؤشر: المستحقة ظاهرة وشاراتها من stateLabel والقادمة/المدفوع/المعلق/المتخطى مستبعدة", () => {
+    const c = contract({
+      hasPlan: true,
+      dueNow: 1000 + 400 + 200,
+      planLines: [
+        line({ title: "متأخرة", dueDate: "2026-11-10", remaining: 1000, amountN: 1500, state: "overdue", daysDiff: -18, stateLabel: "متأخر" }),
+        line({ title: "مستحقة اليوم", dueDate: "2026-11-28", remaining: 400, amountN: 400, state: "due", daysDiff: 0, stateLabel: "مستحقة" }),
+        line({ title: "جزئي متأخر", dueDate: "2026-11-05", remaining: 200, amountN: 900, state: "partial", daysDiff: -23, stateLabel: "متأخر" }),
+        line({ title: "مدفوعة", remaining: 0, state: "paid", daysDiff: -30, stateLabel: "مدفوع" }),
+        line({ title: "قادمة", dueDate: "2027-02-01", remaining: 600, state: "upcoming", daysDiff: 65, stateLabel: "لم يحل أجله" }),
+        line({ title: "بانتظار إنجاز مرحلة", remaining: 700, state: "awaiting_stage", daysDiff: 999999, stateLabel: "بانتظار إنجاز المرحلة" }),
+        line({ title: "مرحلة متخطاة", remaining: 800, state: "skipped", daysDiff: 999999, stateLabel: "مرحلة متخطاة" }),
+      ],
+    });
+    const s = derivePortalSummary([c], "2026-11-28");
+    expect(s.dues.map((d) => d.title)).toEqual(["جزئي متأخر", "متأخرة", "مستحقة اليوم"]);
+    expect(s.dues.every((d) => d.contractNumber === "CON-1")).toBe(true);
+    expect(s.dues.map((d) => d.stateLabel)).toEqual(["متأخر", "متأخر", "مستحقة"]);
+    expect(s.dues[2].overdue).toBe(false); // مستحقة اليوم ليست متأخرة
+    // الهوية الحسابية المعلنة: Σ متبقي الأسطر = المؤشر
+    expect(Math.round(s.dues.reduce((x, d) => x + d.remaining, 0) * 1000) / 1000).toBe(s.dueTotal);
+    expect(s.dueTotal).toBe(1600);
+  });
+
+  test("عقد بلا خطة له مستحق ⇒ سطر مجمّع واحد بعنوان معلن — والهوية تظل محفوظة", () => {
+    const s = derivePortalSummary(
+      [
+        contract({ contractNumber: "PL", hasPlan: true, dueNow: 500, planLines: [line({ remaining: 500, state: "overdue", daysDiff: -2 })] }),
+        contract({ contractNumber: "NP", hasPlan: false, dueNow: 750, current: 2000 }),
+        contract({ contractNumber: "ZP", hasPlan: false, dueNow: 0, current: 900 }),
+      ],
+      "2026-11-28"
+    );
+    expect(s.dues).toHaveLength(2);
+    const agg = s.dues.find((d) => d.contractNumber === "NP");
+    expect(agg?.title).toBe(PORTAL_NO_PLAN_DUE_TITLE);
+    expect(agg?.stateLabel).toBe("مستحقة");
+    expect(agg?.dueDate).toBe("");
+    expect(agg?.remaining).toBe(750);
+    expect(Math.round(s.dues.reduce((x, d) => x + d.remaining, 0) * 1000) / 1000).toBe(s.dueTotal);
+    expect(s.dueTotal).toBe(1250);
+  });
+
+  test("الترتيب: تاريخ الاستحقاق تصاعديًا والسطر المجمّع بلا تاريخ آخرًا", () => {
+    const s = derivePortalSummary(
+      [
+        contract({ contractNumber: "NP", hasPlan: false, dueNow: 99 }),
+        contract({ contractNumber: "PL", hasPlan: true, dueNow: 300, planLines: [
+          line({ title: "بعيد", dueDate: "2026-12-05", remaining: 100, state: "due", daysDiff: -1, stateLabel: "مستحقة" }),
+          line({ title: "قريب", dueDate: "2026-11-25", remaining: 200, state: "overdue", daysDiff: -3, stateLabel: "متأخر" }),
+        ] }),
+      ],
+      "2026-11-28"
+    );
+    expect(s.dues.map((d) => d.title)).toEqual(["قريب", "بعيد", PORTAL_NO_PLAN_DUE_TITLE]);
+  });
+
+  test("overdue بحدوده الثلاثة: قبل اليوم صحيحة ويوم الاستحقاق نفسه وبلا تاريخ كاذبة", () => {
+    const c = contract({ hasPlan: true, dueNow: 300, planLines: [
+      line({ title: "قبل", dueDate: "2026-11-27", remaining: 100, state: "overdue", daysDiff: -1, stateLabel: "متأخر" }),
+      line({ title: "اليوم", dueDate: "2026-11-28", remaining: 100, state: "due", daysDiff: 0, stateLabel: "مستحقة" }),
+      line({ title: "بلا تاريخ", dueDate: "", remaining: 100, state: "due", daysDiff: 0, stateLabel: "مستحقة" }),
+    ] });
+    const s = derivePortalSummary([c], "2026-11-28");
+    expect(s.dues.map((d) => d.overdue)).toEqual([true, false, false]);
+  });
+
+  test("الفراغ: لا عقود ⇒ أصفار وجدول فارغ وآخر دفعة null", () => {
+    const s = derivePortalSummary([], "2026-11-28");
+    expect(s.activeValue).toBe(0);
+    expect(s.activeCount).toBe(0);
+    expect(s.dueTotal).toBe(0);
+    expect(s.dues).toEqual([]);
+    expect(s.lastPayment).toBeNull();
+  });
+
+  test("آخر دفعة: تمرير مباشر بتقريب r3 — والغائب تبقى null", () => {
+    const a = derivePortalSummary([contract()], "2026-11-28", {
+      date: "2026-11-20",
+      amount: 1234.5678,
+      voucherNumber: "RV-99",
+    });
+    expect(a.lastPayment).toEqual({ date: "2026-11-20", amount: 1234.568, voucherNumber: "RV-99" });
+    const b = derivePortalSummary([contract()], "2026-11-28", null);
+    expect(b.lastPayment).toBeNull();
+  });
+
+  test("الثوابت الجديدة معلنة: حالة النشط حرفيًا وعنوان السطر المجمّع", () => {
+    expect(PORTAL_ACTIVE_STATUS).toBe("نشط");
+    expect(PORTAL_NO_PLAN_DUE_TITLE).toBe("مستحق على العقد بلا خطة دفعات");
+    expect(PORTAL_STATEMENT_EXCLUDED_STATUSES).toHaveLength(3);
+  });
+});
