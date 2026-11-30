@@ -99,8 +99,9 @@ export const boqApi = {
   createDoc: (input: BoqDocInput) =>
     request<{ doc: BoqDocDTO }>('/api/boq-docs', { method: 'POST', ...jsonBody(input) }),
   doc: (docId: number) => request<BoqDocDetailDTO>(`/api/boq-docs/${docId}`),
+  // PATCH يعيد تفصيل الوثيقة مسطحًا (ok(docDetail) — مسطرة المسار) لا ملفوفًا بـ{doc}
   updateDoc: (docId: number, input: Partial<BoqDocInput>) =>
-    request<{ doc: BoqDocDetailDTO }>(`/api/boq-docs/${docId}`, { method: 'PATCH', ...jsonBody(input) }),
+    request<BoqDocDetailDTO>(`/api/boq-docs/${docId}`, { method: 'PATCH', ...jsonBody(input) }),
   deleteDoc: (docId: number) =>
     request<{ ok: boolean }>(`/api/boq-docs/${docId}`, { method: 'DELETE' }),
   addDocItem: (docId: number, input: BoqDocItemInput) =>

@@ -39,7 +39,7 @@ import {
 import { ApiError } from '../api'
 import { boqApi } from '@/lib/boq-api'
 import { formatKWD, round3 } from '@/lib/format'
-import type { BoqDocDTO, BoqDocItemDTO } from '@/lib/boq-types'
+import type { BoqDocDTO, BoqDocDetailDTO, BoqDocItemDTO } from '@/lib/boq-types'
 import { BoqDocImportDialog } from './boq-doc-import-dialog'
 
 // وحدات مقترحة (نص حر — الوحدات المستوردة تبقى كما وردت حرفياً)
@@ -294,7 +294,8 @@ function DocMetaForm({
   const [notes, setNotes] = useState(doc?.notes ?? '')
 
   const saveMutation = useMutation({
-    mutationFn: () => {
+    // إنشاء ملفوف بـ{doc} وتحديث مسطّر — اشتراك المسارين الموثق (بطاقة 1i §1.3-13)
+    mutationFn: (): Promise<{ doc: BoqDocDTO } | BoqDocDetailDTO> => {
       const payload = { name, projectName, clientName, consultantName, notes }
       return doc ? boqApi.updateDoc(doc.id, payload) : boqApi.createDoc(payload)
     },

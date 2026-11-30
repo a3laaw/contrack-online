@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
+
 import { db } from "@/lib/db";
 
 /**
@@ -54,14 +56,16 @@ export function parseStageIds(raw: unknown): number[] {
   return out;
 }
 
-/** بنود include بروابط المراحل وعدّاد الأبناء — شكل واحد يعاد استخدامه في القراءة بعد الكتابة */
+/** بنود include بروابط المراحل وعدّاد الأبناء — شكل واحد يعاد استخدامه في القراءة بعد الكتابة
+ *  `satisfies` يتحقق من نوع Prisma ويُبقي الشكل الحرفي — ضروري لاستنتاج Payload في findFirst
+ *  (التعليق بالنوع كان يُسقط تعزيز الـinclude من النتيجة — بطاقة 1i §1.3-8) */
 export const refItemInclude = {
   stageLinks: {
-    orderBy: [{ id: "asc" as const }],
+    orderBy: [{ id: "asc" }],
     include: { stage: { select: { stageName: true, transactionType: true } } },
   },
   _count: { select: { children: true } },
-} as const;
+} satisfies Prisma.RefItemInclude;
 
 /** تحويل _count.children إلى childrenCount لخريطة mapRefItem */
 export function withChildrenCount<T extends { _count?: { children: number } }>(item: T): Omit<T, "_count"> & { childrenCount: number } {

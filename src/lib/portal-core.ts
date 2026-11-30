@@ -55,7 +55,7 @@ function asTime(value: Date | string | null): number | null {
  * ترتيب الفحص: مبطول قبل منتهٍ (الإبطال اليدوي فوري مهما كانت الصلاحية).
  */
 export function validatePortalToken(
-  row: PortalTokenRow | null,
+  row: Pick<PortalTokenRow, "expiresAt" | "revokedAt"> | null,
   now: Date = new Date()
 ): { ok: true } | { ok: false; reason: PortalRejectReason } {
   if (!row) return { ok: false, reason: "not_found" };
@@ -76,7 +76,7 @@ export function portalLinkStatus(
   row: Pick<PortalTokenRow, "expiresAt" | "revokedAt">,
   now: Date = new Date()
 ): PortalLinkStatus {
-  const v = validatePortalToken({ ...row, tokenHash: "", customerId: 0 }, now);
+  const v = validatePortalToken(row, now);
   return v.ok ? "نشط" : v.reason === "revoked" ? "مبطول" : "منتهي";
 }
 

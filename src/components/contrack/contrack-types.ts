@@ -908,6 +908,8 @@ export interface BoqItemDTO {
   itemNo?: string; // «03.30.01» / «B1-2» / «F1»
   divisionCode?: string; // «03»
   divisionName?: string; // «CONCRETE»
+  /** الحذف الناعم قائم بالمخطط — مسار /boq يفلتره خادميًا فالفحص العميلي دفاع حصرًا (بطاقة 1i §1.3-2) */
+  deleted?: boolean;
 }
 
 export interface BoqResponse {

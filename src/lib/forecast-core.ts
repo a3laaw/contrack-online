@@ -49,6 +49,8 @@ export interface ForecastItemInput {
   qty: number;
   unit: string;
   unitPrice: number;
+  /** مطابقة BoqStateItemInput بنيويًا — معطل الحساب (deriveBoqItemStructure لا يقرأه) */
+  amount: number;
   deleted: boolean;
   deletedAddendumId: number;
 }

@@ -524,8 +524,8 @@ function NewListDialog({
   const [description, setDescription] = React.useState("");
 
   const createMutation = useMutation({
-    mutationFn: () => apiPost("/api/ref-lists", { name, description }),
-    onSuccess: (res: { list?: RefListDTO }) => {
+    mutationFn: () => apiPost<{ list?: RefListDTO }>("/api/ref-lists", { name, description }),
+    onSuccess: (res) => {
       onOpenChange(false);
       setName("");
       setDescription("");

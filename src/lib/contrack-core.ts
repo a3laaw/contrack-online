@@ -282,8 +282,9 @@ export function computeContractPaymentPlan(
   return { lines: labelled, collected, currentCoverage: r3(collected - pool) };
 }
 
-/** مسند «مستحقة الآن» الصارم — المصدر الواحد للمسند (يستعمله dueNowStrict وجدول بوابة العميل §9) */
-export function isDueNowLine(l: ComputedPlanLine): boolean {
+/** مسند «مستحقة الآن» الصارم — المصدر الواحد للمسند (يستعمله dueNowStrict وجدول بوابة العميل §9)
+ *  يقرأ الثلاثة حصرًا فالبنيوي يكفي، وstate نصيًا لأن بوابة العميل تمرر Like بنفس القيم (بطاقة 1i §1.3-3) */
+export function isDueNowLine(l: Pick<ComputedPlanLine, "remaining" | "daysDiff"> & { state: string }): boolean {
   return (
     l.remaining > EPS &&
     l.state !== "skipped" &&

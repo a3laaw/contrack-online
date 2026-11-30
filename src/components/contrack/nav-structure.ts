@@ -149,7 +149,8 @@ export interface NavTopSection {
 export interface NavModule {
   id: ModuleId;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  /** أيقونة Lucide — AppShell يمرر className وaria-hidden معًا (بطاقة 1i §1.3-9) */
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   children: NavChild[];
   /** أقسام الشريط العلوي — غيابها = كل البنود روابط مباشرة */
   top?: NavTopSection[];

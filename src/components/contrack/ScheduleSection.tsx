@@ -27,7 +27,11 @@ import { apiGet, apiPatch } from "./api";
 import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { scheduleItemsView, type ScheduleItemRow, type ScheduleItemStatus } from "@/lib/schedule-items-core";
-import { buildActivityTree, distributeSectionAcrossActivities } from "@/lib/schedule-activities-core";
+import {
+  buildActivityTree,
+  distributeSectionAcrossActivities,
+  type ScheduleActivityRow,
+} from "@/lib/schedule-activities-core";
 import type { ScheduleActivityDTO, ScheduleStateDTO } from "@/lib/schedule-types";
 import type { BoqResponse } from "./contrack-types";
 
@@ -37,7 +41,8 @@ interface ScheduleSectionProps {
   /** إبطال الاستعلامات بعد استيراد جديد */
   refreshKey: number;
   onImportClick: () => void;
-  onAuthError: () => void;
+  /** يستلم خطأ الاستعلام الفعلي ليتعامل معه المستدعي (401 → صفحة الجلسة — بطاقة 1i §1.3-14) */
+  onAuthError: (e: unknown) => void;
 }
 
 function fmtDate(d: string): string {
@@ -70,7 +75,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 /** شارة Float — null «—» · صفر مسار حرج · موجب بالأيام */
-function FloatBadge({ value }: { value: number | null }) {
+function FloatBadge({ value }: { value: number | null | undefined }) {
   if (value == null) return <span className="text-xs text-muted-foreground">—</span>;
   if (value === 0) return <Badge variant="warn" className="text-[10px]">حرج — صفر Float</Badge>;
   return (
@@ -87,7 +92,7 @@ export function ScheduleSection({ contractId, manager, refreshKey, onImportClick
     retry: false,
   });
   React.useEffect(() => {
-    if (stateQuery.error instanceof Error && /401|جلسة/.test(stateQuery.error.message)) onAuthError();
+    if (stateQuery.error instanceof Error && /401|جلسة/.test(stateQuery.error.message)) onAuthError(stateQuery.error);
   }, [stateQuery.error, onAuthError]);
 
   // ج1 المتبقي — بنود العقد (نفس مفتاح كاش ContractDetailView — مشاركة لا إعادة جلب)
@@ -148,7 +153,7 @@ export function ScheduleSection({ contractId, manager, refreshKey, onImportClick
     });
 
   // حوار الربط
-  const [linkTarget, setLinkTarget] = React.useState<ScheduleActivityDTO | null>(null);
+  const [linkTarget, setLinkTarget] = React.useState<ScheduleActivityRow | null>(null);
   const [linkItemId, setLinkItemId] = React.useState<string>("");
   const linkMutation = useMutation({
     mutationFn: (p: { activityId: number; boqItemId: number | null }) =>

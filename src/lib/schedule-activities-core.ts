@@ -28,10 +28,15 @@ export interface ScheduleActivityRow {
   earlyFinish: string;
   lateStart: string;
   lateFinish: string;
-  isSummary: boolean;
+  /** ملخصة/عملية — المسار يعيد غير الملخصة حصرًا فتغيب عنها (اختيارية بنيةً) */
+  isSummary?: boolean;
   groupName: string;
   divisionCode: string;
   boqItemId: number | null;
+  /** Total Float المشتق — يُرسله مسار /schedule منذ ب3 (null بلا تواريخ) */
+  float?: number | null;
+  /** رقم البند المربوط — يُرسله مسار /schedule منذ ب3 */
+  linkedItemNo?: string;
   sortOrder: number;
 }
 

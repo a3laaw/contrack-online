@@ -30,6 +30,7 @@ const item = (over: Partial<ForecastItemInput>): ForecastItemInput => ({
   qty: 100,
   unit: "م³",
   unitPrice: 50,
+  amount: 5000,
   deleted: false,
   deletedAddendumId: 0,
   ...over,

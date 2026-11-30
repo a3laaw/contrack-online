@@ -86,8 +86,12 @@ export async function GET(req: NextRequest, { params }: P) {
 
   let warnings: string[] = [];
   try {
-    const parsed = JSON.parse(latest.warnings) as string[];
-    if (Array.isArray(parsed)) warnings = parsed.map((w) => (typeof w === "string" ? w : w?.message ?? "")).filter(Boolean);
+    // الأسطر نصوص والمزورة قد تكون {message} — الشكل مختلط بالحقيقة (b3 حرفيًا)
+    const parsed = JSON.parse(latest.warnings) as unknown[];
+    if (Array.isArray(parsed))
+      warnings = parsed
+        .map((w) => (typeof w === "string" ? w : ((w as { message?: string } | null)?.message ?? "")))
+        .filter(Boolean);
   } catch {
     warnings = [];
   }

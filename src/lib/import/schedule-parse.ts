@@ -25,6 +25,8 @@
  * نقية بلا db (مرآة boq-parse.ts) — تُختبر على حافظة نصية تركيبية.
  */
 
+import type { CellValue } from "exceljs";
+
 // ---------------- الأنواع ----------------
 
 export interface ScheduleParsedActivity {
@@ -371,7 +373,8 @@ export async function scanScheduleExcel(
 ): Promise<ScheduleParseResult> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  // Buffer المحلي في exceljs يمتد على ArrayBuffer بنيويًا — فالمخزن يجتاز بلا تحويل
+  await wb.xlsx.load(buffer);
   const ws = wb.worksheets[0];
   if (!ws) {
     return {
@@ -382,7 +385,7 @@ export async function scanScheduleExcel(
   }
 
   // خلية نص/تاريخ — التواريخ كائنات ExcelJS Date
-  const cellText = (v: ExcelJS.CellValue): string => {
+  const cellText = (v: CellValue): string => {
     if (v == null) return "";
     if (v instanceof Date) return fmtExcelDate(v);
     if (typeof v === "object" && "text" in (v as object)) return String((v as { text: unknown }).text ?? "").trim();

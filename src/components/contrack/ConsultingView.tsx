@@ -443,7 +443,7 @@ export function ConsultingView({ user, onAuthError, section, onSectionChange }: 
 
       {/* محتوى القسم */}
       {section === "projects" && (
-        <ProjectsSection onErr={onErr} invalidate={invalidate} setDeleteTarget={setDeleteTarget} />
+        <ProjectsSection onErr={onErr} onAuthError={onAuthError} invalidate={invalidate} setDeleteTarget={setDeleteTarget} />
       )}
       {section === "team" && (
         <TeamSection

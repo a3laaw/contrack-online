@@ -66,6 +66,7 @@ export async function GET(req: NextRequest, { params }: P) {
           qty: true,
           unit: true,
           unitPrice: true,
+          amount: true,
           deleted: true,
           deletedAddendumId: true,
           sortOrder: true,
@@ -152,6 +153,7 @@ export async function GET(req: NextRequest, { params }: P) {
         qty: Number(it.qty),
         unit: it.unit,
         unitPrice: Number(it.unitPrice),
+        amount: Number(it.amount),
         deleted: it.deleted,
         deletedAddendumId: it.deletedAddendumId,
       })
