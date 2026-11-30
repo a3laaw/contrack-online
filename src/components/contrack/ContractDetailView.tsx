@@ -130,6 +130,7 @@ import { ScheduleImportDialog } from "./ScheduleImportDialog";
 import { ScheduleSection } from "./ScheduleSection";
 import { ForecastSection } from "./ForecastSection";
 import { EvmDashboardSection } from "./EvmDashboardSection";
+import { DailyCostSection } from "./DailyCostSection";
 import { validatePlannedWindow } from "@/lib/schedule-items-core";
 import type { ScheduleStateDTO } from "@/lib/schedule-types";
 import { ContractSupervisionPage } from "./ContractSupervisionPage";
@@ -1143,6 +1144,9 @@ export function ContractDetailView({
 
       {/* ===== الصفحة 2-ب: لوحة قيادة المشروع EVM (ج3 — §9) — قراءة حصرًا فوق مخرج ج2 ===== */}
       {page === "dashboard" && <EvmDashboardSection contractId={contractId} />}
+
+      {/* ===== الصفحة 2-ب تتمة: مصروفات المشروع يوم بيوم (ق4 — §9) — دمج ثلاثي قراءة حصراً ===== */}
+      {page === "dashboard" && <DailyCostSection contractId={contractId} cur={cur} />}
 
       {/* ===== الصفحة 3: الدفعات والمقاولون (_tab_pay) — المال فقط: بنود الكميات انتقلت لصفحتها المستقلة ===== */}
       {page === "pay" && (
@@ -3548,6 +3552,13 @@ function BoqPage({
                       <TableHead className="w-20 text-center">الوحدة</TableHead>
                       <TableHead className="w-28 text-end">سعر الوحدة</TableHead>
                       <TableHead className="w-28 text-end">الإجمالي</TableHead>
+                      {/* ق3 — الباطن/الهامش المشتقان (عرض حي حصراً — التاريخي قراءة محرك الحالة بلا باطن) */}
+                      {!historical && (
+                        <>
+                          <TableHead className="w-24 text-end">سعر الباطن</TableHead>
+                          <TableHead className="w-20 text-center">الهامش</TableHead>
+                        </>
+                      )}
                       {showStateCols && (
                         <>
                           <TableHead className="w-16 text-center">سابق</TableHead>
@@ -3637,6 +3648,33 @@ function BoqPage({
                         <TableCell className="text-center">{it.unit || "—"}</TableCell>
                         <TableCell className="text-end tabular-nums" dir="ltr">{formatKWD(it.unitPrice)}</TableCell>
                         <TableCell className="text-end font-bold tabular-nums" dir="ltr">{formatKWD(it.amount)}</TableCell>
+                        {/* ق3 — سعر الباطن المشتق (متوسط مرجح بالكمية) + الهامش — السالب يظهر سالباً (فجوة باتجاهين) */}
+                        {!historical && (
+                          <>
+                            <TableCell className="text-end tabular-nums" dir="ltr">
+                              {it.subUnitPrice !== null && it.subUnitPrice !== undefined ? (
+                                formatKWD(it.subUnitPrice)
+                              ) : (
+                                <Badge variant="outline" className="text-[10px]" title="لا بند باطن مرتبط بهذا البند">
+                                  غير مفوَّض للباطن
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {it.marginPct !== null && it.marginPct !== undefined ? (
+                                <span
+                                  className={`text-xs font-bold tabular-nums ${it.marginPct < 0 ? "text-destructive" : ""}`}
+                                  title={it.marginPct < 0 ? "هامش سالب — بيع تحت الباطن (فجوة باتجاهين)" : "الهامش = (سعرنا − الباطن) ÷ سعرنا"}
+                                  dir="ltr"
+                                >
+                                  {it.marginPct}٪
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          </>
+                        )}
                         {showStateCols && (
                           <>
                             <TableCell className="text-center font-bold tabular-nums" dir="ltr">{it.priorQty}</TableCell>
@@ -3709,8 +3747,16 @@ function BoqPage({
                         </div>
                       </div>
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
                       <span>{it.unit || "—"} · سعر {formatKWD(it.unitPrice)}</span>
+                      {/* ق3 — سطر الباطن/الهامش بالبطاقة */}
+                      {!historical && it.subUnitPrice != null && it.marginPct != null ? (
+                        <span className={`tabular-nums ${it.marginPct < 0 ? "font-bold text-destructive" : ""}`} dir="ltr">
+                          الباطن {formatKWD(it.subUnitPrice)} · الهامش {it.marginPct}٪
+                        </span>
+                      ) : !historical && it.notAssignedToSub ? (
+                        <Badge variant="outline" className="text-[10px]">غير مفوَّض للباطن</Badge>
+                      ) : null}
                       {it.plannedStart && it.plannedFinish ? (
                         <span dir="ltr" className="tabular-nums">{it.plannedStart.slice(2)} ← {it.plannedFinish.slice(2)}</span>
                       ) : it.stageName ? (

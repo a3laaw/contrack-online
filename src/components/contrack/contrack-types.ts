@@ -902,6 +902,10 @@ export interface BoqItemDTO {
   // ز1 — المفوتر بالبند والمتاح للفوترة الكمي (GET /api/contracts/[id]/boq)
   invoicedQty?: number;
   availableQty?: number;
+  // ق3 — الباطن/الهامش المشتقان + شارة غير مفوَّض للباطن (عرض مشتق G9 — لا أعمدة قاعدة)
+  subUnitPrice?: number | null;
+  marginPct?: number | null;
+  notAssignedToSub?: boolean;
   amount: number;
   sortOrder?: number;
   // استيراد BOQ (docs/boq-import-design.md §2.1) — هوية البند في ملف الأصل

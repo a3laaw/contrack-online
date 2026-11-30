@@ -4,6 +4,7 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
 import { invoicedQtyByBoqItem } from "@/lib/invoice-server";
 import { validatePlannedWindow } from "@/lib/schedule-items-core";
+import { boqMarginOf } from "@/lib/boq-margin-core";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest, { params }: P) {
   const contract = await db.contract.findUnique({ where: { id: contractId } });
   if (!contract) return jsonError("العقد غير موجود", 404);
 
-  const [items, invoicedBefore] = await Promise.all([
+  const [items, invoicedBefore, subItems] = await Promise.all([
     db.boqItem.findMany({
       where: { contractId, deleted: false },
       include: {
@@ -58,7 +59,23 @@ export async function GET(req: NextRequest, { params }: P) {
     }),
     // ز1 — المفوتر السابق لكل بند (من فواتير العميل غير الملغاة) — المتاح = qty − invoicedQty
     invoicedQtyByBoqItem(db, contractId),
+    // ق3 — أسطر عقود الباطن المرتبطة بالبنود (غير الملغاة حصراً — الملغى التزام ساقط لا هامش عليه)
+    db.subContractItem.findMany({
+      where: {
+        boqItemId: { not: null },
+        subContract: { contractId, status: { not: "ملغى" } },
+      },
+      select: { boqItemId: true, qty: true, amount: true },
+    }),
   ]);
+  // ق3 — تجميع أسطر الباطن ببند الكميات ثم الاشتقاق بالنواة النقية
+  const subByBoqItem = new Map<number, { qty: number; amount: number }[]>();
+  for (const s of subItems) {
+    if (s.boqItemId == null) continue;
+    const list = subByBoqItem.get(s.boqItemId) ?? [];
+    list.push({ qty: Number(s.qty), amount: Number(s.amount) });
+    subByBoqItem.set(s.boqItemId, list);
+  }
   return ok({
     items: items.map((it) => {
       // جدول الربط هو المصدر؛ والبنود القديمة (ما قبل الربط) تُشتق من stageId مباشرة
@@ -67,6 +84,11 @@ export async function GET(req: NextRequest, { params }: P) {
         : it.stageId && it.stage
           ? [{ id: it.stage.id, name: it.stage.name }]
           : [];
+      // ق3 — سعر الباطن المشتق والهامش (عرض مشتق لا أعمدة قاعدة — G9)
+      const margin = boqMarginOf(
+        { qty: Number(it.qty), unitPrice: Number(it.unitPrice) },
+        subByBoqItem.get(it.id) ?? [],
+      );
       return {
       id: it.id,
       contractId: it.contractId,
@@ -89,6 +111,12 @@ export async function GET(req: NextRequest, { params }: P) {
       // ز1 — المفوتر بالبند والمتاح للفوترة الكمي
       invoicedQty: r3(invoicedBefore.get(it.id) || 0),
       availableQty: Math.max(0, r3(Number(it.qty) - (invoicedBefore.get(it.id) || 0))),
+      // ق3 — الباطن/الهامش المشتقان + شارة غير مفوَّض للباطن
+      subQty: margin.subQty,
+      subAmount: margin.subAmount,
+      subUnitPrice: margin.subUnitPrice,
+      marginPct: margin.marginPct,
+      notAssignedToSub: margin.notAssigned,
       sortOrder: it.sortOrder,
       };
     }),
