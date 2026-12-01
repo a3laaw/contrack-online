@@ -182,9 +182,9 @@ model Customer {
   // رادار المواعيد — مواعيد المهندسين المرتبطة بالعميل (docs/consulting-radar-design.md)
   engineerAppointments EngineerAppointment[] @relation("EngineerAppointmentCustomer")
   // المشاريع الاستشارية المستقلة (docs/consulting-projects-design.md — قرار المالك: الخيار ب)
-  consultingProjects   ConsultingProject[] @relation("ConsultingProjectCustomer")
+  consultingProjects   ConsultingProject[]   @relation("ConsultingProjectCustomer")
   // ر3 — فرص البيع (docs/opportunities-design.md): الفرصة بعميل اختياري — SetNull مع حذف العميل
-  opportunities        Opportunity[]       @relation("OpportunityCustomer")
+  opportunities        Opportunity[]         @relation("OpportunityCustomer")
   // ر5 — بوابة العميل: رموز الكشف المؤقتة — Cascade مع حذف العميل (د9 البطاقة)
   portalTokens         CustomerPortalToken[] @relation("CustomerPortalToken")
 
@@ -193,73 +193,75 @@ model Customer {
 }
 
 model Contract {
-  companyId            Int                   @default(1) @map("company_id")
-  id                   Int                   @id @default(autoincrement())
-  contractNumber       String                @map("contract_number")
-  contractName         String                @default("") @map("contract_name")
-  customerId           Int                   @map("customer_id")
-  customer             Customer              @relation(fields: [customerId], references: [id])
-  contractDate         String                @default("") @map("contract_date")
-  description          String                @default("")
-  amount               Decimal
-  notes                String                @default("")
-  contractType         String                @default("غير محدد") @map("contract_type")
-  manualPath           Boolean               @default(false) @map("manual_path")
-  signDate             String                @default("") @map("sign_date")
-  startDate            String                @default("") @map("start_date")
-  endDate              String                @default("") @map("end_date")
-  status               String                @default("نشط")
-  currency             String                @default("د.ك")
-  statusReason         String                @default("") @map("status_reason")
-  cancelledAt          String                @default("") @map("cancelled_at")
-  cancelCloseAmount    Decimal               @default(0) @map("cancel_close_amount")
-  qty                  Decimal               @default(1)
-  unitPrice            Decimal               @default(0) @map("unit_price")
+  companyId           Int                  @default(1) @map("company_id")
+  id                  Int                  @id @default(autoincrement())
+  contractNumber      String               @map("contract_number")
+  contractName        String               @default("") @map("contract_name")
+  customerId          Int                  @map("customer_id")
+  customer            Customer             @relation(fields: [customerId], references: [id])
+  contractDate        String               @default("") @map("contract_date")
+  description         String               @default("")
+  amount              Decimal
+  notes               String               @default("")
+  contractType        String               @default("غير محدد") @map("contract_type")
+  manualPath          Boolean              @default(false) @map("manual_path")
+  signDate            String               @default("") @map("sign_date")
+  startDate           String               @default("") @map("start_date")
+  endDate             String               @default("") @map("end_date")
+  status              String               @default("نشط")
+  currency            String               @default("د.ك")
+  statusReason        String               @default("") @map("status_reason")
+  cancelledAt         String               @default("") @map("cancelled_at")
+  cancelCloseAmount   Decimal              @default(0) @map("cancel_close_amount")
+  qty                 Decimal              @default(1)
+  unitPrice           Decimal              @default(0) @map("unit_price")
   // الإشراف الهندسي
-  supStartDate         String                @default("") @map("sup_start_date")
-  supMonths            Int                   @default(0) @map("sup_months")
-  supMonthly           Decimal               @default(0) @map("sup_monthly")
-  supDiscount          Decimal               @default(0) @map("sup_discount")
-  supWaivedMonths      Decimal               @default(0) @map("sup_waived_months")
-  supWaiveReason       String                @default("") @map("sup_waive_reason")
-  stages               ContractStage[]
-  plan                 PaymentPlanItem[]
-  vouchers             Voucher[]
-  addendums            Addendum[]
-  boqItems             BoqItem[]
-  components           ContractComponent[]
-  events               ContractEvent[]
-  attachments          ContractAttachment[]
+  supStartDate        String               @default("") @map("sup_start_date")
+  supMonths           Int                  @default(0) @map("sup_months")
+  supMonthly          Decimal              @default(0) @map("sup_monthly")
+  supDiscount         Decimal              @default(0) @map("sup_discount")
+  supWaivedMonths     Decimal              @default(0) @map("sup_waived_months")
+  supWaiveReason      String               @default("") @map("sup_waive_reason")
+  stages              ContractStage[]
+  plan                PaymentPlanItem[]
+  vouchers            Voucher[]
+  addendums           Addendum[]
+  boqItems            BoqItem[]
+  components          ContractComponent[]
+  events              ContractEvent[]
+  attachments         ContractAttachment[]
   // التنفيذ الميداني — سجلات الكميات الميدانية على العقد (بند NOVA 5)
-  fieldExecutions      FieldExecution[]      @relation("FieldExecutionContract")
+  fieldExecutions     FieldExecution[]     @relation("FieldExecutionContract")
   // د1 — ربط الزيارات: زيارات موقع هذا العقد (docs/daily-report-forecast-design.md §2.1)
-  visits               Visit[]               @relation("VisitContract")
+  visits              Visit[]              @relation("VisitContract")
   // ب1 — البرنامج الزمني CPM: دفعات الاستيراد وأسطر أنشطتها (docs/schedule-import-design.md §2)
-  scheduleImports      ScheduleImport[]      @relation("ScheduleImportContract")
-  invoices             Invoice[]
-  claims               Claim[]
-  subContracts         SubContract[]
-  tasks                Task[]
-  comments             Comment[]
-  groupItems           ContractGroupItem[]
+  scheduleImports     ScheduleImport[]     @relation("ScheduleImportContract")
+  invoices            Invoice[]
+  claims              Claim[]
+  subContracts        SubContract[]
+  tasks               Task[]
+  comments            Comment[]
+  groupItems          ContractGroupItem[]
   // ر4 — أوامر الشراء: ربط معرفي اختياري للعرض والتقارير حصرًا (docs/purchase-design.md د5 — لا قيد يتأثر)
-  purchaseOrders       PurchaseOrder[]       @relation("PoContract")
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-  contractScopes       ContractScope[]
-  stageNotes           StageNote[]
-  txMessages           TxMessage[]
+  purchaseOrders      PurchaseOrder[]      @relation("PoContract")
+  // ر6-أ — التوقيع الإلكتروني: سجل الإرسالات والقرارات (docs/e-signature-design.md §1)
+  signatures          ContractSignature[]  @relation("ContractSignature")
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  contractScopes      ContractScope[]
+  stageNotes          StageNote[]
+  txMessages          TxMessage[]
   // HR-3 — تكليفات الموظفين وتخصيص العمالة
-  employeeAssignments  EmployeeAssignment[]
-  laborAllocations     LaborAllocation[]
+  employeeAssignments EmployeeAssignment[]
+  laborAllocations    LaborAllocation[]
   // المخازن — أذون الصرف/المرتجع على العقد (docs/warehouses-design.md §3)
-  stockDocs            StockDoc[]
+  stockDocs           StockDoc[]
   // الصيانة والتشغيل — خطط الصيانة وأوامر العمل على العقد (docs/maintenance-design.md §3)
-  maintenancePlans     MaintenancePlan[]
-  workOrders           WorkOrder[]
+  maintenancePlans    MaintenancePlan[]
+  workOrders          WorkOrder[]
   // المرحلة (أ) — الدفعة المقدمة واستردادها (docs/retention-subipc-advance-design.md §2)
-  advanceAmount        Decimal               @default(0) @map("advance_amount") @db.Decimal(18, 3)
-  advanceRecoveryPct   Decimal               @default(0) @map("advance_recovery_pct") @db.Decimal(5, 2)
+  advanceAmount       Decimal              @default(0) @map("advance_amount") @db.Decimal(18, 3)
+  advanceRecoveryPct  Decimal              @default(0) @map("advance_recovery_pct") @db.Decimal(5, 2)
   // قرار المالك (2026-11-16 مُحدَّث): الاستشارات نشاط مستقل خالص — بلا أي ارتباط بعقود المقاولات
 
   @@unique([companyId, contractNumber])
@@ -320,49 +322,49 @@ model BoqItemStage {
 }
 
 model BoqItem {
-  companyId         Int               @default(1) @map("company_id")
-  id                Int               @id @default(autoincrement())
-  contractId        Int               @map("contract_id")
-  contract          Contract          @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  stageId           Int?              @map("stage_id")
-  stage             ContractStage?    @relation(fields: [stageId], references: [id])
-  description       String
-  qty               Decimal           @default(1)
-  unit              String            @default("")
-  unitPrice         Decimal           @default(0) @map("unit_price")
+  companyId             Int                @default(1) @map("company_id")
+  id                    Int                @id @default(autoincrement())
+  contractId            Int                @map("contract_id")
+  contract              Contract           @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  stageId               Int?               @map("stage_id")
+  stage                 ContractStage?     @relation(fields: [stageId], references: [id])
+  description           String
+  qty                   Decimal            @default(1)
+  unit                  String             @default("")
+  unitPrice             Decimal            @default(0) @map("unit_price")
   // استيراد BOQ (docs/boq-import-design.md §2.1) — هوية البند في ملف الأصل
   // مفتاح مطابقة المستخلصات لاحقاً: مدني «03.30.01» / ميكانيكي «B1-2»
-  itemNo            String            @default("") @map("item_no")
-  divisionCode      String            @default("") @map("division_code") // رقم القسم (CSI MasterFormat) — «03»
-  divisionName      String            @default("") @map("division_name") // اسم القسم — «CONCRETE»
-  plannedQty        Decimal           @default(0) @map("planned_qty") @db.Decimal(18, 3) // الكمية المخططة للتنفيذ — عداد «مخطط» في مقايسة التنفيذ (بند NOVA 5)
+  itemNo                String             @default("") @map("item_no")
+  divisionCode          String             @default("") @map("division_code") // رقم القسم (CSI MasterFormat) — «03»
+  divisionName          String             @default("") @map("division_name") // اسم القسم — «CONCRETE»
+  plannedQty            Decimal            @default(0) @map("planned_qty") @db.Decimal(18, 3) // الكمية المخططة للتنفيذ — عداد «مخطط» في مقايسة التنفيذ (بند NOVA 5)
   // ب1 — نافذة البند المخططة (docs/schedule-import-design.md §4): تُملأ آلياً من نافذة
   // قسمه المشتقة من أنشطة CPM المستوردة (بدقة القسم — الربط المباشر ب3) — عقد العرض في اللوحة
-  plannedStart      String            @default("") @map("planned_start") // YYYY-MM-DD
-  plannedFinish     String            @default("") @map("planned_finish") // YYYY-MM-DD
-  amount            Decimal           @default(0)
-  sortOrder         Int               @default(0) @map("sort_order")
-  deleted           Boolean           @default(false)
-  deletedAddendumId Int               @default(0) @map("deleted_addendum_id")
-  subItems          SubContractItem[]
-  addendumItems     AddendumItem[]
-  vouchers          Voucher[]
-  stockDocLines     StockDocLine[] // المخازن — أسطر صرف مرتبطة بهذا البند (تقرير الانحراف — G1)
-  fieldExecutions   FieldExecution[]
-  invoiceItems      InvoiceItem[] // فواتير العميل — أسطر مستخلصات مرتبطة بهذا البند (ز1)
-  stageLinks        BoqItemStage[] // سيناريو المالك 2026-11 — مراحل البند (واحدة أو أكثر)
+  plannedStart          String             @default("") @map("planned_start") // YYYY-MM-DD
+  plannedFinish         String             @default("") @map("planned_finish") // YYYY-MM-DD
+  amount                Decimal            @default(0)
+  sortOrder             Int                @default(0) @map("sort_order")
+  deleted               Boolean            @default(false)
+  deletedAddendumId     Int                @default(0) @map("deleted_addendum_id")
+  subItems              SubContractItem[]
+  addendumItems         AddendumItem[]
+  vouchers              Voucher[]
+  stockDocLines         StockDocLine[] // المخازن — أسطر صرف مرتبطة بهذا البند (تقرير الانحراف — G1)
+  fieldExecutions       FieldExecution[]
+  invoiceItems          InvoiceItem[] // فواتير العميل — أسطر مستخلصات مرتبطة بهذا البند (ز1)
+  stageLinks            BoqItemStage[] // سيناريو المالك 2026-11 — مراحل البند (واحدة أو أكثر)
   // ب3 — أنشطة البرنامج الزمني المرتبطة بهذا البند مباشرة (docs/schedule-import-design.md §13)
-  scheduleActivities ScheduleActivity[]
+  scheduleActivities    ScheduleActivity[]
   // ر1/1 (docs/qc-completion-design.md) — تتبع أصل البند: بند مُرحَّل من عرض سعر
   // يتحول إلى عقد يحمل بند العرض المصدر (نسخ لا مرجع — والمصدر للتقارير)
-  sourceQuotationItemId Int?            @map("source_quotation_item_id")
-  sourceQuotationItem   QuotationItem?  @relation("BoqItemSourceQuotation", fields: [sourceQuotationItemId], references: [id], onDelete: SetNull)
+  sourceQuotationItemId Int?               @map("source_quotation_item_id")
+  sourceQuotationItem   QuotationItem?     @relation("BoqItemSourceQuotation", fields: [sourceQuotationItemId], references: [id], onDelete: SetNull)
   // ب — الربط (docs/boq-doc-design.md §9): بند منسوخ من وثيقة BOQ مستقلة لحظة الربط
   // يحمل بند الأصل (نسخ لا مرجع — العقد الموقّع ثابت، والتعديلات اللاحقة على الأصل لا تلمس العقد).
   // عمودا أثر بلا علاقة FK عمدًا — الأثر المعلق يبقى بعد حذف بند الأصل أو الوثيقة كاملة،
   // فتظهر المقارنة «أصل محذوف» بدل ابتلاع الأثر (اكتشاف حي §9: FK+SetNull يبتلعه)
-  sourceDocItemId       Int?            @map("source_doc_item_id")
-  sourceDocId           Int?            @map("source_doc_id")
+  sourceDocItemId       Int?               @map("source_doc_item_id")
+  sourceDocId           Int?               @map("source_doc_id")
 
   @@index([contractId])
   @@map("boq_items")
@@ -497,8 +499,8 @@ model Voucher {
   cancelReason          String               @default("") @map("cancel_reason")
   cancelledAt           String               @default("") @map("cancelled_at")
   // ر4 — أوامر الشراء (docs/purchase-design.md د6): كشف حساب المورد بالربط المعرفي — بلا ذمم موردون
-  supplierId Int?      @map("supplier_id")
-  supplier   Supplier? @relation("VoucherSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierId            Int?                 @map("supplier_id")
+  supplier              Supplier?            @relation("VoucherSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
   links                 VoucherPaymentLink[]
   invoicePaymentLinks   InvoicePaymentLink[] // سداد الفواتير المخصص من هذا السند (Task 107)
   gatewayFeeLinks       GatewayFeeVoucher[]
@@ -655,6 +657,33 @@ model CustomerPortalToken {
 
   @@index([customerId])
   @@map("customer_portal_tokens")
+}
+
+/**
+ * ر6-أ — التوقيع الإلكتروني للعقود (docs/e-signature-design.md §1 — أمر المالك «ابدا»):
+ * الرمز الصريح لا يُخزن إطلاقًا — هاش SHA-256 حصرًا (د1) · الصلاحية حكم خادمي عند كل طلب
+ * بلا cron (د2) · «الأحدث يحكم»: حالة الشارة تُشتق من أحدث سجل حصرًا والسوابق أثر تاريخي
+ * يبقى بلا إبطال (د3 — سجل لا حالة — G9) · قائمة الحالة مغلقة بالثوابت لا enum
+ * (pending|signed|rejected) · القرار نهائي — لا قرار ثانٍ لنفس الرمز (canDecide).
+ * التوقيع أثر موثق حصرًا — صفر انقلابات حالة العقد (د5).
+ */
+model ContractSignature {
+  companyId   Int       @default(1) @map("company_id")
+  id          Int       @id @default(autoincrement())
+  contractId  Int       @map("contract_id")
+  contract    Contract  @relation("ContractSignature", fields: [contractId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique @map("token_hash") // sha256 hex — الرمز الصريح مرة واحدة حواريًا حصرًا (د1)
+  status      String    @default("pending") // SIGNATURE_STATUSES — قائمة مغلقة بالثوابت: pending|signed|rejected
+  sentAt      DateTime  @default(now()) @map("sent_at")
+  expiresAt   DateTime  @map("expires_at") // الحكم خادمي عند كل طلب (د2)
+  decidedAt   DateTime? @map("decided_at") // لحظة القرار النهائي
+  decidedIp   String    @default("") @map("decided_ip")
+  decidedNote String    @default("") @map("decided_note") // سبب الرفض إلزاميًا / ملاحظة القبول اختيارية — حد 300 (د8)
+  sentBy      String    @default("") @map("sent_by") // اسم المرسل — نمط AuditLog.username النصي
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([contractId])
+  @@map("contract_signatures")
 }
 
 /**
@@ -1055,15 +1084,23 @@ model TypePaymentTemplate {
 model DocTemplate {
   companyId      Int           @default(1) @map("company_id")
   id             Int           @id @default(autoincrement())
-  /** "quotation" قالب عرض سعر | "contract_type" قالب نوع عقد — D3 */
+  /**
+   * "quotation" قالب عرض سعر | "contract_type" قالب نوع عقد — D3
+   */
   kind           String
-  /** لقالب النوع: الربط بنوع العقد (يرث مراحله وقوالب دفعاته — D4) */
+  /**
+   * لقالب النوع: الربط بنوع العقد (يرث مراحله وقوالب دفعاته — D4)
+   */
   contractTypeId Int?          @map("contract_type_id")
   contractType   ContractType? @relation("docTemplates", fields: [contractTypeId], references: [id], onDelete: SetNull)
   name           String
-  /** مسودة | معتمد — مرآة قوالب النظام */
+  /**
+   * مسودة | معتمد — مرآة قوالب النظام
+   */
   status         String        @default("مسودة")
-  /** جسم القالب TipTap JSON (نص حر + كتل) — D2 */
+  /**
+   * جسم القالب TipTap JSON (نص حر + كتل) — D2
+   */
   contentJson    String        @default("") @map("content_json")
   createdBy      Int?          @map("created_by")
   createdAt      DateTime      @default(now()) @map("created_at")
@@ -1192,24 +1229,24 @@ model RefList {
 }
 
 model RefItem {
-  companyId   Int              @default(1) @map("company_id")
-  id          Int              @id @default(autoincrement())
-  listId      Int              @map("list_id")
-  list        RefList          @relation(fields: [listId], references: [id], onDelete: Cascade)
-  name        String
-  code        String           @default("") // رمز اختياري
+  companyId    Int              @default(1) @map("company_id")
+  id           Int              @id @default(autoincrement())
+  listId       Int              @map("list_id")
+  list         RefList          @relation(fields: [listId], references: [id], onDelete: Cascade)
+  name         String
+  code         String           @default("") // رمز اختياري
   // قيمة اختيارية — للأوزان (0.30) وأي قائمة رقمية مستقبلًا
-  value       Decimal?         @db.Decimal(18, 4)
-  notes       String           @default("")
-  active      Boolean          @default(true)
-  sortOrder   Int              @default(0) @map("sort_order")
+  value        Decimal?         @db.Decimal(18, 4)
+  notes        String           @default("")
+  active       Boolean          @default(true)
+  sortOrder    Int              @default(0) @map("sort_order")
   // الهيكل التنظيمي (docs/org-structure-design.md D1): ارتباط اختياري عابر للقوائم —
   // قسم ← بند إدارة، وظيفة ← بند قسم. الأب مقيّد بنوع القائمة في الـAPI فلا دوران بنيوياً،
   // وRestrict حارس قاعدة البيانات الأخير لحذف أب لا يزال عليه أبناء.
-  parentId    Int?             @map("parent_id")
-  parent      RefItem?         @relation("RefItemTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    RefItem[]        @relation("RefItemTree")
-  stageLinks  RefItemStage[]
+  parentId     Int?             @map("parent_id")
+  parent       RefItem?         @relation("RefItemTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children     RefItem[]        @relation("RefItemTree")
+  stageLinks   RefItemStage[]
   paymentLinks RefItemPayment[]
 
   @@unique([listId, name])
@@ -1685,26 +1722,26 @@ model Invoice {
  * بند الفاتورة — الخصم نسبة % على السطر، والمحصلة على الرأس تتحقق محركًا (لا إدخالًا يدويًا)
  */
 model InvoiceItem {
-  companyId   Int        @default(1) @map("company_id")
-  id          Int        @id @default(autoincrement())
-  invoiceId   Int        @map("invoice_id")
-  invoice     Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  description String
-  quantity    Decimal    @default(1) @db.Decimal(18, 3)
-  unitPrice   Decimal    @default(0) @map("unit_price") @db.Decimal(18, 3)
-  discountPct Decimal    @default(0) @map("discount_pct") @db.Decimal(5, 2) // 0–100
-  lineTotal   Decimal    @default(0) @map("line_total") @db.Decimal(18, 3) // qty×price×(1−disc)
-  sortOrder   Int        @default(0) @map("sort_order")
+  companyId     Int        @default(1) @map("company_id")
+  id            Int        @id @default(autoincrement())
+  invoiceId     Int        @map("invoice_id")
+  invoice       Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description   String
+  quantity      Decimal    @default(1) @db.Decimal(18, 3)
+  unitPrice     Decimal    @default(0) @map("unit_price") @db.Decimal(18, 3)
+  discountPct   Decimal    @default(0) @map("discount_pct") @db.Decimal(5, 2) // 0–100
+  lineTotal     Decimal    @default(0) @map("line_total") @db.Decimal(18, 3) // qty×price×(1−disc)
+  sortOrder     Int        @default(0) @map("sort_order")
   // موديول المبيعات (docs/sales-design.md §3): سطر مخزني بـitemId ⇒ صرف آلي بقيد تكلفة المبيعات — الفارغ سطر حر
-  itemId      Int?       @map("item_id")
-  item        StockItem? @relation(fields: [itemId], references: [id])
+  itemId        Int?       @map("item_id")
+  item          StockItem? @relation(fields: [itemId], references: [id])
   // ز1 — ربط سطر المستخلص ببند BOQ (docs/boq-state-timeline-design.md §2):
   // الفارغ سطر حر (توافق خلفي كامل)، والملء يختار من بنود BOQ لعقد الفاتورة حصرًا
-  boqItemId     Int?      @map("boq_item_id")
-  boqItem       BoqItem?  @relation(fields: [boqItemId], references: [id])
+  boqItemId     Int?       @map("boq_item_id")
+  boqItem       BoqItem?   @relation(fields: [boqItemId], references: [id])
   // ز1 — لقطة الاعتماد: تراكمي البند لحظة الإصدار — مرآة حرفية لـSubCertificateLine.cumulativeQty
   // (retention-design §3.2) — ز2 سينقل لحظة تجميدها من الإصدار إلى الاعتماد
-  cumulativeQty Decimal   @default(0) @map("cumulative_qty") @db.Decimal(18, 3)
+  cumulativeQty Decimal    @default(0) @map("cumulative_qty") @db.Decimal(18, 3)
 
   @@index([invoiceId])
   @@index([itemId])
@@ -1811,23 +1848,23 @@ model VisitStaff {
 }
 
 model Visit {
-  companyId  Int        @default(1) @map("company_id")
-  id         Int        @id @default(autoincrement())
-  visitDate  String     @map("visit_date") // YYYY-MM-DD
-  hourSlot   String     @map("hour_slot") // "08:00"
-  staffId    Int        @map("staff_id")
-  staff      VisitStaff @relation(fields: [staffId], references: [id])
-  customerId Int?       @map("customer_id")
-  customer   Customer?  @relation(fields: [customerId], references: [id])
+  companyId  Int              @default(1) @map("company_id")
+  id         Int              @id @default(autoincrement())
+  visitDate  String           @map("visit_date") // YYYY-MM-DD
+  hourSlot   String           @map("hour_slot") // "08:00"
+  staffId    Int              @map("staff_id")
+  staff      VisitStaff       @relation(fields: [staffId], references: [id])
+  customerId Int?             @map("customer_id")
+  customer   Customer?        @relation(fields: [customerId], references: [id])
   // د1 — ربط الزيارات (docs/daily-report-forecast-design.md §2.1):
   // زيارة قد تكون لعميل عام أو لموقع عقد — اليومية تُقرأ في سياق عقد
-  contractId Int?       @map("contract_id")
-  contract   Contract?  @relation("VisitContract", fields: [contractId], references: [id])
-  note       String     @default("")
-  taskId     Int?       @map("task_id")
-  task       Task?      @relation(fields: [taskId], references: [id])
-  createdBy  String     @default("") @map("created_by")
-  createdAt  DateTime   @default(now())
+  contractId Int?             @map("contract_id")
+  contract   Contract?        @relation("VisitContract", fields: [contractId], references: [id])
+  note       String           @default("")
+  taskId     Int?             @map("task_id")
+  task       Task?            @relation(fields: [taskId], references: [id])
+  createdBy  String           @default("") @map("created_by")
+  createdAt  DateTime         @default(now())
   // سجلات التنفيذ الميداني التي دوّنت أثناء هذه الزيارة
   executions FieldExecution[]
 
@@ -2401,20 +2438,20 @@ model Engineer {
  * إسناد مهندس إلى عقد/مشروع — نقطة الربط HR↔العقود (الأهم في تصميم الاستشارات)
  */
 model EngineerAssignment {
-  companyId     Int      @default(1) @map("company_id")
-  id            Int      @id @default(autoincrement())
-  engineerId    Int      @map("engineer_id")
-  engineer      Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+  companyId           Int               @default(1) @map("company_id")
+  id                  Int               @id @default(autoincrement())
+  engineerId          Int               @map("engineer_id")
+  engineer            Engineer          @relation(fields: [engineerId], references: [id], onDelete: Cascade)
   // قرار المالك المُحدَّث (2026-11-16): الإسناد على مشروع استشاري إلزامي — الاستشارات نشاط مستقل خالص بلا عقود
-  consultingProjectId Int      @map("consulting_project_id")
+  consultingProjectId Int               @map("consulting_project_id")
   consultingProject   ConsultingProject @relation(fields: [consultingProjectId], references: [id], onDelete: Cascade)
-  role          String   @default("") // الدور في المشروع: مدير المشروع / مصمم / مشرف…
-  allocationPct Decimal  @default(0) @map("allocation_pct") // نسبة الإخصاص %
-  startDate     String   @default("") @map("start_date")
-  endDate       String   @default("") @map("end_date")
-  status        String   @default("سارية") // سارية | منتهية
-  notes         String   @default("")
-  createdAt     DateTime @default(now()) @map("created_at")
+  role                String            @default("") // الدور في المشروع: مدير المشروع / مصمم / مشرف…
+  allocationPct       Decimal           @default(0) @map("allocation_pct") // نسبة الإخصاص %
+  startDate           String            @default("") @map("start_date")
+  endDate             String            @default("") @map("end_date")
+  status              String            @default("سارية") // سارية | منتهية
+  notes               String            @default("")
+  createdAt           DateTime          @default(now()) @map("created_at")
 
   @@index([engineerId])
   @@index([consultingProjectId])
@@ -2426,17 +2463,17 @@ model EngineerAssignment {
  * الساعات الإدارية بلا ربط — قرار المالك المُحدَّث: بلا عقود إطلاقًا)
  */
 model EngineerTimesheet {
-  companyId  Int       @default(1) @map("company_id")
-  id         Int       @id @default(autoincrement())
-  engineerId Int       @map("engineer_id")
-  engineer   Engineer  @relation(fields: [engineerId], references: [id], onDelete: Cascade)
-  consultingProjectId Int?      @map("consulting_project_id")
+  companyId           Int                @default(1) @map("company_id")
+  id                  Int                @id @default(autoincrement())
+  engineerId          Int                @map("engineer_id")
+  engineer            Engineer           @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+  consultingProjectId Int?               @map("consulting_project_id")
   consultingProject   ConsultingProject? @relation(fields: [consultingProjectId], references: [id], onDelete: Cascade)
-  workDate   String    @map("work_date") // YYYY-MM-DD
-  hours      Decimal   @default(0)
-  activity   String    @default("") // تصميم | إشراف | مراجعة | اجتماع | زيارة موقع | إداري
-  notes      String    @default("")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  workDate            String             @map("work_date") // YYYY-MM-DD
+  hours               Decimal            @default(0)
+  activity            String             @default("") // تصميم | إشراف | مراجعة | اجتماع | زيارة موقع | إداري
+  notes               String             @default("")
+  createdAt           DateTime           @default(now()) @map("created_at")
 
   @@index([engineerId, workDate])
   @@index([consultingProjectId])
@@ -2494,22 +2531,22 @@ model EngineerAppointment {
  * وملاحظة الإرجاع إلزامية (نمط إجازات المهندسين).
  */
 model ConsultingRevision {
-  companyId    Int       @default(1) @map("company_id")
-  id           Int       @id @default(autoincrement())
-  consultingProjectId Int      @map("consulting_project_id")
+  companyId           Int               @default(1) @map("company_id")
+  id                  Int               @id @default(autoincrement())
+  consultingProjectId Int               @map("consulting_project_id")
   consultingProject   ConsultingProject @relation(fields: [consultingProjectId], references: [id], onDelete: Cascade)
-  title        String // اسم المخطط/الوثيقة — مفتاح التجميع بين الإصدارات
-  revNo        Int       @map("rev_no") // يُرقَّم خادميًا max+1 لكل (مشروع استشاري، عنوان)
-  status       String    @default("بانتظار مراجعة") // بانتظار مراجعة | مقبول | معاد بتعديلات
-  engineerId   Int?      @map("engineer_id") // مُعد الإصدار — اختياري
-  engineer     Engineer? @relation(fields: [engineerId], references: [id])
-  submittedAt  String    @default("") @map("submitted_at") // YYYY-MM-DD تاريخ رفع الإصدار
-  decidedAt    String    @default("") @map("decided_at")
-  decidedBy    String    @default("") @map("decided_by")
-  decisionNote String    @default("") @map("decision_note") // إلزامي عند «معاد بتعديلات»
-  notes        String    @default("")
-  createdBy    String    @default("") @map("created_by")
-  createdAt    DateTime  @default(now()) @map("created_at")
+  title               String // اسم المخطط/الوثيقة — مفتاح التجميع بين الإصدارات
+  revNo               Int               @map("rev_no") // يُرقَّم خادميًا max+1 لكل (مشروع استشاري، عنوان)
+  status              String            @default("بانتظار مراجعة") // بانتظار مراجعة | مقبول | معاد بتعديلات
+  engineerId          Int?              @map("engineer_id") // مُعد الإصدار — اختياري
+  engineer            Engineer?         @relation(fields: [engineerId], references: [id])
+  submittedAt         String            @default("") @map("submitted_at") // YYYY-MM-DD تاريخ رفع الإصدار
+  decidedAt           String            @default("") @map("decided_at")
+  decidedBy           String            @default("") @map("decided_by")
+  decisionNote        String            @default("") @map("decision_note") // إلزامي عند «معاد بتعديلات»
+  notes               String            @default("")
+  createdBy           String            @default("") @map("created_by")
+  createdAt           DateTime          @default(now()) @map("created_at")
 
   @@index([consultingProjectId])
   @@index([status])
@@ -2820,15 +2857,15 @@ model Warehouse {
  * الصنف — تسمية StockItem لتفادي التصادم مع BoqItem التعاقدي؛ ذو حركة لا يُحذف (تعطيل فقط)
  */
 model StockItem {
-  companyId    Int            @default(1) @map("company_id")
-  id           Int            @id @default(autoincrement())
+  companyId    Int                 @default(1) @map("company_id")
+  id           Int                 @id @default(autoincrement())
   name         String
-  unit         String         @default("") // وحدة قياس نصية للعرض (كيس/م/م²/كجم…) — بلا تحويلات وحدات
-  category     String         @default("")
-  minQty       Decimal        @default(0) @map("min_qty") @db.Decimal(18, 3) // حد تنبيه عرض فقط (شارة تحت الحد الأدنى)
-  active       Boolean        @default(true)
-  notes        String         @default("")
-  createdAt    DateTime       @default(now()) @map("created_at")
+  unit         String              @default("") // وحدة قياس نصية للعرض (كيس/م/م²/كجم…) — بلا تحويلات وحدات
+  category     String              @default("")
+  minQty       Decimal             @default(0) @map("min_qty") @db.Decimal(18, 3) // حد تنبيه عرض فقط (شارة تحت الحد الأدنى)
+  active       Boolean             @default(true)
+  notes        String              @default("")
+  createdAt    DateTime            @default(now()) @map("created_at")
   docLines     StockDocLine[]
   invoiceItems InvoiceItem[] // بنود الفواتير المخزنية (المبيعات — علاقة عكسية)
   // ر4 — أوامر الشراء: بنود الأوامر على الصنف (د2 — صنف إلزامي)

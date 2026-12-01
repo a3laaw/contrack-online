@@ -134,6 +134,7 @@ import { DailyCostSection } from "./DailyCostSection";
 import { validatePlannedWindow } from "@/lib/schedule-items-core";
 import type { ScheduleStateDTO } from "@/lib/schedule-types";
 import { ContractSupervisionPage } from "./ContractSupervisionPage";
+import { ContractSignSection, SignatureBadge } from "./ContractSignSection";
 
 // ==================== ربط القوائم المرجعية مع الدفعات ====================
 /** بند قائمة مرجعية للمنتقي — شكل مصغر متوافق مع mapRefItem في GET /api/ref-lists */
@@ -928,6 +929,8 @@ export function ContractDetailView({
                   إشراف هندسي
                 </Badge>
               )}
+              {/* ر6-أ — شارة التوقيع الإلكتروني بالحالة المشتقة — بلا شارة عند لا سجل (صفر تشويش) */}
+              <SignatureBadge contractId={contractId} />
               {/* G6 — نمط تسعير هذا العقد تحديدًا (يحسم من بيانات العقد قبل النوع) */}
               {overview?.pricingMode && (
                 <Badge variant="secondary" className="gap-1 bg-status-info-bg text-status-info" title="نمط التسعير المحدود لهذا العقد — يحسم من بيانات العقد قبل إعدادات النوع">
@@ -1025,6 +1028,9 @@ export function ContractDetailView({
           tone={remaining > 0 ? "text-status-warn" : "text-status-done"}
         />
       </div>
+
+      {/* ر6-أ — سجل التوقيع الإلكتروني + زر الإرسال (docs/e-signature-design.md §1) */}
+      <ContractSignSection contractId={contractId} contractNumber={detail.contractNumber} onAuthError={onAuthError} />
 
       {/* PageNav — أربع صفحات بمجموعاتها (contract_hub.py:129–135) */}
       <div className="flex flex-wrap items-stretch justify-between gap-2" role="tablist" aria-label="صفحات العقد">
