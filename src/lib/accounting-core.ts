@@ -110,6 +110,7 @@ export const ACCOUNT_SEED: AccountSeedNode[] = [
           { code: "1130", name: "أوراق القبض", type: "asset", xbrl: "kw:NotesReceivableCurrent" },
           { code: "1140", name: "عُهد وسلف الموظفين", type: "asset", xbrl: "kw:EmployeeAdvancesReceivable", notes: "مقابل شجرة العُهد والسلف القديمة" },
           { code: "1150", name: "دفعات مقدمة للموردين", type: "asset", xbrl: "kw:AdvancesToSuppliers" },
+          { code: "1160", name: "مخزون المواد", type: "asset", xbrl: "kw:MaterialsInventory", notes: "المخازن — حساب المخزون الموحد لاستلام المشتريات وأذون الإدخال (docs/warehouses-design.md)" },
         ],
       },
       {
@@ -226,6 +227,7 @@ export const ACCOUNT_SEED: AccountSeedNode[] = [
         xbrl: "ifrs-full:CostOfSales",
         children: [
           { code: "5110", name: "مواد وأدوات", type: "expense", xbrl: "kw:DirectMaterialsCost" },
+          { code: "5115", name: "فروق الجرد والهدر", type: "expense", xbrl: "kw:InventoryCountAdjustments", notes: "المخازن — فروق الجرد والهدر (docs/warehouses-design.md)" },
           { code: "5120", name: "عمالة ومقاولو باطن", type: "expense", xbrl: "kw:DirectLabourAndSubcontractCost" },
           { code: "5130", name: "تشغيل معدات", type: "expense", xbrl: "kw:EquipmentOperatingCost" },
         ],

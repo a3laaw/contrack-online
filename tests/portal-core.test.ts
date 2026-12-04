@@ -40,7 +40,7 @@ describe("توليد الرمز والهاش (د1)", () => {
   });
 
   test("الهاش حتمي — نفس الرمز يعطي نفس الهاش دائمًا", () => {
-    const token = "AbCdEf0123456789AbCdEf0123456789AbCdEf0123456789";
+    const token = "AbCdEf7391024658AbCdEf7391024658AbCdEf987654";
     expect(hashPortalToken(token)).toBe(hashPortalToken(token));
   });
 

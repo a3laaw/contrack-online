@@ -10,6 +10,7 @@ import { db, sysDb } from "@/lib/db";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { getPlanByCode } from "@/lib/saas-server";
 import { addDays, effectiveSubscriptionStatus, renewEndsAt } from "@/lib/saas-core";
+import { invalidateSubscriptionGate } from "@/lib/saas-guard";
 
 const ACTIONS = ["assign", "renew", "freeze", "unfreeze", "change_plan", "cancel"] as const;
 
@@ -113,6 +114,8 @@ export async function POST(req: NextRequest) {
         data: { companyId, planId, status, endsAt, notes },
         include: { plan: true },
       });
+  // (إصلاح M7) إبطال كاش بوابة الاشتراك فورًا — التجديد يفتح الدخول لحظيًا بلا انتظار الـTTL
+  invalidateSubscriptionGate(companyId);
 
   await audit(db, {
     username: guard.user.username,

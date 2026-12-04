@@ -417,6 +417,13 @@ export async function computeSubPlan(
       upcoming: daysDiff <= 7 ? "مستحق قريبًا" : "لم يحل أجله",
     };
     const sourceIds = p.sources.map((s) => s.custLineId);
+    // (إصلاح عطل M5-أ) كائنات المصادر بأسماء دفعات العميل — عقد الواجهة SubPlanLine.sources
+    // ({planLineId, title, dueDate}) فتظهر «مصادره: …» في جدول الخطة
+    const clientLineById = new Map((core?.computed.lines ?? []).map((cl) => [cl.id, cl]));
+    const sources = sourceIds.map((id) => {
+      const cl = clientLineById.get(id);
+      return { planLineId: id, title: cl?.title || `دفعة عميل #${id}`, dueDate: cl?.dueDate || "" };
+    });
     const clientNotCollected = sourceIds.some((id) => (clientRemainingById.get(id) ?? 0) > EPS);
     const gated = gateEnabled && sourceIds.length > 0 && clientNotCollected;
     return {
@@ -424,6 +431,8 @@ export async function computeSubPlan(
       title: p.title,
       dueDate: p.dueDate,
       amountN,
+      // (إصلاح M5-أ) amount مطابق لعقد الواجهة SubPlanLine.amount — كانت الفاتورة تُعرض 0.000
+      amount: amountN,
       sortOrder: p.sortOrder,
       stageId: p.stageId,
       triggeredAt: p.triggeredAt,
@@ -438,6 +447,7 @@ export async function computeSubPlan(
       stateLabel: stateLabelMap[state],
       gated,
       sourceIds,
+      sources,
     } as ComputedSubLine;
   });
 
@@ -465,7 +475,14 @@ export async function computeSubPlan(
 
 // ==================== السقوف القاطعة ====================
 
-/** سقف الصرف للمقاول على عقد العميل (lifecycle:1919-1944) */
+/**
+ * سقف الصرف للمقاول على عقد العميل (lifecycle:1919-1944).
+ * (إصلاح عطل M5-ب) القاعدة الموثقة: سقف الصرف = مجموع قيم عقود الباطن *السارية*
+ * (نشط/متوقف/منتهي — غير الملغى) لنفس المقاول على نفس عقد العميل، ناقص مجموع
+ * سندات الصرف السارية لهذا المقاول على ذلك العقد. أي أن السقف مرجعي لعقد العميل
+ * المختار (لا عبر كل العقود) والمصروف يخصم منه لحظة كل سند صرف باطن — والقيمة
+ * تُشتق حسابيًا بلا عدادات ولا جداول كتل مخزنة (G9 — سجل لا حالة).
+ */
 export async function subPaymentCap(
   client: DbClient,
   params: { contractId: number; subcontractorId: number; excludeVoucherId?: number }

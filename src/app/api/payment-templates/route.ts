@@ -86,6 +86,9 @@ export async function POST(req: NextRequest) {
       payNo: body.payNo,
     })
 
+    // (إصلاح M8-لاحق — نمط M4 الجذري) الربط يُنشأ createMany على المستوى الأعلى حصرًا:
+    // الغلاف المحصور يحقن companyId على create للرأس/createMany — ولا يتعمق للـcreate المتداخل
+    // فكانت روابط المراحل تُنشأ بالقيمة الافتراضية company_id=1 لغير الشركة الأولى.
     const created = await db.typePaymentTemplate.create({
       data: {
         contractTypeId: type.id,
@@ -96,11 +99,13 @@ export async function POST(req: NextRequest) {
         triggerStageId: v.triggerStageId,
         daysOffset: v.daysOffset,
         triggerKind: v.triggerKind,
-        stageLinks: {
-          create: v.stageIds.map((stageId) => ({ stageId })),
-        },
       },
     })
+    if (v.stageIds.length > 0) {
+      await db.typePaymentStage.createMany({
+        data: v.stageIds.map((stageId) => ({ paymentId: created.id, stageId })),
+      })
+    }
     return NextResponse.json({ id: created.id }, { status: 201 })
   } catch (e) {
     return templateError(e)

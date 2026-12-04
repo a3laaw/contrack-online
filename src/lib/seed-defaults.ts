@@ -142,13 +142,11 @@ export async function ensureSeedData(client?: PrismaClient): Promise<{ seeded: s
   }
 
   // Task 107 — الدليل قبل قواعد الترحيل: أكواد البذرة (1121/4100/5210…) تُحسم
-  // على دليل موجود — بذر الدليل بعد القواعد كان يثبّتها فارغة (لا مرشّحين)
-  try {
-    const chart = await ensureChartOfAccounts(d as PrismaClient);
-    if (chart.seeded) seeded.push("chart_of_accounts");
-  } catch (e) {
-    console.error("chart seed error", e);
-  }
+  // على دليل موجود — بذر الدليل بعد القواعد كان يثبّتها فارغة (لا مرشّحين).
+  // (إصلاح M1) الخطأ لا يُبتلع: البذر idempotent ويُعاد محاولته — والفشل الصامت
+  // كان يترك شركة جديدة بدليل فارغ وينتقل لنشر قواعد ترحيل بأكواد غير محسومة.
+  const chart = await ensureChartOfAccounts(d as PrismaClient);
+  if (chart.added > 0) seeded.push("chart_of_accounts");
 
   // Task 106 — قواعد ترحيل السندات الافتراضية (PostingRule) — بلا كتابة إن وُجدت
   const rules = await ensurePostingRules(d);

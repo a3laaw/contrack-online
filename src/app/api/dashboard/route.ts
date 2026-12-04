@@ -59,14 +59,18 @@ export async function GET(req: NextRequest) {
   const { alertDays, expiryWindow } = followupWindows(settings);
 
   // ===== 1) العدادات الخام (contract_service.dashboard_stats + ui_data.dashboard_counts) =====
-  // «عدد المشاريع» المكتبية من جدول projects (بند 11 مكتمل) — والبطاقة تتبع مفتاح المزايا.
-  const [customersCount, contractsCount, vouchersCount, projectsCount, flagRows] = await Promise.all([
+  // (إصلاح عطل M6-2) «عدد المشاريع» موحّدة مع وحدة المشاريع (مركز /api/projects/hub):
+  // التعريف = العقود غير الملغاة وغير المسودة (المشروع = عقد فعّال في مركز المشاريع)
+  // — كانت تُعد جدول projects اليدوي فتعرض 0 مع وجود عقود نشطة.
+  const [customersCount, contractsCount, vouchersCount, flagRows] = await Promise.all([
     db.customer.count(),
     db.contract.count(),
     db.voucher.count(),
-    db.project.count(),
     db.featureFlag.findMany({ where: { key: { in: ["comments", "followup"] } } }),
   ]);
+  const projectsCount = await db.contract.count({
+    where: { status: { notIn: ["ملغى", "مسودة"] } },
+  });
   const storedFlags: Record<string, boolean> = {};
   for (const f of flagRows) storedFlags[f.key] = f.enabled;
   const commentsOn = isEffectivelyEnabled("comments", storedFlags);
@@ -355,7 +359,7 @@ export async function GET(req: NextRequest) {
       customers: customersCount,
       contracts: contractsCount,
       vouchers: vouchersCount,
-      projects: projectsCount, // مرآة ui_data.dashboard_counts — والبطاقة تتبع مفتاح «المشاريع»
+      projects: projectsCount, // موحّدة مع مركز المشاريع: العقود غير الملغاة وغير المسودة (إصلاح M6-2)
     },
     alerts: fresh,
     alertsHidden: hiddenCount,

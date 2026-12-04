@@ -68,6 +68,13 @@ export async function GET(req: NextRequest, { params }: P) {
       description: sc.description,
       cancelReason: sc.cancelReason,
       cancelledAt: sc.cancelledAt,
+      // (إصلاح عطل M5-ب) الماليات على كائن item نفسها — بطاقات «المدفوع» و«سقف الصرف المتبقي»
+      // ومنتقي السند تقرأها من item (كانت خارج الاستجابة فتظهر 0.000)
+      paid,
+      remaining: r3(Number(sc.amount) - paid),
+      capRemaining: cap.remaining,
+      capPaid: cap.paid,
+      capTotal: cap.total,
     },
     subContract: {
       id: sc.id,

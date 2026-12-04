@@ -2,21 +2,41 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, normalizeArabic, ok, parseDay, todayStr } from "@/lib/api-utils";
+import { forbidden, hasPermission, isSuperRole } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 
-/** قائمة عقود الباطن: فلاتر subcontractorId / contractId / q — مع paid وremaining */
+/**
+ * قائمة عقود الباطن: فلاتر subcontractorId / contractId / status / q — مع paid وremaining.
+ * (إصلاح عطل M5-ج) الاستجابة تحمل الكائنين المتداخلين subcontractor/contract المطابقين
+ * للواجهة (s.subcontractor.name) بجانب الحقول المسطّحة القديمة — فتعمل قوائم الاختيار
+ * في السندات والمطالبات والأوامر التغييرية وتفاصيل العقد.
+ * الحارس: صاحب شاشة المقاولين أو شاشة السندات (منتقي السند يحتاج القائمة) —
+ * والفلتر status=نشط يعزل العقود النشطة للمنتقي.
+ */
 export async function GET(req: NextRequest) {
-  const guard = await authGuard(req, "screen_subcontractors");
+  const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
+  if (!isSuperRole(guard.user.role)) {
+    const [hasSubScreen, hasVouchersScreen] = await Promise.all([
+      hasPermission(guard.user.id, guard.user.role, "screen_subcontractors"),
+      hasPermission(guard.user.id, guard.user.role, "screen_vouchers"),
+    ]);
+    if (!hasSubScreen && !hasVouchersScreen) return forbidden();
+  }
 
   const sp = req.nextUrl.searchParams;
   const subcontractorId = Number(sp.get("subcontractorId") || 0);
   const contractId = Number(sp.get("contractId") || 0);
+  const statusFilter = (sp.get("status") || "").trim();
   const q = (sp.get("q") || "").trim();
 
   const where: Prisma.SubContractWhereInput = {};
   if (Number.isFinite(subcontractorId) && subcontractorId > 0) where.subcontractorId = subcontractorId;
   if (Number.isFinite(contractId) && contractId > 0) where.contractId = contractId;
+  if (statusFilter && !["نشط", "متوقف", "منتهي", "ملغى"].includes(statusFilter)) {
+    return jsonError(`فلتر حالة غير صالح: ${statusFilter}`);
+  }
+  if (statusFilter) where.status = statusFilter;
 
   const rows = await db.subContract.findMany({
     where,
@@ -42,6 +62,9 @@ export async function GET(req: NextRequest) {
     const amount = Number(sc.amount);
     items.push({
       id: sc.id,
+      // (إصلاح M5-ج) الكائنان المتداخلان المطابقان لعقد الواجهة + الحقول المسطّحة للتوافق
+      subcontractor: { id: sc.subcontractor.id, subCode: sc.subcontractor.subCode, name: sc.subcontractor.name },
+      contract: { id: sc.contract.id, contractNumber: sc.contract.contractNumber },
       subcontractorId: sc.subcontractorId,
       subcontractorName: sc.subcontractor.name,
       subCode: sc.subcontractor.subCode,
@@ -107,11 +130,16 @@ export async function POST(req: NextRequest) {
     if (it.boqItemId) {
       const boq = await db.boqItem.findUnique({ where: { id: Number(it.boqItemId) } });
       if (!boq || boq.contractId !== contractId) return jsonError(`بند الكميات ${it.boqItemId} غير موجود في هذا العقد`, 400);
+      // (إصلاح M5-د) الكمية والسعر المرسلان يُحترمان لسعر الباطن — الغياب/الصفر يعود لقيم بند الكميات
+      const qtySent = Number(it.qty) || 0;
+      const priceSent = Number(it.unitPrice) || 0;
+      const qty = qtySent > 0 ? qtySent : Number(boq.qty);
+      const unitPrice = priceSent > 0 ? priceSent : Number(boq.unitPrice);
       preparedItems.push({
         boqItemId: boq.id,
-        qty: Number(boq.qty),
-        unitPrice: Number(boq.unitPrice),
-        amount: Number(boq.amount),
+        qty,
+        unitPrice,
+        amount: r3(qty * unitPrice),
         sourceKind: "",
         sourceId: 0,
       });

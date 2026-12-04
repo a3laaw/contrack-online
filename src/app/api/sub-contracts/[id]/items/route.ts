@@ -55,11 +55,18 @@ export async function PUT(req: NextRequest, { params }: P) {
     if (it.boqItemId) {
       const boq = await db.boqItem.findUnique({ where: { id: Number(it.boqItemId) } });
       if (!boq || boq.contractId !== sc.contractId) return jsonError(`بند الكميات ${it.boqItemId} غير موجود في عقد العميل`, 400);
+      // (إصلاح عطل M5-د) الكمية والسعر المرسلان من المحرر يُحترمان لعقد الباطن
+      // (سعر الباطن قد يخلف سعر BOQ) — الغياب/الصفر يعود لقيم بند الكميات،
+      // والمبلغ يُحسب كمية × سعر مع الحفاظ على ربط بند الكميات للوصف والوحدة
+      const qtySent = numOr(it.qty, 0);
+      const priceSent = numOr(it.unitPrice, 0);
+      const qty = qtySent > 0 ? qtySent : Number(boq.qty);
+      const unitPrice = priceSent > 0 ? priceSent : Number(boq.unitPrice);
       prepared.push({
         boqItemId: boq.id,
-        qty: Number(boq.qty),
-        unitPrice: Number(boq.unitPrice),
-        amount: Number(boq.amount),
+        qty,
+        unitPrice,
+        amount: r3(qty * unitPrice),
         sourceKind: "",
         sourceId: 0,
         description: boq.description,

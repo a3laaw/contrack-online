@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
 
   // Task 100 — companyId=0: العودة لسياق «بلا شركة» (لوحة المطور) — لا شركة تُتحقق
   if (companyId === 0) {
-    const token = issueToken(guard.user.id, 0);
+    const token = issueToken(guard.user.id, 0, guard.user.tokenVersion ?? 0);
     await audit(db, {
       username: guard.user.username,
       action: "عودة للوحة المطور",
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (!company || !company.isActive) return jsonError("الشركة غير موجودة أو معطّلة", 404);
 
   // sysDb هنا مقصود: تحديث المستخدم نفسه ليس عملية على بيانات شركة
-  const token = issueToken(guard.user.id, company.id);
+  const token = issueToken(guard.user.id, company.id, guard.user.tokenVersion ?? 0);
   // لوحة المطور (Task 97): كل دخول شركة يُسجَّل في سجل التدقيق — مَن دخل أين ومتى
   await audit(db, {
     username: guard.user.username,

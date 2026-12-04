@@ -14,13 +14,16 @@ export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_fiscal_close");
   if ("response" in guard) return guard.response;
 
-  // بذر السنوات المفقودة: من أقدم سنة قيود حتى السنة القادمة
+  // بذر السنوات المفقودة: من أقدم سنة قيود حتى السنة الحالية حصرًا
+  // (إصلاح عطل M6-3) كانت تُبذر «السنة القادمة» تلقائيًا فتظهر سنة 2027 مفتوحة
+  // والفترة الحالية ديسمبر 2026 — السنة القادمة تُبذر حين تظهر قيودها فعلًا
+  // (parseYear يقبل حتى currentYear+2 عند وجود قيود حقيقية).
   const currentYear = new Date().getFullYear();
   const [minEntry, maxEntry] = await Promise.all([
     db.journalEntry.aggregate({ _min: { entryDate: true } }),
     db.journalEntry.aggregate({ _max: { entryDate: true } }),
   ]);
-  const years = new Set<number>([currentYear, currentYear + 1]);
+  const years = new Set<number>([currentYear]);
   const parseYear = (d: string | null) => {
     const y = Number(String(d || "").slice(0, 4));
     if (y >= 2015 && y <= currentYear + 2) years.add(y);

@@ -1,12 +1,12 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
-  hashPassword,
   verifyPassword,
   issueToken,
   sessionCookieOptionsFor,
   SESSION_COOKIE,
 } from "@/lib/auth";
+import { subscriptionGate } from "@/lib/saas-guard";
 import {
   MAX_ATTEMPTS,
   attemptKey,
@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
   if (!username || !password) return jsonError("أدخل اسم المستخدم وكلمة المرور");
 
   // المرحلة 2/أ — حدّ المحاولات من جهة الخادم (المستخدم + عنوان IP) بقفل مؤقت
+  // (M8-ج) التخزين في جدول قاعدة البيانات — القفل فعّال عبر كل نسخ Vercel
   const ip = clientIp(req);
   const key = attemptKey(username, ip);
-  const lock = lockState(key);
+  const lock = await lockState(key);
   if (lock.locked) {
     const mins = Math.max(1, Math.ceil(lock.retryAfterSec / 60));
     await audit(db, {
@@ -48,32 +49,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // بذرة أول تشغيل: إن كان جدول users فارغًا أنشئ admin/admin و secretary/123456
-  const usersCount = await db.user.count();
-  if (usersCount === 0) {
-    const admin = hashPassword("admin");
-    const secretary = hashPassword("123456");
-    await db.user.createMany({
-      data: [
-        {
-          username: "admin",
-          passwordHash: admin.hash,
-          salt: admin.salt,
-          role: "admin",
-          fullName: "مدير النظام",
-          jobTitle: "مدير",
-        },
-        {
-          username: "secretary",
-          passwordHash: secretary.hash,
-          salt: secretary.salt,
-          role: "secretary",
-          fullName: "سكرتير",
-          jobTitle: "سكرتير",
-        },
-      ],
-    });
-  }
+  // (إصلاح عطل M8-د — الأمان) حذف البذر التلقائي لمستخدمي النظام الافتراضيين —
+  // قاعدة إنتاج فاضية لا تولد مستخدمين تلقائيًا إطلاقًا.
+  // أول مدير يُنشأ بسكربت يدوي لمرة واحدة من متغيرات البيئة:
+  //   CREATE_ADMIN_USERNAME=… CREATE_ADMIN_PASSWORD=… bun scripts/create-first-admin.ts
 
   // تهيئة أول تشغيل: قاعدة بلا شركة تعني توكن بسياق 0 (المطوّر حصرًا) فتتحول كل
   // الطلبات المتبقية إلى 401 دائمًا — لذا عند خلو جدول الشركات ننشئ «الشركة الرئيسية»،
@@ -85,7 +64,9 @@ export async function POST(req: NextRequest) {
       const bootstrap = await db.company.create({
         data: { name: "الشركة الرئيسية", shortName: "الرئيسية" },
       });
-      await ensurePostingRules(forCompany(bootstrap.id));
+      // (إصلاح عطل M1) بذر الشركة الرئيسية كاملًا عند الإقلاع الأول — الدليل الكويتي
+      // وأنواع العقود وقواعد الترحيل — فلا تبدأ الشركة الأولى بدليل فارغ (idempotent).
+      await ensureSeedData(forCompany(bootstrap.id));
       await seedCompanyModules(
         bootstrap.id,
         MODULE_CATALOG.filter((m) => m.available && !m.core).map((m) => m.code),
@@ -103,7 +84,7 @@ export async function POST(req: NextRequest) {
   const user = await db.user.findUnique({ where: { username } });
   if (!user || !user.active || !verifyPassword(password, user.salt, user.passwordHash)) {
     // رسالة الفشل حرفية من المكتبي ui/login.py مع عدد المحاولات المتبقية
-    const res = registerFailedAttempt(key);
+    const res = await registerFailedAttempt(key);
     await audit(db, {
       username,
       action: "دخول فاشل",
@@ -122,7 +103,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  clearAttempts(key);
+  await clearAttempts(key);
+
+  // (إصلاح عطل M7) بوابة انتهاء الاشتراك: شركة منتهية/مجمّدة/ملغاة لا تدخل —
+  // رسالة عربية واضحة وكود 402، والمطور (بلا شركة) و«none» غير متأثرين.
+  if (user.companyId != null) {
+    const gate = await subscriptionGate(user.companyId, { fresh: true });
+    if (gate.blocked) {
+      await audit(db, {
+        username: user.username,
+        action: "دخول مرفوض — اشتراك غير فعّال",
+        entityType: "auth",
+        entityName: `${user.username} · ${gate.status}`,
+      });
+      return NextResponse.json(
+        { error: gate.message, code: "SUBSCRIPTION_EXPIRED", subscriptionStatus: gate.status },
+        { status: 402 }
+      );
+    }
+  }
 
   // بذر البيانات المرجعية الافتراضية لشركة المستخدم (أساليب دفع/حسابات/مراحل/أنواع) — عديم التكرار
   // (Task 100) المطور بلا شركة — لا بذر له ولا توكن بشركة
@@ -135,7 +134,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Task 100: المطور غير مربوط بأي شركة — توكنه بسياق 0 (بلا شركة) يفتح لوحة المطور فقط
-  const token = issueToken(user.id, user.role === "developer" ? 0 : user.companyId ?? 0);
+  const token = issueToken(user.id, user.role === "developer" ? 0 : user.companyId ?? 0, user.tokenVersion ?? 0);
   const homeCompany =
     user.companyId != null
       ? await db.company.findUnique({ where: { id: user.companyId }, select: { name: true } })

@@ -1,8 +1,10 @@
 /**
  * بذر محلي للتحقق — شركة + اشتراك فعّال + admin مربوط بها
  * (يعمل على قاعدة البيانات المدمجة فقط — لا يستخدم في الإنتاج)
- * ملاحظة: يضمن وجود admin/admin نفسه — يمكن ركضه في أي ترتيب
+ * ملاحظة: يضمن وجود مستخدم المدير المحلي نفسه — يمكن ركضه في أي ترتيب
  * (قبل أو بعد أول دخول)، والعودة idempotent دائمًا.
+ * (M8-و) كلمة مرور المدير المحلي من LOCAL_ADMIN_PASSWORD (الافتراضي «admin» للتطوير
+ * المحلي حصرًا — قاعدة محلية معزولة) واسم المستخدم من LOCAL_ADMIN_USERNAME.
  */
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
@@ -29,12 +31,14 @@ async function main() {
       data: { companyId: c.id, planId: plan.id, status: "active", endsAt: null },
     });
   }
-  // ضمان admin/admin — المدير مربوط بالشركة (توكنه بشركة فعّالة فيصل دخوله)
-  const admin = await db.user.findUnique({ where: { username: "admin" } });
-  const pw = hashPassword("admin");
+  // ضمان مستخدم المدير المحلي — مربوط بالشركة (توكنه بشركة فعّالة فيصل دخوله)
+  const adminUsername = (process.env.LOCAL_ADMIN_USERNAME || "admin").trim();
+  const adminPw = process.env.LOCAL_ADMIN_PASSWORD || "admin";
+  const admin = await db.user.findUnique({ where: { username: adminUsername } });
+  const pw = hashPassword(adminPw);
   if (!admin) {
     await db.user.create({
-      data: { username: "admin", passwordHash: pw.hash, salt: pw.salt, role: "admin", fullName: "مدير النظام", jobTitle: "مدير", companyId: c.id },
+      data: { username: adminUsername, passwordHash: pw.hash, salt: pw.salt, role: "admin", fullName: "مدير النظام", jobTitle: "مدير", companyId: c.id },
     });
     console.log("admin created bound to company", c.id);
   } else if (admin.companyId == null) {
