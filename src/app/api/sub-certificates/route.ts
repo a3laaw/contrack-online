@@ -177,19 +177,16 @@ export async function POST(req: NextRequest) {
             netAmount,
             status: SUBCERT_DRAFT,
             notes,
+            lines: {
+              create: lines.map((l) => ({
+                subItemId: l.subItemId && l.subItemId > 0 ? l.subItemId : null,
+                description: l.description,
+                qty: r3(l.qty),
+                unitPrice: r3(l.unitPrice),
+                amount: r3(l.qty * l.unitPrice),
+              })),
+            },
           },
-        });
-        // (إصلاح M8-لاحق — نمط M4 الجذري) أسطر المستخلص createMany على المستوى الأعلى
-        // حصرًا — الغلاف لا يحقن companyId داخل الـcreate المتداخل فتبنى بشركة 1
-        await tx.subCertificateLine.createMany({
-          data: lines.map((l) => ({
-            certificateId: cert.id,
-            subItemId: l.subItemId && l.subItemId > 0 ? l.subItemId : null,
-            description: l.description,
-            qty: r3(l.qty),
-            unitPrice: r3(l.unitPrice),
-            amount: r3(l.qty * l.unitPrice),
-          })),
         });
         await audit(tx, {
           username: guard.user.username,

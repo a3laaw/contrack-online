@@ -2046,14 +2046,7 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
               <KpiCard icon={Banknote} label="إجمالي المستحقات" value={fmtMoney(detail.grossTotal)} />
               <KpiCard icon={X} label="خصومات الغياب" value={fmtMoney(detail.deductionTotal)} tone={detail.deductionTotal > 0 ? "text-status-warn" : undefined} />
               <KpiCard icon={HandCoins} label="خصم السلف" value={fmtMoney(detail.advanceTotal)} tone={detail.advanceTotal > 0 ? "text-status-warn" : undefined} />
-              {/* (إصلاح M3) «الصافي المدفوع» للمدفوع حصرًا — قبل الدفع الصافي «مستحق» لا مدفوع */}
-              <KpiCard
-                icon={Check}
-                label={detail.status === "paid" ? "الصافي المدفوع" : "الصافي المستحق"}
-                value={fmtMoney(detail.netTotal)}
-                tone={detail.status === "paid" ? "text-status-done" : undefined}
-                sub={`${detail.records.length} موظفًا`}
-              />
+              <KpiCard icon={Check} label="الصافي المدفوع" value={fmtMoney(detail.netTotal)} tone="text-status-done" sub={`${detail.records.length} موظفًا`} />
             </div>
 
             {/* شريط الإجراءات حسب الحالة */}

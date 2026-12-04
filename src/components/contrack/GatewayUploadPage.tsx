@@ -229,7 +229,7 @@ export function GatewayUploadPage({
               <Textarea
                 rows={5}
                 className="font-mono text-xs"
-                placeholder={"2025-01-15,9657854120,250.500,REF-001\n2025-01-15,9651209876,100.000"}
+                placeholder={"2025-01-15,9651234567,250.500,REF-001\n2025-01-15,9659876543,100.000"}
                 value={uText}
                 onChange={(e) => setUText(e.target.value)}
               />

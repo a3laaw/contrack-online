@@ -4,7 +4,7 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
-import { apiGet, apiPost, setStoredToken, clearStoredToken, ApiError, SUBSCRIPTION_EXPIRED_EVENT } from "./api";
+import { apiGet, apiPost, setStoredToken, clearStoredToken, ApiError } from "./api";
 import type { StatementTarget, User, ViewName, ProjectsSection } from "./contrack-types";
 import { isManagerRole } from "./contrack-types";
 import type { NavChild } from "./nav-structure";
@@ -241,17 +241,6 @@ function AppRoot() {
     qc.invalidateQueries({ queryKey: ["auth"] });
   }, [qc]);
 
-  // (إصلاح عطل M7) أي 402 من الخادم ⇒ شاشة «انتهت الفترة التجريبية» بدل أخطاء API المتفرقة
-  const [subscriptionExpiredMsg, setSubscriptionExpiredMsg] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    const onExpired = (e: Event) => {
-      const msg = (e as CustomEvent<string>).detail || "انتهت الفترة التجريبية لشركتكم — يرجى التواصل معنا لتجديد الاشتراك.";
-      setSubscriptionExpiredMsg(msg);
-    };
-    window.addEventListener(SUBSCRIPTION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SUBSCRIPTION_EXPIRED_EVENT, onExpired);
-  }, []);
-
   const handleLoggedIn = React.useCallback(
     (u: User, token: string, userPerms?: Record<string, boolean>) => {
       setStoredToken(token);
@@ -420,41 +409,6 @@ function AppRoot() {
   if (authQuery.isError) return <AuthSplash error />;
 
   if (!user) return <LoginView onLoggedIn={handleLoggedIn} />;
-
-  // (إصلاح M7) شاشة انتهاء الفترة التجريبية — تغطي الشل كله وتمنع الأخطاء المتفرقة
-  if (subscriptionExpiredMsg) {
-    return (
-      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-        <div className="w-full max-w-md space-y-4 rounded-xl border bg-background p-6 text-center shadow-sm">
-          <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-status-warn-bg text-status-warn">
-            <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <h1 className="text-lg font-extrabold">انتهت الفترة التجريبية</h1>
-          <p className="text-sm text-muted-foreground" role="alert">{subscriptionExpiredMsg}</p>
-          <button
-            type="button"
-            className="mx-auto block rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-            onClick={async () => {
-              clearStoredToken();
-              try {
-                await apiPost("/api/auth/logout");
-              } catch {
-                /* الجلسة قد تكون منتهية أصلًا */
-              }
-              qc.cancelQueries();
-              qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
-              qc.setQueryData<AuthData>(["auth", "me"], { user: null, perms: null });
-              setSubscriptionExpiredMsg(null);
-            }}
-          >
-            تسجيل الخروج
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <AppShell

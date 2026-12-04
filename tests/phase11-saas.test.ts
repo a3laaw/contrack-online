@@ -79,7 +79,7 @@ describe("validateRegistrationInput", () => {
   const base = {
     companyName: "شركة الأمل",
     contactName: "أحمد",
-    phone: "+9657854120",
+    phone: "+9651234567",
     email: "a@b.com",
     activity: "مقاولات",
     requestedUsername: "amal_admin",

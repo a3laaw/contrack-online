@@ -78,8 +78,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     // (المصفوفة تُنشئ استعلامات خارج المعاملة ثم يرفضها Prisma — درس PATCH 500)
     await db.$transaction(async (tx) => {
       await tx.typePaymentStage.deleteMany({ where: { paymentId: id } });
-      // (إصلاح M8-لاحق — نمط M4 الجذري) createMany أعلى المستوى بدل create المتداخل
-      // (الغلاف لا يحقن companyId داخل الـcreate المتداخل فتبنى الروابط بشركة 1)
       await tx.typePaymentTemplate.update({
         where: { id },
         data: {
@@ -90,13 +88,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           daysOffset: v.daysOffset,
           triggerKind: v.triggerKind,
           payNo: v.payNo,
+          stageLinks: {
+            create: v.stageIds.map((stageId) => ({ stageId })),
+          },
         },
       });
-      if (v.stageIds.length > 0) {
-        await tx.typePaymentStage.createMany({
-          data: v.stageIds.map((stageId) => ({ paymentId: id, stageId })),
-        });
-      }
     })
 
     return NextResponse.json({ id })

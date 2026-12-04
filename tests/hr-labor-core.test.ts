@@ -232,6 +232,6 @@ describe("diffEmployeeFields — القائمة المغلقة وPATCH", () => {
     expect(formatEmployeeFieldValue("phone", "")).toBe("فراغ");
     expect(formatEmployeeFieldValue("hireDate", null)).toBe("فراغ");
     expect(formatEmployeeFieldValue("department", "الحسابات")).toBe("الحسابات");
-    expect(formatEmployeeFieldValue("civilId", 9876543210)).toBe("9876543210");
+    expect(formatEmployeeFieldValue("civilId", 1234567890)).toBe("1234567890");
   });
 });

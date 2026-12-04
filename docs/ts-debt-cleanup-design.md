@@ -76,7 +76,7 @@
 ## §1.4 التحقق الحي المخطط
 
 1. tsc = 0 · bun test أخضر كاملًا · lint = 0 · `git diff prisma/schema.prisma` فارغ.
-2. بذر محلي (`DATABASE_URL=postgresql://contrack@localhost:5433/contrack` + seed حساب المدير المحلي) ثم تحقق حي:
+2. بذر محلي (`DATABASE_URL=postgresql://contrack@localhost:5433/contrack` + seed admin/admin) ثم تحقق حي:
    - `/` تسجيل دخول وعرض — الصفحة الرئيسية.
    - عقد: تاب البرنامج الزمني (ScheduleSection بعد توسيع الأنواع) والتنبؤ بقسمه الثلاثي.
    - المجموعات: منتقي العقود يعرض خيارات بلا انهيار (إصلاح `customerName`).

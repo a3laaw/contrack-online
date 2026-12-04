@@ -127,29 +127,26 @@ export async function POST(req: NextRequest, { params }: P) {
         workCount: workActivities.length,
         warnings: JSON.stringify(warnings),
         importedBy: guard.user?.username || "",
+        activities: {
+          create: activities.map((a, i) => ({
+            contractId,
+            activityCode: a.activityCode,
+            name: a.name.slice(0, 500),
+            kind: a.kind,
+            family: a.family,
+            durationDays: a.durationDays,
+            earlyStart: a.earlyStart,
+            earlyFinish: a.earlyFinish,
+            lateStart: a.lateStart,
+            lateFinish: a.lateFinish,
+            isSummary: a.isSummary,
+            groupName: a.groupName.slice(0, 200),
+            divisionCode: a.divisionCode,
+            sortOrder: i,
+          })),
+        },
       },
       select: { id: true },
-    });
-    // (إصلاح M8-لاحق — نمط M4 الجذري) الأنشطة createMany على المستوى الأعلى حصرًا —
-    // الغلاف لا يحقن companyId داخل الـcreate المتداخل فتبنى الأنشطة بالقيمة الافتراضية شركة 1
-    await db.scheduleActivity.createMany({
-      data: activities.map((a, i) => ({
-        importId: created.id,
-        contractId,
-        activityCode: a.activityCode,
-        name: a.name.slice(0, 500),
-        kind: a.kind,
-        family: a.family,
-        durationDays: a.durationDays,
-        earlyStart: a.earlyStart,
-        earlyFinish: a.earlyFinish,
-        lateStart: a.lateStart,
-        lateFinish: a.lateFinish,
-        isSummary: a.isSummary,
-        groupName: a.groupName.slice(0, 200),
-        divisionCode: a.divisionCode,
-        sortOrder: i,
-      })),
     });
 
     // تعبئة نافذة كل بند من نافذة قسمه — عرض لا مصدر (الأنشطة هي المصدر)

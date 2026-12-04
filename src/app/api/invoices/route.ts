@@ -13,7 +13,6 @@ import {
   postInvoiceIssueEntry,
 } from "@/lib/invoice-server";
 import { INV_STATE_APPROVED, INV_STATE_DRAFT, INV_STATE_SUBMITTED, isInvoiceState } from "@/lib/invoice-state-core";
-import { isDomainError, splitWriteError } from "@/lib/domain-errors";
 
 /**
  * الفواتير — Task 107 (استبدال كامل — منهج النواة الواحدة):
@@ -371,8 +370,14 @@ export async function POST(req: NextRequest) {
       );
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
-      if (isDomainError(msg)) {
-        return jsonError(msg, 400); // أخطاء التحقق الدلالي/المحاسبي — رسالة السبب الحقيقية لا إعادة محاولة
+      if (
+        msg.includes("مقفلة") ||
+        msg.includes("فاتورة غير صالحة") ||
+        msg.includes("بند") ||
+        msg.includes("المتاح") ||
+        msg.includes("بنود BOQ")
+      ) {
+        return jsonError(msg, 400); // أخطاء التحقق الدلالي (فترة مقفلة، تجاوز المتاح…) — لا إعادة محاولة
       }
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 4) {
         lastError = e; // تضارب رقم الفاتورة — أعِد المحاولة
@@ -382,6 +387,8 @@ export async function POST(req: NextRequest) {
       break;
     }
   }
-  const split = splitWriteError("invoice-create", lastError);
-  return jsonError(split.message, split.status);
+  console.error("فشل إنشاء الفاتورة:", lastError);
+  const msg = lastError instanceof Error ? lastError.message : "";
+  if (msg.includes("مقفلة")) return jsonError(msg, 400);
+  return jsonError("تعذر إنشاء الفاتورة، حاول مجددًا", 500);
 }

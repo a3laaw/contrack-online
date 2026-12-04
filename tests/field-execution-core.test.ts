@@ -125,7 +125,7 @@ describe("GPS_RE — مطابِقات الإحداثيات", () => {
   test("يقبل 4–8 منازل عشرية ودرجة سالبة", () => {
     expect(GPS_RE.test("29.3759")).toBe(true);
     expect(GPS_RE.test("-47.97741")).toBe(true);
-    expect(GPS_RE.test("0.98765432")).toBe(true);
+    expect(GPS_RE.test("0.12345678")).toBe(true);
   });
 
   test("يرفض بلا منازل أو منزل واحد أو نصًا آخر", () => {

@@ -13,7 +13,6 @@ import {
 import { currentCompanyId } from "@/lib/db";
 import { enabledModuleCodes } from "@/lib/modules-server";
 import { isEffectivelyEnabled } from "@/lib/feature-flags";
-import { subscriptionGate } from "@/lib/saas-guard";
 
 export { unauthorized, forbidden } from "@/lib/auth";
 
@@ -32,19 +31,6 @@ export async function authGuard(
 ): Promise<{ user: SessionUser } | { response: NextResponse }> {
   const user = await getSessionUser(req);
   if (!user) return { response: unauthorized() };
-  // (إصلاح عطل M7) بوابة انتهاء الاشتراك: شركة منتهية/مجمّدة/ملغاة ترفض كل المسارات
-  // برسالة عربية واضحة وكود 402 — والمطور (companyId 0) و«none» غير متأثرين
-  if (user.companyId > 0) {
-    const gate = await subscriptionGate(user.companyId);
-    if (gate.blocked) {
-      return {
-        response: NextResponse.json(
-          { error: gate.message, code: "SUBSCRIPTION_EXPIRED", subscriptionStatus: gate.status },
-          { status: 402 }
-        ),
-      };
-    }
-  }
   if (permKey && !isSuperRole(user.role)) {
     const allowed = await hasPermission(user.id, user.role, permKey);
     if (!allowed) return { response: forbidden() };

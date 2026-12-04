@@ -13,8 +13,6 @@ import { enabledModuleCodes } from "@/lib/modules-server";
 export { PERMISSIONS, roleDefaultAllowed, isSuperRole } from "@/lib/permissions-catalog";
 export type { PermissionSpec } from "@/lib/permissions-catalog";
 export { SESSION_COOKIE, issueToken } from "@/lib/session-token";
-export { SESSION_TTL_MS } from "@/lib/session-token";
-export type { ParsedToken } from "@/lib/session-token";
 
 export interface SessionUser {
   id: number;
@@ -29,8 +27,6 @@ export interface SessionUser {
   homeCompanyId: number | null;
   /** خطة الأنشطة: أكواد الموديولات الفعّالة للشركة — null = المطور/الكل */
   modules?: string[] | null;
-  /** (M8-ب) نسخة الجلسة الحالية — تُمرر لissueToken عند إصدار/تبديل التوكن */
-  tokenVersion: number;
 }
 
 // ===== كلمات المرور: PBKDF2-SHA256 بـ 200,000 دورة — الملح بايتاته الخام bytes.fromhex(salt) كما المكتبي حرفيًا =====
@@ -63,9 +59,6 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
   if (!parsed) return null;
   const user = await db.user.findUnique({ where: { id: parsed.userId } });
   if (!user || !user.active) return null;
-  // (M8-ب) إبطال الجلسات: نسخة التوكن يجب أن تطابق نسخة المستخدم الحالية —
-  // تغيير كلمة المرور يرفع النسخة فتموت كل التوكنات القديمة للمستخدم
-  if ((user.tokenVersion ?? 0) !== parsed.tokenVersion) return null;
   // Task 100 — سياق «بلا شركة» (companyId=0): لوحة المطور حصرًا — المطور غير مربوط بأي شركة
   // وكل الاستعلامات التشغيلية بسياق 0 تعيد فراغًا (عزل طبيعي)، واللوحة تقرأ حوكمة عبر sysDb
   if (parsed.companyId === 0) {
@@ -80,7 +73,6 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
       companyName: "",
       homeCompanyId: user.companyId,
       modules: null, // المطور — كل شيء
-      tokenVersion: user.tokenVersion ?? 0,
     };
   }
   const company = await db.company.findUnique({ where: { id: parsed.companyId } });
@@ -98,7 +90,6 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
     companyName: company.name,
     homeCompanyId: user.companyId,
     modules: await enabledModuleCodes(company.id),
-    tokenVersion: user.tokenVersion ?? 0,
   };
 }
 

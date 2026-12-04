@@ -4,10 +4,9 @@ import { adminGuard, audit, jsonError, ok, parseDay, todayStr } from "@/lib/api-
 import { r3 } from "@/lib/contrack-core";
 import { canReleaseRetention } from "@/lib/phase-a-core";
 import { canInvoiceReleaseRetention } from "@/lib/invoice-state-core";
-import { ensurePeriodForDate, buildAccountResolver, postNamedEntry, resolveNamedSide } from "@/lib/journal-server";
+import { ensurePeriodForDate, postNamedEntry } from "@/lib/journal-server";
 import { resolveContractSubsidiary } from "@/lib/subsidiary-server";
 import { resolveInvoiceIssueSides, resolveRetentionSide } from "@/lib/invoice-server";
-import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -84,22 +83,11 @@ export async function POST(req: NextRequest, { params }: P) {
         }
         const creditSide = await resolveRetentionSide(tx);
 
-        // (إصلاح عطل M2) بوابة الحسابات الحقيقية — لا سقوط صامت على 2999: رسالة تسمي الحساب الناقص
-        const resolver = await buildAccountResolver(tx);
-        const creditId = await resolveNamedSide(tx, { name: creditSide.name, accountId: creditSide.accountId }, resolver);
-        if (creditId === resolver.suspenseId) {
-          throw new Error("حساب محتجزات العملاء (1122) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا.");
-        }
-        const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver);
-        if (debitId === resolver.suspenseId) {
-          throw new Error("حساب ذمم العملاء (1121) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا.");
-        }
-
         const entry = await postNamedEntry(tx, {
           entryDate: releaseDate,
           description: `إفراج عن محتجزات الفاتورة ${inv.invoiceNumber} — ${inv.customer.name}`,
-          debit: { name: debitSide.name, accountId: debitId },
-          credit: { name: creditSide.name, accountId: creditId },
+          debit: { name: debitSide.name, accountId: debitSide.accountId },
+          credit: { name: creditSide.name, accountId: creditSide.accountId },
           amount: retentionAmount,
           dims: { customerId: inv.customerId, contractId: inv.contractId ?? null },
           sourceType: "invoice_retention_release",
@@ -144,7 +132,18 @@ export async function POST(req: NextRequest, { params }: P) {
     );
     return ok({ released: true, ...result });
   } catch (e) {
-    const split = splitWriteError("retention-release", e);
-    return jsonError(split.message, split.status);
+    const msg = e instanceof Error ? e.message : "";
+    if (
+      msg.includes("غير موجودة") ||
+      msg.includes("ملغاة") ||
+      msg.includes("لا توجد محتجزات") ||
+      msg.includes("مُفرج") ||
+      msg.includes("مقفلة") ||
+      msg.includes("حصرًا") // ز2 — «الإفراج عن المحتجزات على المعتمد حصرًا»
+    ) {
+      return jsonError(msg, 400);
+    }
+    console.error("فشل الإفراج عن المحتجزات:", e);
+    return jsonError("تعذر الإفراج عن المحتجزات، حاول مجددًا", 500);
   }
 }

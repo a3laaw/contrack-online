@@ -743,7 +743,7 @@ function ImportStatementDialog({
               id="br-import-key"
               value={bankKey}
               onChange={(e) => setBankKey(e.target.value)}
-              placeholder="مثال: KW81NBOK000000000000785412901"
+              placeholder="مثال: KW81NBOK000000000000123456789"
               list="br-known-keys"
             />
             <datalist id="br-known-keys">

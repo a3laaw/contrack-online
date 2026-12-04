@@ -146,7 +146,7 @@ const cashflow: CashFlowResult = {
 // ==================== البناء ====================
 const input = { meta: {
   companyName: "شركة الخليج للمقاولات العامة ذ.م.م",
-  companyLicense: "785412",
+  companyLicense: "123456",
   year: 2026,
   asOf: "2026-12-31",
   from: "2026-01-01",

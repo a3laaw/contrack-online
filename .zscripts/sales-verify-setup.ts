@@ -19,13 +19,7 @@ async function main() {
     console.log("devcheck exists");
     return;
   }
-  // (M8-و) كلمة مرور من متغير البيئة حصرًا — لا سر مكتوب في السكربت
-  const pw = process.env.VERIFY_DEV_PASSWORD || "";
-  if (pw.length < 8) {
-    console.error("اضبط VERIFY_DEV_PASSWORD (8 أحرف فأكثر) قبل التشغيل.");
-    process.exit(1);
-  }
-  const h = hashPassword(pw);
+  const h = hashPassword("dev123456");
   const dev = await sys.user.create({
     data: {
       username: "devcheck",

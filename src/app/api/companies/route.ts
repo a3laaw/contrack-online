@@ -6,11 +6,10 @@
 //       + (Task 98) مدير أول اختياري {adminUsername?, adminPassword?, adminFullName?}
 // ============================================================
 import { NextRequest } from "next/server";
-import type { PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { hashPassword } from "@/lib/auth";
-import { ensureSeedData } from "@/lib/seed-defaults";
+import { ensurePostingRules } from "@/lib/posting-rules-server";
 import { forCompany } from "@/lib/db";
 import { getPlanByCode } from "@/lib/saas-server";
 import { addDays } from "@/lib/saas-core";
@@ -114,18 +113,8 @@ export async function POST(req: NextRequest) {
       notes: String(body.notes || "").trim(),
     },
   });
-  // (إصلاح عطل M1) بذر الشركة الجديدة كاملًا داخل معاملة محصورة بها — الدليل الكويتي
-  // وأنواع العقود ومراحل التنفيذ وأساليب الدفع وقواعد الترحيل — ذريًا: فشل البذر
-  // يُراجع إنشاء الشركة فلا تبدأ شركة بدليل فارغ أبدًا (نمط كل-أو-لاشيء بالتعويض).
-  try {
-    await forCompany(company.id).$transaction(async (tx) => {
-      await ensureSeedData(tx as unknown as PrismaClient);
-    }, { timeout: 60_000, maxWait: 10_000 });
-  } catch (e) {
-    await db.company.delete({ where: { id: company.id } }).catch(() => {});
-    console.error("company seed error", e);
-    return jsonError("تعذر بذر البيانات الافتراضية للشركة الجديدة — أُلغيت العملية، حاول مجددًا.", 500);
-  }
+  // قواعد ترحيل السندات الافتراضية للشركة الجديدة (Task 106) — بسياق الشركة المُنشأة
+  await ensurePostingRules(forCompany(company.id));
   // خطة الأنشطة — المرحلة A: بذر الأنشطة المختارة + قسم افتراضي لكل نشاط
   await seedCompanyModules(company.id, modulesSel.codes, guard.user.username);
   if (wantsAdmin && h) {

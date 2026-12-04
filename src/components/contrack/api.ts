@@ -10,21 +10,6 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * (إصلاح عطل M7) حدث انتهاء الاشتراك — أي 402 من الخادم يطلقه عالميًا،
- * وConTrackApp يسمعه فيعرض شاشة «انتهت الفترة التجريبية» بدل أخطاء API المتناثرة.
- */
-export const SUBSCRIPTION_EXPIRED_EVENT = "ctrk:subscription-expired";
-
-function emitSubscriptionExpired(message: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.dispatchEvent(new CustomEvent(SUBSCRIPTION_EXPIRED_EVENT, { detail: message }));
-  } catch {
-    /* التفاصيل غير الحرجة */
-  }
-}
-
 const TOKEN_KEY = "ctrk_token";
 
 export function getStoredToken(): string {
@@ -67,7 +52,6 @@ export async function apiFetch<T = unknown>(path: string, opts: RequestOptions =
       (data as { message?: string })?.message ||
       `فشل الطلب (${res.status})`;
     const overpay = (data as { overpay?: boolean })?.overpay;
-    if (res.status === 402) emitSubscriptionExpired(msg); // (إصلاح M7) شاشة انتهاء الفترة بدل أخطاء متفرقة
     throw new ApiError(msg, res.status, overpay);
   }
   return data as T;
@@ -99,7 +83,6 @@ export async function apiPostForm<T = unknown>(path: string, form: FormData): Pr
       (data as { error?: string; message?: string })?.error ||
       (data as { message?: string })?.message ||
       `فشل الطلب (${res.status})`;
-    if (res.status === 402) emitSubscriptionExpired(msg); // (إصلاح M7)
     throw new ApiError(msg, res.status);
   }
   return data as T;

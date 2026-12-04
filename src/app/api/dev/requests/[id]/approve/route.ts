@@ -5,10 +5,9 @@
 // يمكن للمطور تعديل اسم المستخدم عند الاعتماد (إن حُجز بين الحين والآخر).
 // ============================================================
 import { NextRequest } from "next/server";
-import type { PrismaClient } from "@prisma/client";
 import { db, forCompany, sysDb } from "@/lib/db";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
-import { ensureSeedData } from "@/lib/seed-defaults";
+import { ensurePostingRules } from "@/lib/posting-rules-server";
 import { getPlanByCode } from "@/lib/saas-server";
 import { addDays, validateAdminUsername } from "@/lib/saas-core";
 import { validateModuleSelection } from "@/lib/modules-catalog";
@@ -71,17 +70,7 @@ export async function POST(req: NextRequest, { params }: P) {
       notes: `انضمام ذاتي — مسؤول التواصل: ${request.contactName}${request.phone ? ` · ${request.phone}` : ""}${request.email ? ` · ${request.email}` : ""}`,
     },
   });
-  // (إصلاح عطل M1) بذر الشركة الجديدة كاملًا داخل معاملة محصورة بها — الدليل الكويتي
-  // وأنواع العقود وقواعد الترحيل — ذريًا مع تعويض إنشاء الشركة عند فشل البذر.
-  try {
-    await forCompany(company.id).$transaction(async (tx) => {
-      await ensureSeedData(tx as unknown as PrismaClient);
-    }, { timeout: 60_000, maxWait: 10_000 });
-  } catch (e) {
-    await db.company.delete({ where: { id: company.id } }).catch(() => {});
-    console.error("company seed error (approve)", e);
-    return jsonError("تعذر بذر البيانات الافتراضية للشركة الجديدة — أُلغيت العملية، حاول مجددًا.", 500);
-  }
+  await ensurePostingRules(forCompany(company.id));
   // خطة الأنشطة — المرحلة A: بذر الأنشطة (المعدّلة من المطور أو المطلوبة) + قسم لكل نشاط
   await seedCompanyModules(company.id, modulesSel.codes, guard.user.username);
   await db.user.create({

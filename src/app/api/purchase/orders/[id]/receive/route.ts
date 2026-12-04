@@ -11,7 +11,6 @@ import {
   r3,
   RECEIVE_ENTRY_SOURCE,
 } from "@/lib/purchase-core";
-import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -96,11 +95,7 @@ export async function POST(req: NextRequest, { params }: P) {
     });
   const receiptValue = r3(entryLines.reduce((s, l) => s + r3(l.qty * l.snapUnitCost), 0));
 
-  // (إصلاح عطل M4) الاستلام كله داخل المعاملة (إذن الإدخال + القيد + تراكم السطور + الحالة) —
-  // فشل أي خطوة يتراجع كليًا: لا إذن ولا كمية مستلمة. أخطاء المجال (حساب ناقص،
-  // كمية أكبر من المطلوب…) تُعاد 400 برسالتها العربية، والفشل الحقيقي يتسجل باللوج برقم تتبع.
-  try {
-    const result = await db.$transaction(
+  const result = await db.$transaction(
     async (tx) => {
       // 1) إذن الإدخال الآلي عبر دالة المخازن القائمة — القيد والمتوسط المرجحي داخلها (صفر مسار ثانٍ)
       const doc = await createStockDocTx(tx, {
@@ -167,8 +162,4 @@ export async function POST(req: NextRequest, { params }: P) {
       receivedAmount: result.order.receivedAmount,
     },
   });
-  } catch (e) {
-    const split = splitWriteError("po-receive", e);
-    return jsonError(split.message, split.status);
-  }
 }

@@ -17,17 +17,13 @@ jqpy() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 say() { echo -e "\n========== $1 =========="; }
 
 # ===== 0) دخول المطور وإنشاء شركة التحقق =====
-# (M8-و) كلمات مرور عشوائية لكل تشغيل — لا أسرار مكتوبة في السكربت
 say "0) دخول المطور + شركة التحقق بموديولاتها"
-DEV_PW="v-$(openssl rand -hex 12 2>/dev/null || head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-MAINT_PW="m-$(openssl rand -hex 12 2>/dev/null || head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-echo "تذكير: كلمات مرور التحقق عشوائية لهذه الجلسة — تُدار عبر sales-verify-setup.ts وإعادة التشغيل"
-TOKEN=$(curl -s -X POST $BASE/api/auth/login -H "$J" -d "{\"username\":\"devcheck\",\"password\":\"$DEV_PW\"}" | jqpy 'd["token"]')
+TOKEN=$(curl -s -X POST $BASE/api/auth/login -H "$J" -d '{"username":"devcheck","password":"dev123456"}' | jqpy 'd["token"]')
 AUTH="Authorization: Bearer $TOKEN"
 COMPANY=$(curl -s -X POST $BASE/api/companies -H "$AUTH" -H "$J" \
-  -d "{\"name\":\"تحقق الصيانة\",\"adminUsername\":\"maintadmin\",\"adminPassword\":\"$MAINT_PW\",\"adminFullName\":\"مدير التحقق\",\"modules\":[\"contracting\",\"warehouses\",\"maintenance\"]}" | jqpy 'd["company"]["id"]')
+  -d '{"name":"تحقق الصيانة","adminUsername":"maintadmin","adminPassword":"maint123456","adminFullName":"مدير التحقق","modules":["contracting","warehouses","maintenance"]}' | jqpy 'd["company"]["id"]')
 echo "company: $COMPANY"
-ATOKEN=$(curl -s -X POST $BASE/api/auth/login -H "$J" -d "{\"username\":\"maintadmin\",\"password\":\"$MAINT_PW\"}" | jqpy 'd["token"]')
+ATOKEN=$(curl -s -X POST $BASE/api/auth/login -H "$J" -d '{"username":"maintadmin","password":"maint123456"}' | jqpy 'd["token"]')
 AAUTH="Authorization: Bearer $ATOKEN"
 echo "maintadmin logged in"
 

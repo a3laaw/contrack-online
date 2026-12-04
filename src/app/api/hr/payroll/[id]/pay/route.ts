@@ -4,7 +4,6 @@ import { audit, adminGuard, jsonError, moduleGuard, nextNumber, ok, parseDay } f
 import { insertVoucherJournal } from "@/lib/posting-rules-server";
 import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { monthLabelAr } from "@/lib/hr-constants";
-import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -94,8 +93,9 @@ export async function POST(req: NextRequest, { params }: P) {
 
     return ok({ paid: true, voucherNumber: payment.voucherNumber, voucherId: payment.voucherId });
   } catch (e) {
-    // (إصلاح M3) الفشل يرجّع الحالة زي ما كانت (المعاملة تتراجع كليًا) ورسالة السبب الحقيقية للمجال
-    const split = splitWriteError("payroll-pay", e);
-    return jsonError(split.message, split.status);
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("مقفلة")) return jsonError(msg);
+    console.error(e);
+    return jsonError("تعذر دفع المسير", 500);
   }
 }

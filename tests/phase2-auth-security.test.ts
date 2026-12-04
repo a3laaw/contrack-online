@@ -9,16 +9,15 @@ import { describe, expect, test } from "bun:test";
 import {
   MAX_ATTEMPTS,
   LOCK_MS,
-  applyFailedAttempt,
   attemptKey,
-  evaluateLock,
-  clientIp,
-} from "../src/lib/login-rate-limit-core";
+  clearAttempts,
+  lockState,
+  registerFailedAttempt,
+} from "../src/lib/login-rate-limit";
 import { PERMISSIONS, roleDefaultAllowed } from "../src/lib/permissions-catalog";
 
 // ============================================================
 // 1) حدّ المحاولات — سلوك المكتبي (3 محاولات) مع قفل مؤقت
-// (M8-ج) النواة النقية بزمن اصطناعي — طبقة الجدول في login-rate-limit.ts
 // ============================================================
 describe("حدّ محاولات الدخول (المرحلة 2/أ)", () => {
   test("MAX_ATTEMPTS = 3 مطابق للمكتبي ui/login.py:19", () => {
@@ -26,64 +25,46 @@ describe("حدّ محاولات الدخول (المرحلة 2/أ)", () => {
   });
 
   test("المحاولتان الأوليان تُرجعان متبقيًا متناقصًا ثم الثالثة تقفل", () => {
-    const now = 1_000_000;
-    let rec = null;
-    const a1 = applyFailedAttempt(rec, now);
-    expect({ remaining: a1.remaining, lockedNow: a1.lockedNow }).toEqual({ remaining: 2, lockedNow: false });
-    rec = a1.next;
-    const a2 = applyFailedAttempt(rec, now + 1);
-    expect({ remaining: a2.remaining, lockedNow: a2.lockedNow }).toEqual({ remaining: 1, lockedNow: false });
-    rec = a2.next;
-    const a3 = applyFailedAttempt(rec, now + 2);
-    expect(a3.lockedNow).toBe(true);
-    expect(a3.remaining).toBe(0);
-    rec = a3.next;
-    // القفل يمتد LOCK_MS من لحظة القفل
-    expect(rec.lockedUntil).toBe(now + 2 + LOCK_MS);
+    const key = attemptKey("tester-a", "1.2.3.4");
+    clearAttempts(key);
+    expect(registerFailedAttempt(key)).toEqual({ remaining: 2, lockedNow: false });
+    expect(registerFailedAttempt(key)).toEqual({ remaining: 1, lockedNow: false });
+    const third = registerFailedAttempt(key);
+    expect(third.lockedNow).toBe(true);
+    expect(third.remaining).toBe(0);
   });
 
-  test("بعد القفل: evaluateLock يرجع مقفولًا مع ثوانٍ متبقية", () => {
-    const now = 2_000_000;
-    let rec = null;
-    for (let i = 0; i < MAX_ATTEMPTS; i++) rec = applyFailedAttempt(rec, now + i).next;
-    const st = evaluateLock(rec, now + MAX_ATTEMPTS);
+  test("بعد القفل: lockState يرجع مقفولًا مع ثوانٍ متبقية", () => {
+    const key = attemptKey("tester-b", "1.2.3.4");
+    clearAttempts(key);
+    for (let i = 0; i < MAX_ATTEMPTS; i++) registerFailedAttempt(key);
+    const st = lockState(key);
     expect(st.locked).toBe(true);
     expect(st.retryAfterSec).toBeGreaterThan(0);
     expect(st.retryAfterSec).toBeLessThanOrEqual(LOCK_MS / 1000);
   });
 
-  test("انتهاء القفل ⇒ غير مقفول، وانتهاء النافذة ⇒ نافذة جديدة", () => {
-    const now = 3_000_000;
-    let rec = null;
-    for (let i = 0; i < MAX_ATTEMPTS; i++) rec = applyFailedAttempt(rec, now + i).next;
-    const lockUntil = now + (MAX_ATTEMPTS - 1) + LOCK_MS; // القفل من لحظة آخر محاولة
-    // بعد القفل بكامل مدته: غير مقفول
-    expect(evaluateLock(rec, lockUntil).locked).toBe(false);
-    // محاولة بعد انتهاء القفل والنافذة ⇒ نافذة جديدة من أول محاولة
-    const after = applyFailedAttempt(rec, lockUntil + 1);
-    expect(after.reset).toBe(true);
-    expect(after.next.count).toBe(1);
+  test("نجاح الدخول يصفر المحاولات (clearAttempts)", () => {
+    const key = attemptKey("tester-c", "5.6.7.8");
+    clearAttempts(key);
+    registerFailedAttempt(key);
+    registerFailedAttempt(key);
+    clearAttempts(key);
+    expect(lockState(key).locked).toBe(false);
+    const again = registerFailedAttempt(key);
+    expect(again).toEqual({ remaining: 2, lockedNow: false });
   });
 
-  test("نجاح الدخول يصفر المحاولات (حذف السجل — محاكاة clearAttempts)", () => {
-    const now = 4_000_000;
-    let rec = null;
-    rec = applyFailedAttempt(rec, now).next;
-    rec = applyFailedAttempt(rec, now + 1).next;
-    // clearAttempts = حذف السجل — المحاولة التالية نافذة جديدة
-    rec = null;
-    const again = applyFailedAttempt(rec, now + 2);
-    expect({ remaining: again.remaining, lockedNow: again.lockedNow }).toEqual({ remaining: 2, lockedNow: false });
-  });
-
-  test("مفاتيح مختلفة (مستخدم/IP) معزولة عن بعضها — attemptKey", () => {
-    expect(attemptKey("Tester", "9.9.9.9")).toBe("tester|9.9.9.9");
-    expect(attemptKey("tester", "9.9.9.9")).not.toBe(attemptKey("tester", "8.8.8.8"));
-    expect(attemptKey("tester-a", "9.9.9.9")).not.toBe(attemptKey("tester-b", "9.9.9.9"));
-    // بلا ترويسات ⇒ unknown
-    expect(clientIp({ headers: { get: () => null } })).toBe("unknown");
-    // أول قيمة من x-forwarded-for
-    expect(clientIp({ headers: { get: (n) => (n === "x-forwarded-for" ? "1.2.3.4, 5.6.7.8" : null) } })).toBe("1.2.3.4");
+  test("مفاتيح مختلفة (مستخدم/IP) معزولة عن بعضها", () => {
+    const k1 = attemptKey("tester-d", "9.9.9.9");
+    const k2 = attemptKey("tester-d", "8.8.8.8");
+    const k3 = attemptKey("tester-e", "9.9.9.9");
+    clearAttempts(k1);
+    clearAttempts(k2);
+    clearAttempts(k3);
+    registerFailedAttempt(k1);
+    expect(lockState(k2).locked).toBe(false);
+    expect(lockState(k3).locked).toBe(false);
   });
 });
 

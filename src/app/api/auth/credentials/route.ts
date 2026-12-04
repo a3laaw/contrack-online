@@ -24,10 +24,9 @@ export async function PATCH(req: NextRequest) {
     return jsonError("كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل");
   }
   const h = hashPassword(newPassword);
-  // (M8-ب) رفع نسخة الجلسة: كل توكنات المستخدم القديمة تصبح غير صالحة فورًا
   await db.user.update({
     where: { id: row.id },
-    data: { passwordHash: h.hash, salt: h.salt, tokenVersion: { increment: 1 } },
+    data: { passwordHash: h.hash, salt: h.salt },
   });
   await audit(db, {
     username: guard.user.username,
@@ -36,8 +35,5 @@ export async function PATCH(req: NextRequest) {
     entityId: row.id,
     entityName: row.username,
   });
-  return ok({
-    message: "تم تغيير كلمة المرور بنجاح — كل الجلسات القديمة أُبطلت، سجّل الدخول من جديد",
-    sessionsInvalidated: true,
-  });
+  return ok({ message: "تم تغيير كلمة المرور بنجاح" });
 }

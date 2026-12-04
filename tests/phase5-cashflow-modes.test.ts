@@ -163,7 +163,7 @@ describe("بيانات الرسم الشهري — مرآة cashflow_chart.py", 
   });
   test("تنسيق قيم الأعمدة: k للآلاف وفارغ للصفر", () => {
     expect(chartValueLabel(1000)).toBe("1k");
-    expect(chartValueLabel(1235000)).toBe("1,235k");
+    expect(chartValueLabel(1234567)).toBe("1,235k");
     expect(chartValueLabel(750)).toBe("750");
     expect(chartValueLabel(999)).toBe("999");
     expect(chartValueLabel(0)).toBe("");

@@ -216,9 +216,7 @@ export function useSubContractDetail(subContractId: number | null, user: User, o
         title: planForm.title.trim(),
         amount: Number(planForm.amount || 0),
         dueDate: planForm.dueDate,
-        // (إصلاح عطل M5-أ) المصادر أرقام معرّفات دفعات العميل — كانت تُرسل كائنات
-        // {planLineId} فتُحوّل NaN وتُرشّح فتفقد الروابط بالكامل
-        sources: sourceIds,
+        sources: sourceIds.map((planLineId) => ({ planLineId })),
         // سيناريو المالك 2026-11 — المرحلة المحفزة تُستحق آليًا عند إنهائها
         ...(planForm.stageId ? { stageId: Number(planForm.stageId) } : {}),
       }),
