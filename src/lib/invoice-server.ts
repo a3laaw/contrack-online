@@ -6,7 +6,7 @@ import {
   type RuleChartAccount,
 } from "@/lib/posting-rules-core";
 import { loadChartCandidates, loadPostingRules, type VoucherJournalInvoiceAllocation } from "@/lib/posting-rules-server";
-import { buildAccountResolver, postJournalEntry, postNamedEntry, resolveNamedSide, reverseJournalEntry } from "@/lib/journal-server";
+import { buildAccountResolver, postJournalEntry, resolveNamedSide, reverseJournalEntry } from "@/lib/journal-server";
 import { resolveContractSubsidiary } from "@/lib/subsidiary-server";
 import {
   buildInvoiceIssueLines,
@@ -294,14 +294,37 @@ export async function postInvoiceIssueEntry(
   const amount = r3(invoice.total);
   const dims = { customerId: invoice.customerId, contractId: invoice.contractId ?? null };
 
+  // (إصلاح عطل M2) بوابة الحسابات الحقيقية لقيد الفاتورة — لا سقوط صامت على 2999:
+  // الحسم المسبق لطرفي القيد، وفشل أي طرف (حساب ناقص من الدليل) يرفع رسالة عربية
+  // تسمي الحساب المطلوب بكوده — بدل قيد على حساب التسوية أو 500 عام.
+  const resolver = await buildAccountResolver(tx);
+  const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver);
+  if (debitId === resolver.suspenseId) {
+    throw new Error(
+      "حساب ذمم العملاء (1121) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
+    );
+  }
+  const creditId = await resolveNamedSide(tx, { name: sides.credit.name, accountId: sides.credit.accountId }, resolver);
+  if (creditId === resolver.suspenseId) {
+    throw new Error(
+      "حساب إيرادات العقود (4100) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
+    );
+  }
+
   // المرحلة (أ) — المحتجزات على مستخلص العقد فقط (§6 حدود التصميم)
   const retention = r3(Math.max(0, Number(invoice.retentionAmount ?? 0)));
   if (retention > EPS && invoice.contractId && amount - retention > EPS) {
     const retentionSide = await resolveRetentionSide(tx);
+    const retentionId = await resolveNamedSide(tx, { name: retentionSide.name, accountId: retentionSide.accountId }, resolver);
+    if (retentionId === resolver.suspenseId) {
+      throw new Error(
+        "حساب محتجزات العملاء (1122) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
+      );
+    }
     const lines = buildInvoiceIssueLines({
-      receivableAccountId: debitSide.accountId ?? 0,
-      retentionAccountId: retentionSide.accountId,
-      revenueAccountId: sides.credit.accountId ?? 0,
+      receivableAccountId: debitId,
+      retentionAccountId: retentionId,
+      revenueAccountId: creditId,
       total: amount,
       retentionAmount: retention,
       dims,
@@ -331,17 +354,20 @@ export async function postInvoiceIssueEntry(
     return { id: result.id, entryNo: result.entryNo };
   }
 
-  const result = await postNamedEntry(tx, {
-    entryDate: invoice.invoiceDate,
-    description: `فاتورة ${invoice.invoiceNumber} — ${customerName}`,
-    debit: { name: debitSide.name, accountId: debitSide.accountId },
-    credit: { name: sides.credit.name, accountId: sides.credit.accountId },
-    amount,
-    dims,
-    sourceType: "invoice",
-    sourceId: invoice.id,
-    actor,
-  });
+  const result = await postJournalEntry(
+    tx,
+    {
+      entryDate: invoice.invoiceDate,
+      description: `فاتورة ${invoice.invoiceNumber} — ${customerName}`,
+      sourceType: "invoice",
+      sourceId: invoice.id,
+      lines: [
+        { accountId: debitId, debit: amount, credit: 0, description: debitSide.name, ...dims },
+        { accountId: creditId, debit: 0, credit: amount, description: sides.credit.name, ...dims },
+      ],
+    },
+    actor
+  );
   await tx.invoice.update({ where: { id: invoice.id }, data: { entryId: result.id } });
   return { id: result.id, entryNo: result.entryNo };
 }

@@ -59,7 +59,10 @@ export async function GET(req: NextRequest, { params }: P) {
     // ربط القوائم المرجعية — بنود القوائم المرتبطة بسطر الدفعة
     refItems: l.refItems ?? [],
   }));
-  const clientDue = r3(clientLines.filter((l) => (l.triggeredAt || "").trim()).reduce((s, l) => s + l.amountN, 0));
+  // ② كتلة العميل: (إصلاح عطل M6-1) «الإجمالي» = مجموع خطة الدفعات كاملة (كل الخطوط —
+  // كانت تجمع المُحرّك فقط فيظهر 0.000 والمتبقي بالسالب) · «مسدّد» = التغطية
+  // · «المتبقي» محجوس لا ينزل تحت الصفر (فائض التحصيل لا يقلبه سالبًا)
+  const clientDue = r3(clientLines.reduce((s, l) => s + l.amountN, 0));
   const clientCollected = r3(clientLines.reduce((s, l) => s + l.covered, 0));
 
   // ③ كتلة لكل مقاول باطن + من يربط أي دفعة عميل
@@ -258,17 +261,18 @@ export async function GET(req: NextRequest, { params }: P) {
     manualPath: core.contract.manualPath,
     manual: { done: manualDone, total: manualTotal, pct: manualPct },
     currentStageName,
-    client: { lines: clientLines, due: clientDue, collected: clientCollected, remaining: r3(clientDue - clientCollected) },
+    client: { lines: clientLines, due: clientDue, collected: clientCollected, remaining: Math.max(0, r3(clientDue - clientCollected)) },
     blocks,
     freeClientIds,
     phaseA,
     totals: {
       clientDue,
       clientCollected,
-      clientRemaining: r3(clientDue - clientCollected),
+      // (إصلاح M6-1) المتبقي محجوس لا ينزل تحت الصفر
+      clientRemaining: Math.max(0, r3(clientDue - clientCollected)),
       subsDue,
       subsPaid,
-      subsRemaining: r3(subsDue - subsPaid),
+      subsRemaining: Math.max(0, r3(subsDue - subsPaid)),
       subsWaiting,
     },
   });

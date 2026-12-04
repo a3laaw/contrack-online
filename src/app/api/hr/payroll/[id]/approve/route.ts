@@ -6,6 +6,7 @@ import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { ensureEmployeeAdvanceAccount } from "@/lib/custody-server";
 import { postPayrollProvisions } from "@/lib/hr-server";
 import { monthEndDate, monthLabelAr } from "@/lib/hr-constants";
+import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -160,10 +161,8 @@ export async function POST(req: NextRequest, { params }: P) {
 
     return ok({ approved: true, entryId: result.entryId, entryNo: result.entryNo, provisionEntryId: result.provisionEntryId });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "";
-    if (msg.includes("مقفلة")) return jsonError(msg);
-    if (msg.includes("غير موجود في الدليل")) return jsonError(msg);
-    console.error(e);
-    return jsonError("تعذر اعتماد المسير", 500);
+    // (إصلاح M3) كل فشل يرجّع الحالة زي ما كانت (المعاملة تتراجع كليًا) ورسالة السبب الحقيقية للمجال
+    const split = splitWriteError("payroll-approve", e);
+    return jsonError(split.message, split.status);
   }
 }

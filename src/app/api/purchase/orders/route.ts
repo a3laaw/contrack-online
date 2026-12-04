@@ -138,16 +138,6 @@ export async function POST(req: NextRequest) {
     receivedAmount: 0,
     notes,
     createdBy: guard.user.id,
-    items: {
-      create: parsed.map((p, i) => ({
-        itemId: p.itemId,
-        qty: p.qty,
-        receivedQty: 0,
-        unitPrice: p.unitPrice,
-        amount: p.amount,
-        sortOrder: i,
-      })),
-    },
   };
 
   let created: { id: number; poNumber: string } | null = null;
@@ -171,7 +161,22 @@ export async function POST(req: NextRequest) {
           }
         }
         const poNumber = await nextNumberByKey(PO_NUMBER_KEY, PO_NUMBER_PREFIX, 4, tx);
+        // (إصلاح عطل M4 الجذري — اكتشاف التحقق الحي) البنود تُنشأ createMany على المستوى
+        // الأعلى حصرًا: الغلاف المحصور يحقن companyId على create للرأس/createMany للبنود
+        // ولا يتعمق للـcreate المتداخل داخل data — فكانت بنود الأمر تُنشأ بالقيمة الافتراضية
+        // company_id=1 لأي شركة أخرى ⇒ فشل الاستلام لاحقًا بحارس ملكية السجل (500 بلا رسالة سابقًا).
         const row = await tx.purchaseOrder.create({ data: { ...data, poNumber }, select: { id: true, poNumber: true } });
+        await tx.purchaseOrderItem.createMany({
+          data: parsed.map((p, i) => ({
+            poId: row.id,
+            itemId: p.itemId,
+            qty: p.qty,
+            receivedQty: 0,
+            unitPrice: p.unitPrice,
+            amount: p.amount,
+            sortOrder: i,
+          })),
+        });
         await audit(tx, {
           username: guard.user.username,
           action: "إنشاء أمر شراء",

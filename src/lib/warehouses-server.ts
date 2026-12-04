@@ -79,10 +79,23 @@ export async function ensureWarehouseAccounts(
   };
 }
 
-/** حساب ثابت بالكود من دليل الشركة — القصور رسالة عربية واضحة (نمط HR) */
+/** أسماء الأكواد المعروفة لرسالة واضحة تسمي الحساب (إصلاح M4) */
+const KNOWN_ACCOUNT_LABELS: Record<string, string> = {
+  "2111": "الموردون",
+  "5110": "مواد وأدوات",
+  "5116": "تكلفة المبيعات",
+  "1160": "مخزون المواد",
+  "5115": "فروق الجرد والهدر",
+};
+
+/** حساب ثابت بالكود من دليل الشركة — القصور رسالة عربية واضحة تسمي الحساب (نمط HR) */
 async function requireAccount(client: Client, code: string, type: string): Promise<{ id: number; name: string }> {
   const acc = await accountByCode(client, code, type);
-  if (!acc) throw new Error(`حساب «${code}» مطلوب وغير موجود في دليل الشركة — بذِر الدليل القياسي أولًا`);
+  if (!acc) {
+    throw new Error(
+      `حساب «${KNOWN_ACCOUNT_LABELS[code] ?? code}» (${code}) مطلوب وغير موجود في دليل الشركة — بذِر الدليل القياسي أولًا من شاشة دليل الحسابات.`
+    );
+  }
   return acc;
 }
 

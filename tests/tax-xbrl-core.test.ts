@@ -129,7 +129,7 @@ const ROWS: FsAccountRow[] = [
 
 const META: XbrlMeta = {
   companyName: "شركة الاختبار",
-  companyLicense: "123456",
+  companyLicense: "785412",
   year: 2026,
   asOf: "2026-12-31",
   from: "2026-01-01",
@@ -174,7 +174,7 @@ describe("بنّاء وثيقة iXBRL", () => {
     expect(html).toContain('name="ifrs-full:ProfitLoss"');
     expect(html).toContain('contextRef="ctx_instant"');
     expect(html).toContain('contextRef="ctx_duration"');
-    expect(html).toContain('scheme="kw:LicenseNo">123456');
+    expect(html).toContain('scheme="kw:LicenseNo">785412');
     expect(html).toContain("2026-12-31");
     expect(html).toContain("شركة الاختبار");
     expect(html).toContain('sign="-"'); // المعاكس يرمى بعلامة

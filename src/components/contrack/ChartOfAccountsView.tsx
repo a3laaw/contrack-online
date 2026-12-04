@@ -62,7 +62,7 @@ import SubsidiariesLedger from "./SubsidiariesLedger";
 import type { AccountDTO, ChartAccountsResponse } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
-import { checkOpeningBalance } from "@/lib/accounting-core";
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABEL, TYPE_PREFIX, checkOpeningBalance, type AccountType } from "@/lib/accounting-core";
 
 const TYPE_LABEL: Record<string, string> = {
   asset: "أصول",
@@ -181,9 +181,9 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
 
   // ===== البذر =====
   const seedMutation = useMutation({
-    mutationFn: () => apiPost<{ seeded: boolean; count: number }>("/api/accounts/seed"),
+    mutationFn: () => apiPost<{ seeded: boolean; added: number; count: number; message?: string }>("/api/accounts/seed"),
     onSuccess: (res) => {
-      toast({ title: `تم بذر الدليل الكويتي القياسي — ${res.count} حسابًا` });
+      toast({ title: res.message || (res.added > 0 ? `تم إكمال الدليل الكويتي — أُضيف ${res.added} حسابًا` : "الدليل مكتمل مسبقًا") });
       refresh();
     },
     onError: (e) => fail(e, "تعذر البذر"),
@@ -195,8 +195,10 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
   const [deleteReason, setDeleteReason] = React.useState("");
 
   const openAdd = (parent: AccountDTO | null) => {
+    // (إصلاح عطل M1) الحساب الرئيسي بلا أب — النوع قابل للاختيار (الافتراضي أصول)
+    // والكود المقترح يتبع بادئة النوع. الحساب الفرعي يرث نوع الأب حصرًا.
     const type = parent?.type ?? "asset";
-    const prefix = type === "liability" ? "2" : type === "equity" ? "3" : type === "revenue" ? "4" : type === "expense" ? "5" : "1";
+    const prefix = parent ? "" : TYPE_PREFIX[type as AccountType] ?? "1";
     setForm({
       code: parent ? "" : `${prefix}900`,
       name: "",
@@ -209,6 +211,20 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
       notes: "",
       allowPosting: true,
       isSystem: false,
+    });
+  };
+
+  /** تغيير نوع الحساب الرئيسي في الفورم — الكود يُعاد ضبط بادئته على النوع المختار إن كانت مخالفة */
+  const changeMainType = (t: string) => {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const newPrefix = TYPE_PREFIX[t as AccountType] ?? "1";
+      const oldPrefix = TYPE_PREFIX[prev.type as AccountType] ?? "";
+      let code = prev.code;
+      if (code && /^\d/.test(code) && !code.startsWith(newPrefix)) {
+        code = oldPrefix && code.startsWith(oldPrefix) ? newPrefix + code.slice(oldPrefix.length) : newPrefix + code.slice(1);
+      }
+      return { ...prev, type: t, code };
     });
   };
 
@@ -463,7 +479,7 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
                 {form?.id ? `تعديل الحساب — ${form.code} ${form.name}` : form?.parentId ? `إضافة حساب فرعي تحت ${byId.get(form.parentId)?.name ?? ""}` : "إضافة حساب رئيسي"}
               </DialogTitle>
               <DialogDescription>
-                النوع يُشتق من الأب حصرًا، وطبيعة الرصيد تُشتق من النوع تلقائيًا.
+                الحساب الرئيسي: النوع قابل للاختيار وكود الحساب يوافق بادئته — الحساب الفرعي: النوع يُشتق من الأب حصرًا، وطبيعة الرصيد تُشتق من النوع تلقائيًا.
               </DialogDescription>
             </DialogHeader>
             {form && (
@@ -475,8 +491,24 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
                       <Input id="acc-code" className="h-9 font-mono" placeholder="مثال: 5270" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>النوع (موروث)</Label>
-                      <Input className="h-9 bg-muted" value={TYPE_LABEL[form.type] ?? form.type} disabled />
+                      {form.parentId ? (
+                        <>
+                          <Label>النوع (موروث)</Label>
+                          <Input className="h-9 bg-muted" value={TYPE_LABEL[form.type] ?? form.type} disabled />
+                        </>
+                      ) : (
+                        <>
+                          <Label>النوع:*</Label>
+                          <Select value={form.type} onValueChange={(v) => changeMainType(v)}>
+                            <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {ACCOUNT_TYPES.map((t) => (
+                                <SelectItem key={t} value={t}>{ACCOUNT_TYPE_LABEL[t]} (بادئة {TYPE_PREFIX[t]})</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </>
+                      )}
                     </div>
                   </div>
                 )}

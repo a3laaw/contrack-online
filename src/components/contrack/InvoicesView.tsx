@@ -191,7 +191,10 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
   }, [invoicesQuery.error, onAuthError]);
 
   const allInvoices = invoicesQuery.data?.invoices ?? [];
-  const items = allInvoices.filter((i) => i.status !== "void");
+  // (إصلاح M2) «السارية» للإجماليات = غير ملغاة ومعتمدة حصرًا — المسودة/المقدم
+  // لا تستهلك المفوتر ولا المحصل ولا المتبقي (تتحسب لحظة الاعتماد — ز2 §3) —
+  // والقائمة تعرض كل الفواتير بما فيها المسودات بشارات ولايتها.
+  const items = allInvoices.filter((i) => i.status !== "void" && i.state === "معتمد");
   const voided = allInvoices.filter((i) => i.status === "void");
 
   // خيارات العملاء/العقود من كل النتائج (بغض الفلتر نفسه لتظل متاحة)

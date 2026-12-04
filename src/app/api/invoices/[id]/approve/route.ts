@@ -5,6 +5,7 @@ import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { approveInvoiceTx } from "@/lib/invoice-server";
 import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
+import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -78,19 +79,7 @@ export async function POST(req: NextRequest, { params }: P) {
     );
     return ok({ state: INV_STATE_APPROVED, ...result });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "";
-    if (
-      msg.includes("غير موجودة") ||
-      msg.includes("حالة") ||
-      msg.includes("المتاح") ||
-      msg.includes("بنود BOQ") ||
-      msg.includes("مقفلة") ||
-      msg.includes("ملغاة") ||
-      msg.includes("أرشيفية")
-    ) {
-      return jsonError(msg, 400);
-    }
-    console.error("فشل اعتماد الفاتورة:", e);
-    return jsonError("تعذر اعتماد الفاتورة، حاول مجددًا", 500);
+    const split = splitWriteError("invoice-approve", e);
+    return jsonError(split.message, split.status);
   }
 }

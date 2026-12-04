@@ -176,7 +176,8 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
 
   const subContractsQuery = useQuery<SubContractsResponse>({
     queryKey: ["sub-contracts", "contract", contractId],
-    queryFn: () => apiGet<SubContractsResponse>(`/api/sub-contracts?contractId=${contractId}`),
+    // (إصلاح عطل M5-ج) منتقي السند يعرض عقود الباطن النشطة حصرًا للعقد المختار
+    queryFn: () => apiGet<SubContractsResponse>(`/api/sub-contracts?contractId=${contractId}&status=${encodeURIComponent("نشط")}`),
     enabled: vtype === "payment" && payKind === "subcontract" && contractId !== "none" && contractId !== "",
   });
 

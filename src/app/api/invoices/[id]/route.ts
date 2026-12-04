@@ -11,6 +11,7 @@ import {
   voidInvoiceTx,
   type InvoiceItemInputRow,
 } from "@/lib/invoice-server";
+import { splitWriteError } from "@/lib/domain-errors";
 import {
   canInvoiceEdit,
   INV_STATE_APPROVED,
@@ -166,10 +167,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
       );
       return ok({ voided: true, ...result });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "";
-      if (msg.includes("غير موجودة") || msg.includes("ملغاة") || msg.includes("مسددة")) return jsonError(msg, 400);
-      console.error("فشل إلغاء الفاتورة:", e);
-      return jsonError("تعذر إلغاء الفاتورة، حاول مجددًا", 500);
+      const split = splitWriteError("invoice-void", e);
+      return jsonError(split.message, split.status);
     }
   }
 
@@ -338,15 +337,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
       },
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "";
-    if (
-      msg.includes("مقفلة") ||
-      msg.includes("المتاح") ||
-      msg.includes("بنود BOQ")
-    ) {
-      return jsonError(msg, 400);
-    }
-    console.error("فشل تعديل الفاتورة:", e);
-    return jsonError("تعذر تعديل الفاتورة، حاول مجددًا", 500);
+    const split = splitWriteError("invoice-edit", e);
+    return jsonError(split.message, split.status);
   }
 }
