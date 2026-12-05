@@ -110,11 +110,11 @@ async function main() {
   const voucherNumber = (pv.json.voucher as { voucherNumber?: string } | undefined)?.voucherNumber;
   report("سند صرف باطن 400", (pv.status === 201 || pv.status === 200) && !!voucherId, `id=${voucherId} number=${voucherNumber} status=${pv.status} ${pv.status >= 400 ? JSON.stringify(pv.json).slice(0, 200) : ""}`);
 
-  // 7) القيد متوازن ومربوط
-  if (voucherId) {
-    const entries = await api("GET", `/api/journal-entries?voucherId=${voucherId}`);
-    const list2 = (entries.json.entries as { id: number; entryNo: number; lines: { accountId: number; debit: number; credit: number }[] }[]) || [];
-    const e = list2[0];
+  // 7) القيد متوازن ومربوط — يُحدد بوصف القيد الذي يحمل رقم السند حرفيًا
+  if (voucherNumber) {
+    const entries = await api("GET", "/api/journal-entries?limit=200");
+    const list2 = (entries.json.entries as { id: number; entryNo: number; description: string; lines: { accountCode: string; debit: number; credit: number }[] }[]) || [];
+    const e = list2.find((x) => x.description.includes(voucherNumber));
     const debit = e ? r3(e.lines.reduce((s, l) => s + l.debit, 0)) : 0;
     const credit = e ? r3(e.lines.reduce((s, l) => s + l.credit, 0)) : 0;
     report("قيد السند متوازن", !!e && debit === 400 && credit === 400, `entryNo=${e?.entryNo} مدين=${debit} دائن=${credit}`);
