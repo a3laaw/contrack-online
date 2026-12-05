@@ -21,6 +21,12 @@ export async function GET(req: NextRequest, { params }: P) {
   });
   if (!b) return jsonError("المسير غير موجود", 404);
 
+  // (إصلاح م3 — الجلسة 42) رقم القيد الحقيقي المعروض للمستخدم entryNo (التسلسلي لكل
+  // شركة) لا المعرف الداخلي journalEntryId — الشارة كانت تعرض #73 والرسالة تقول #5.
+  const journalEntryNo = b.journalEntryId
+    ? (await db.journalEntry.findUnique({ where: { id: b.journalEntryId }, select: { entryNo: true } }))?.entryNo ?? null
+    : null;
+
   return ok({
     batch: {
       id: b.id,
@@ -34,6 +40,7 @@ export async function GET(req: NextRequest, { params }: P) {
       advanceTotal: Number(b.advanceTotal),
       netTotal: Number(b.netTotal),
       journalEntryId: b.journalEntryId,
+      journalEntryNo,
       paymentVoucherId: b.paymentVoucherId,
       generatedBy: b.generatedBy,
       approvedBy: b.approvedBy,

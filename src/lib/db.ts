@@ -169,13 +169,60 @@ function injectCompound(w: Record<string, unknown>, ctx: Ctx): Record<string, un
   return out;
 }
 
-function notFound(): Error {
-  const e = new Error("السجل غير موجود في نطاق الشركة الحالية");
+function notFound(modelName = "السجل", id: number | null = null): Error {
+  // (إصلاح م2/4 — الجلسة 42) رسالة مفصلة تسمي نوع السجل ورقمه بدل الرسالة العامة —
+  // مثال: «بند أمر الشراء #12 يتبع شركة أخرى» — تسمية عربية للنموذج من خريطة الحجب.
+  const label = MODEL_AR_LABELS.get(modelName) || modelName;
+  const e = new Error(
+    id != null
+      ? `${label} #${id} يتبع شركة أخرى — غير موجود في نطاق الشركة الحالية`
+      : "السجل غير موجود في نطاق الشركة الحالية"
+  );
   (e as unknown as { code: string }).code = "P2025";
   return e;
 }
 
-function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null) {
+/** تسمية عربية لنماذج الحجب — رسائل حارس الملكية المفصلة (إصلاح م2/4) */
+const MODEL_AR_LABELS = new Map<string, string>([
+  ["purchaseOrderItem", "بند أمر الشراء"],
+  ["purchaseOrder", "أمر الشراء"],
+  ["quotationItem", "بند عرض السعر"],
+  ["quotation", "عرض السعر"],
+  ["invoiceItem", "بند الفاتورة"],
+  ["invoice", "الفاتورة"],
+  ["voucher", "السند"],
+  ["voucherPaymentLink", "ربط سند بالدفعة"],
+  ["contract", "العقد"],
+  ["boqItem", "بند الكميات"],
+  ["paymentPlanItem", "دفعة الخطة"],
+  ["customer", "العميل"],
+  ["subcontractor", "المقاول الباطن"],
+  ["subContract", "عقد الباطن"],
+  ["subContractItem", "بند عقد الباطن"],
+  ["subPaymentPlanItem", "دفعة خطة الباطن"],
+  ["subCertificate", "مستخلص الباطن"],
+  ["subCertificateLine", "سطر المستخلص"],
+  ["addendum", "الملحق"],
+  ["addendumItem", "بند الملحق"],
+  ["claim", "المطالبة"],
+  ["employee", "الموظف"],
+  ["journalEntry", "القيد"],
+  ["journalLine", "سطر القيد"],
+  ["account", "الحساب"],
+  ["stockItem", "الصنف"],
+  ["stockDoc", "إذن المخزن"],
+  ["stockDocItem", "سطر إذن المخزن"],
+  ["warehouse", "المستودع"],
+  ["payrollBatch", "مسير الرواتب"],
+  ["payrollRecord", "سجل المسير"],
+  ["scheduleActivity", "نشاط البرنامج الزمني"],
+  ["scheduleImport", "دفعة الاستيراد"],
+  ["fieldExecution", "سجل التنفيذ الميداني"],
+  ["contractStage", "مرحلة العقد"],
+  ["project", "المشروع"],
+]);
+
+function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null, modelName = "") {
   return new Proxy(delegate, {
     get(target, prop, recv) {
       if (typeof prop !== "string") return Reflect.get(target, prop, recv);
@@ -225,7 +272,7 @@ function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null
             if (keys.length === 1 && keys[0] === "id") {
               const t2 = target as { findFirst: (a: unknown) => unknown };
               const found = (await t2.findFirst({ where: { id: w.id, companyId: ctx.companyId }, select: { id: true } })) as unknown;
-              if (!found) throw notFound();
+              if (!found) throw notFound(modelName, typeof w.id === "number" ? w.id : null);
             } else {
               args.where = injectCompound(w, ctx);
             }
@@ -270,7 +317,7 @@ function wrapClient<T extends object>(client: T, fixedId: number | null): T {
       }
       const v = Reflect.get(t, prop, recv);
       if (typeof prop === "string" && TENANT_MODELS.has(prop) && v && typeof v === "object") {
-        return scopeDelegate(v as Record<string, unknown>, fixedId);
+        return scopeDelegate(v as Record<string, unknown>, fixedId, prop);
       }
       return v;
     },

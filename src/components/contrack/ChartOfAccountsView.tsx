@@ -194,6 +194,23 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
   const [deleteTarget, setDeleteTarget] = React.useState<AccountDTO | null>(null);
   const [deleteReason, setDeleteReason] = React.useState("");
 
+  // (إصلاح م4/ب — الجلسة 42) تطبيع عربي محلي (بدون server-only) + تلميح الحساب القياسي
+  // المقابل حيًا في حوار الإضافة — درس شركة TEST: حسابات يدوية كررت وظائف الدليل المزروع.
+  const normArLocal = React.useCallback((s: string) =>
+    s
+      .replace(/[\u064B-\u065F\u0670]/g, "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/\s+/g, " ")
+      .trim(), []);
+  const standardMatch = React.useMemo(() => {
+    if (!form || form.id != null) return null;
+    const n = normArLocal(form.name);
+    if (n.length < 2) return null;
+    return accounts.find((a) => a.isSystem && a.isLeaf && normArLocal(a.name) === n) ?? null;
+  }, [form, accounts, normArLocal]);
+
   const openAdd = (parent: AccountDTO | null) => {
     // (إصلاح عطل M1) الحساب الرئيسي بلا أب — النوع قابل للاختيار (الافتراضي أصول)
     // والكود المقترح يتبع بادئة النوع. الحساب الفرعي يرث نوع الأب حصرًا.
@@ -249,7 +266,7 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
     mutationFn: async () => {
       if (!form) return null;
       if (form.id) {
-        return apiPatch(`/api/accounts/${form.id}`, {
+        return apiPatch<{ account: AccountDTO }>(`/api/accounts/${form.id}`, {
           name: form.name.trim(),
           notes: form.notes,
           allowPosting: form.allowPosting,
@@ -258,7 +275,7 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
           cashFlowKind: form.cashFlowKind,
         });
       }
-      return apiPost("/api/accounts", {
+      return apiPost<{ account: AccountDTO; warning?: string }>("/api/accounts", {
         code: form.code.trim(),
         name: form.name.trim(),
         type: form.type,
@@ -268,8 +285,12 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
         notes: form.notes,
       });
     },
-    onSuccess: () => {
-      toast({ title: form?.id ? "تم حفظ التعديلات" : "تمت إضافة الحساب" });
+    onSuccess: (res: { account: AccountDTO; warning?: string } | null) => {
+      // (إصلاح م4/ب) تحذير الحساب القياسي المقابل يظهر في التوست فورًا
+      toast({
+        title: form?.id ? "تم حفظ التعديلات" : "تمت إضافة الحساب",
+        ...(res?.warning ? { description: res.warning, variant: "destructive" as const } : {}),
+      });
       setForm(null);
       refresh();
     },
@@ -515,6 +536,22 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
                 <div className="space-y-1.5">
                   <Label htmlFor="acc-name">اسم الحساب:*</Label>
                   <Input id="acc-name" className="h-9" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  {/* تلميح الحساب القياسي المقابل — حيًا أثناء الكتابة (إصلاح م4/ب) */}
+                  {!form.id && standardMatch && (
+                    <p className="rounded-md border border-status-warn/40 bg-status-warn-bg px-2 py-1.5 text-[11px] text-status-warn">
+                      تنبيه: يوجد حساب قياسي بنفس الاسم — «{standardMatch.code} {standardMatch.name}». إنشاء حساب يدوي مطابق الوظيفة يكرر الرصيد في القوائم.
+                    </p>
+                  )}
+                  {!form.id && !standardMatch && /صندوق|نقدية|بنك|ذمم|محتجزات|عملاء|مورد/.test(form.name) && (
+                    <p className="rounded-md border border-status-warn/40 bg-status-warn-bg px-2 py-1.5 text-[11px] text-status-warn">
+                      تنبيه: الدليل الكويتي المزروع فيه حسابات قياسية لهذه الوظيفة — الصندوق 1111 · البنك 1112 · العملاء 1121 · محتجزات العملاء 1122 · الموردون 2111 — تأكد من الحاجة قبل إنشاء حساب موازٍ.
+                    </p>
+                  )}
+                  {!form.id && (
+                    <p className="text-[11px] text-muted-foreground">
+                      حساب المحتجزات القياسي في الدليل المزروع: <span className="font-mono" dir="ltr">1122</span> «محتجزات العملاء» — ولِدائن محتجزات مقاولي الباطن: <span className="font-mono" dir="ltr">2122</span> «محتجزات مقاولي الباطن» — لا تنشئ حسابًا يدويًا موازيًا لها.
+                    </p>
+                  )}
                 </div>
                 {form.id != null && (
                   <div className="grid grid-cols-2 gap-3">

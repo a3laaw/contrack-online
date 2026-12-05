@@ -196,6 +196,8 @@ interface PayrollRecordItem {
 
 interface PayrollBatchDetail extends PayrollBatchItem {
   statusLabel: string;
+  /** رقم القيد الحقيقي (entryNo التسلسلي لكل شركة) — الشارة تعرضه بدل المعرف الداخلي (إصلاح م3) */
+  journalEntryNo: number | null;
   paidAt: string | null;
   cancelledAt: string | null;
   records: PayrollRecordItem[];
@@ -1995,6 +1997,49 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
     onError: (e) => onErr(e, "تعذر إلغاء المسير"),
   });
 
+  // ===== نافذتا الدفع والإلغاء — تُرسم في فرعي العرض معًا (الجلسة 42 — إصلاح م3):
+  // الجذر المُثبت: الزران في فرع العرض التفصيلي (return الأول) بينما النافذتان كانتا
+  // حصرًا في فرع القائمة (return الثاني) فالنقر يضبط الحالة ولا ترسم نافذة بلا أي
+  // رسالة أو خطأ. أُخرجا كسلعتين مشتركتين قبل الفرعين فتعملان من الموضعين.
+  const payDialog = (
+    <Dialog open={!!payTarget} onOpenChange={(v) => !v && setPayTarget(null)}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>دفع المسير</DialogTitle>
+          <DialogDescription>
+            صرف صافي {payTarget ? fmtMoney(payTarget.netTotal) : ""} لـ{payTarget?.records.length ?? 0} موظفًا — ينشئ سند دفع ويقفل المسير.
+          </DialogDescription>
+        </DialogHeader>
+        <PayForm
+          pending={payMutation.isPending}
+          onSubmit={(vdate, method) => payTarget && payMutation.mutate({ id: payTarget.id, vdate, method })}
+          onCancel={() => setPayTarget(null)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+
+  const cancelDialog = (
+    <Dialog open={!!cancelTarget} onOpenChange={(v) => !v && setCancelTarget(null)}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="text-status-danger">إلغاء المسير</DialogTitle>
+          <DialogDescription>
+            إلغاء {cancelTarget ? `PR-${cancelTarget.batchNo} — ${cancelTarget.monthLabel}` : ""} بسلسلة قيود عكسية موثقة — السبب إلزامي.
+          </DialogDescription>
+        </DialogHeader>
+        <ReasonForm
+          label="سبب الإلغاء *"
+          placeholder="مثال: خطأ في أيام الحضور — يُعاد التوليد بعد التصحيح"
+          submitLabel="إلغاء المسير"
+          pending={cancelMutation.isPending}
+          onSubmit={(reason) => cancelTarget && cancelMutation.mutate({ id: cancelTarget.id, reason })}
+          onCancel={() => setCancelTarget(null)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+
   // ===== تفاصيل مسير مختار =====
   if (selectedId != null) {
     return (
@@ -2092,7 +2137,7 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
               )}
               {detail.journalEntryId && (
                 <Badge variant="outline" className="h-6 px-2 text-[11px] tabular-nums">
-                  قيد الاعتماد #{detail.journalEntryId}
+                  قيد الاعتماد #{detail.journalEntryNo ?? detail.journalEntryId}
                 </Badge>
               )}
               {allocView && (
@@ -2188,6 +2233,9 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
           onClose={() => setAllocTarget(null)}
           onErr={onErr}
         />
+        {/* نافذتا الدفع والإلغاء متاحتان من التفاصيل أيضًا — إصلاح م3 */}
+        {payDialog}
+        {cancelDialog}
       </div>
     );
   }
@@ -2280,42 +2328,9 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
         onGenerate={(month) => generateMutation.mutate({ month })}
       />
 
-      {/* نافذة الدفع */}
-      <Dialog open={!!payTarget} onOpenChange={(v) => !v && setPayTarget(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>دفع المسير</DialogTitle>
-            <DialogDescription>
-              صرف صافي {payTarget ? fmtMoney(payTarget.netTotal) : ""} لـ{payTarget?.records.length ?? 0} موظفًا — ينشئ سند دفع ويقفل المسير.
-            </DialogDescription>
-          </DialogHeader>
-          <PayForm
-            pending={payMutation.isPending}
-            onSubmit={(vdate, method) => payTarget && payMutation.mutate({ id: payTarget.id, vdate, method })}
-            onCancel={() => setPayTarget(null)}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* نافذة الإلغاء — السبب إلزامي */}
-      <Dialog open={!!cancelTarget} onOpenChange={(v) => !v && setCancelTarget(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-status-danger">إلغاء المسير</DialogTitle>
-            <DialogDescription>
-              إلغاء {cancelTarget ? `PR-${cancelTarget.batchNo} — ${cancelTarget.monthLabel}` : ""} بسلسلة قيود عكسية موثقة — السبب إلزامي.
-            </DialogDescription>
-          </DialogHeader>
-          <ReasonForm
-            label="سبب الإلغاء *"
-            placeholder="مثال: خطأ في أيام الحضور — يُعاد التوليد بعد التصحيح"
-            submitLabel="إلغاء المسير"
-            pending={cancelMutation.isPending}
-            onSubmit={(reason) => cancelTarget && cancelMutation.mutate({ id: cancelTarget.id, reason })}
-            onCancel={() => setCancelTarget(null)}
-          />
-        </DialogContent>
-      </Dialog>
+      {/* نافذتا الدفع والإلغاء — السلعتان المشتركتان (إصلاح م3 — تعملان من القائمة والتفاصيل) */}
+      {payDialog}
+      {cancelDialog}
     </div>
   );
 

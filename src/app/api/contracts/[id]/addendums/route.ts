@@ -58,7 +58,11 @@ export async function GET(req: NextRequest, { params }: P) {
     add: r3(addendums.filter((a) => a.status === "معتمد").reduce((s, a) => s + a.amountAdd, 0)),
     deduct: r3(addendums.filter((a) => a.status === "معتمد").reduce((s, a) => s + a.amountDeduct, 0)),
   };
-  return ok({ addendums, totals, net: r3(totals.add - totals.deduct) });
+  // (إصلاح م1/3 — الجلسة 42) عقد الاستجابة الموحد: AddendumsTab يقرأ items
+  // (AddendumsResponse في contrack-types.ts) بينما كان المسار يرجّع addendums فقط
+  // فكان تبويب الملحقات يعرض قائمة فارغة دائمًا (اكتشاف تدقيق apiGet مقابل ok).
+  // يُرجَّع المفتاحان معًا: items حكمًا وaddendums توافقًا مؤقتًا.
+  return ok({ items: addendums, addendums, totals, net: r3(totals.add - totals.deduct) });
 }
 
 /**

@@ -64,6 +64,9 @@ export async function PUT(req: NextRequest, { params }: P) {
   if (items.length === 0) return jsonError(QUOTATION_ITEMS_REQUIRED, 400);
 
   const quotation = await db.$transaction(async (tx) => {
+    // (إصلاح م2/3 — الجلسة 42) نمط م4: البنود createMany على المستوى الأعلى حصرًا —
+    // الـcreate المتداخل كان يبني بنود العرض بـcompany_id الافتراضي 1 لأي شركة أخرى.
+    await tx.quotationItem.deleteMany({ where: { quotationId: id } });
     const row = await tx.quotation.update({
       where: { id },
       data: {
@@ -73,19 +76,19 @@ export async function PUT(req: NextRequest, { params }: P) {
         totalAmount: computeItemsTotal(items),
         validUntil: cleanQuotationDate(body.validUntil),
         notes: cleanQuotationText(body.notes),
-        items: {
-          deleteMany: {},
-          create: items.map((it) => ({
-            description: it.description,
-            unit: it.unit,
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            totalPrice: it.totalPrice,
-            sortOrder: it.sortOrder,
-          })),
-        },
       },
       select: { id: true, quotationNumber: true },
+    });
+    await tx.quotationItem.createMany({
+      data: items.map((it) => ({
+        quotationId: id,
+        description: it.description,
+        unit: it.unit,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        totalPrice: it.totalPrice,
+        sortOrder: it.sortOrder,
+      })),
     });
     await audit(tx, {
       username: guard.user.username,

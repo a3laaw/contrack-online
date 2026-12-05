@@ -51,7 +51,8 @@ async function ensureNode(
   let id: number;
   const found = byCode.get(node.code);
   if (found != null) {
-    id = found.id;
+    // byCode يحمل معرّفات الحسابات أرقامًا مباشرة (أصل الخطأ النوعي baseline)
+    id = found;
   } else {
     const leaf = node.children?.length ? false : node.leaf ?? true;
     const parent = await client.account.create({

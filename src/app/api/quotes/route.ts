@@ -80,6 +80,10 @@ export async function POST(req: NextRequest) {
     ? body.status
     : undefined;
 
+  // (إصلاح م2/3 — الجلسة 42) نمط م4 الجذري: البنود تُنشأ createMany على المستوى الأعلى
+  // حصرًا — الغلاف المحصور يحقن companyId على create للرأس/createMany، ولا يتعمق
+  // للـcreate المتداخل الذي كان يبني بنود العرض بـcompany_id الافتراضي 1 لأي شركة أخرى
+  // (نفس عطل بنود أمر الشراء المُثبت) فيفشل تعديلها/قراءتها لاحقًا بحارس الملكية.
   const data = {
     customerId,
     projectId,
@@ -89,16 +93,6 @@ export async function POST(req: NextRequest) {
     notes: cleanQuotationText(body.notes),
     createdBy: guard.user.id,
     ...(status ? { status } : {}),
-    items: {
-      create: items.map((it) => ({
-        description: it.description,
-        unit: it.unit,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        totalPrice: it.totalPrice,
-        sortOrder: it.sortOrder,
-      })),
-    },
   };
 
   let created: { id: number; quotationNumber: string } | null = null;
@@ -130,6 +124,18 @@ export async function POST(req: NextRequest) {
         const quotation = await tx.quotation.create({
           data: { ...data, quotationNumber },
           select: { id: true, quotationNumber: true },
+        });
+        // البنود createMany على المستوى الأعلى — حقن companyId عبر الغلاف (إصلاح م2/3)
+        await tx.quotationItem.createMany({
+          data: items.map((it) => ({
+            quotationId: quotation.id,
+            description: it.description,
+            unit: it.unit,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            totalPrice: it.totalPrice,
+            sortOrder: it.sortOrder,
+          })),
         });
         await audit(tx, {
           username: guard.user.username,

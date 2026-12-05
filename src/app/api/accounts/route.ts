@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { adminGuard, audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { adminGuard, audit, authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import { ACCOUNT_TYPES, checkAccountMutation } from "@/lib/accounting-core";
 
@@ -82,6 +82,37 @@ export async function POST(req: NextRequest) {
   const duplicate = await db.account.findFirst({ where: { code: check.code } });
   if (duplicate) return jsonError("يوجد حساب بنفس الكود في دليل الشركة.");
 
+  // (إصلاح م4/ب — الجلسة 42) تحذير الحساب القياسي المقابل: درس شركة TEST — حسابات
+  // يدوية (1100 الصندوق / 1121 ذمم / 1122 محتجزات) أُضيفت قبل البذر فتكررت وظيفيًا مع
+  // الدليل الكويتي المزروع. الكود المكرر محجوب أعلاه؛ المتبقي التطابق الوظيفي بالاسم:
+  // اسم مطابق لاسم حساب قياسي أو يحوي وظيفة معلومة (صندوق/ذمم/محتجزات…) ⇒ تحذير بالاستجابة
+  // (لا حجب — قرار المستخدم محفوظ) والواجهة تعرضه فورًا فوق النموذج وفي التوست.
+  const systemAccounts = await db.account.findMany({
+    where: { isSystem: true, isLeaf: true },
+    select: { code: true, name: true },
+  });
+  const nName = normalizeArabic(check.name!);
+  const identical = systemAccounts.find((a) => normalizeArabic(a.name) === nName);
+  const FUNCTION_HINTS: [string, string, string][] = [
+    ["صندوق", "1111", "الصندوق"],
+    ["نقدية", "1111", "الصندوق"],
+    ["بنك", "1112", "البنك — الحساب الجاري"],
+    ["ذمم العملاء", "1121", "العملاء"],
+    ["العملاء", "1121", "العملاء"],
+    ["محتجزات", "1122", "محتجزات العملاء"],
+    ["الموردون", "2111", "الموردون"],
+    ["الموردين", "2111", "الموردون"],
+  ];
+  let warning: string | null = null;
+  if (identical) {
+    warning = `تنبيه: يوجد حساب قياسي بنفس الاسم — «${identical.code} ${identical.name}». إنشاء حساب يدوي مطابق الوظيفة يكرر الرصيد في القوائم — استخدم الحساب القياسي أو اختر اسمًا يميز الغرض.`;
+  } else {
+    const hit = FUNCTION_HINTS.find(([kw]) => nName.includes(normalizeArabic(kw)));
+    if (hit) {
+      warning = `تنبيه: وظيفة «${hit[0]}» لها حساب قياسي في الدليل الكويتي — «${hit[1]} ${hit[2]}». تأكد من الحاجة قبل إنشاء حساب يدوي موازٍ (درس شركة TEST: الحسابات اليدوية 1100/1121/1122 كررت وظائف الدليل).`;
+    }
+  }
+
   const created = await db.$transaction(async (tx) => {
     const row = await tx.account.create({
       data: {
@@ -122,6 +153,7 @@ export async function POST(req: NextRequest) {
         ...created,
         openingBalance: Number(created.openingBalance),
       },
+      ...(warning ? { warning } : {}),
     },
     201
   );

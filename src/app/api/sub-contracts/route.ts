@@ -2,8 +2,29 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, normalizeArabic, ok, parseDay, todayStr } from "@/lib/api-utils";
+import { subContractsResponse } from "@/lib/sub-contract-response";
+import type { SubContractListItem } from "@/components/contrack/contrack-types";
 import { forbidden, hasPermission, isSuperRole } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
+
+/** صف القائمة بامتداد حقول التوافق المسطّحة فوق عقد الواجهة SubContractListItem */
+type SubContractListRow = SubContractListItem & {
+  subcontractorId: number;
+  subcontractorName: string;
+  subCode: string;
+  contractId: number;
+  contractNumber: string;
+  contractName: string;
+  customerName: string;
+  startDate: string;
+  endDate: string;
+  description: string;
+  cancelReason: string;
+  cancelledAt: string | null;
+  planTotal: number;
+  itemsCount: number;
+  planCount: number;
+};
 
 /**
  * قائمة عقود الباطن: فلاتر subcontractorId / contractId / status / q — مع paid وremaining.
@@ -51,7 +72,7 @@ export async function GET(req: NextRequest) {
   });
 
   const nq = normalizeArabic(q);
-  const items: Record<string, unknown>[] = [];
+  const items: SubContractListRow[] = [];
   for (const sc of rows) {
     if (nq && !normalizeArabic(`${sc.subcontractor.name} ${sc.contract.contractNumber} ${sc.description}`).includes(nq)) continue;
     const paidAgg = await db.voucher.aggregate({
@@ -87,7 +108,11 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  return ok({ subContracts: items });
+  // (إصلاح م1 — الجلسة 42) عقد الاستجابة الموحد عبر subContractsResponse (نقية مشتركة
+  // مع اختبار العقد) — الواجهة كلها تقرأ items (SubContractsResponse) بينما كان المسار
+  // يرجّع subContracts فقط فتظهر قائمة عقد الباطن في سند الصرف فارغة ويقدح السطر 235
+  // find على undefined. يُرجَّع المفتاحان معًا: items حكمًا وsubContracts توافقًا مؤقتًا.
+  return ok(subContractsResponse(items));
 }
 
 /** إنشاء عقد باطن — مع بنود من BOQ أو يدوية، الحالة «نشط» */
