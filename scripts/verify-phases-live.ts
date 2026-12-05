@@ -506,7 +506,8 @@ async function main() {
   // ============================================================
   await cleanupCompanies([FULL_CO, TEST_CO, EXPIRED_CO]);
   await base.user.delete({ where: { id: devUser.id } }).catch(() => {});
-  await base.loginAttempt.deleteMany({}).catch(() => {});
+  // تنظيف جدول محاولات الدخول بـ raw SQL — مستقل عن مخطط Prisma المولَّد (العميل قد لا يملك الموديل)
+  await base.$executeRawUnsafe('DELETE FROM "login_attempts"').catch(() => {});
 
   const fails = results.filter((r) => !r.pass).length;
   console.log(`\n=== LIVE VERIFY: ${results.length - fails}/${results.length} PASS ===`);
