@@ -134,7 +134,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Task 100: المطور غير مربوط بأي شركة — توكنه بسياق 0 (بلا شركة) يفتح لوحة المطور فقط
-  const token = issueToken(user.id, user.role === "developer" ? 0 : user.companyId ?? 0, user.tokenVersion ?? 0);
+  // (هوتفيكس الإنتاج) صيغة التوكن القديمة تبقى حتى تطبيق الـmigration وإعادة هبوط م8-ب — لا tokenVersion بعد
+  const token = issueToken(user.id, user.role === "developer" ? 0 : user.companyId ?? 0);
   const homeCompany =
     user.companyId != null
       ? await db.company.findUnique({ where: { id: user.companyId }, select: { name: true } })

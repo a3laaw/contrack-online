@@ -37,8 +37,6 @@ model User {
   username          String                   @unique
   passwordHash      String                   @map("password_hash")
   salt              String
-  // (M8-ب) نسخة الجلسة: ترتفع عند تغيير كلمة المرور فتبطل كل التوكنات القديمة للمستخدم
-  tokenVersion      Int                      @default(0) @map("token_version")
   role              String                   @default("secretary") // admin | secretary | developer
   fullName          String                   @default("") @map("full_name")
   jobTitle          String                   @default("") @map("job_title")
@@ -141,19 +139,6 @@ model AuditLog {
   reason     String   @default("")
 
   @@map("audit_log")
-}
-
-// (M8-ج) حدّ محاولات الدخول بقاعدة البيانات — يعمل على Vercel serverless عبر النسخ
-// (كان Map في الذاكرة لا يُشترك بين النسخ) — مفتاح (اسم المستخدم + IP)
-model LoginAttempt {
-  id          Int      @id @default(autoincrement())
-  attemptKey  String   @unique @map("attempt_key") // username|ip مطبَّع
-  count       Int      @default(0) // المحاولات الفاشلة في النافذة الحالية
-  firstAt     DateTime @default(now()) @map("first_at") // لحظة أول محاولة في النافذة
-  lockedUntil DateTime? @map("locked_until") // لحظة انتهاء القفل (null = غير مقفول)
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@map("login_attempts")
 }
 
 model PurgeAudit {
