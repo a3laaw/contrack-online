@@ -248,6 +248,12 @@ export interface SubContractor {
   activeContracts?: number;
   activeAmount?: number;
   paid?: number;
+  /** (م2-الجولة الثانية — التعريف الموحّد) «متبقي من العقد» = قيمة العقد − المدفوع (لا سالب) — من الخلفية */
+  contractRemaining?: number;
+  /** الصرف الزائد فوق قيمة العقد — يُعرض دفعةً مقدمة */
+  advance?: number;
+  /** «المستحق غير المسدد» في شكل القائمة = 0 (بلا خطة مُطلقة على مستوى المقاول) */
+  unbilledDue?: number;
 }
 
 export interface SubContractorsResponse {
@@ -725,7 +731,11 @@ export interface PayViewSubBlock {
   items: SubLedgerItem[];
   due: number;
   paid: number;
+  /** (م2-الجولة الثانية) المستحق غير المسدد — لا سالب */
   remaining: number;
+  /** «متبقي من العقد» — لا سالب — الصرف الزائد في advance */
+  contractRemaining: number;
+  advance: number;
   waiting: number;
   plan: { lines: PayViewSubLine[]; paid: number; planTotal: number; gateEnabled: boolean } | null;
 }
@@ -815,7 +825,12 @@ export interface SubcontractorLedgerBlock {
   plan: { lines: PayViewSubLine[]; paid: number; planTotal: number; gateEnabled: boolean } | null;
   due: number;
   paid: number;
+  /** (م2-الجولة الثانية) المستحق غير المسدد — لا سالب */
   remaining: number;
+  /** «متبقي من العقد» = قيمة العقد − المدفوع — لا سالب */
+  contractRemaining: number;
+  /** الصرف الزائد — دفعة مقدمة */
+  advance: number;
   waiting: number;
 }
 
@@ -836,7 +851,12 @@ export interface SubcontractorLedgerResponse {
     activeCount: number;
     totalAmount: number;
     totalPaid: number;
+    /** المستحق غير المسدد إجمالًا */
     totalRemaining: number;
+    /** «متبقي من العقد» إجمالًا */
+    totalContractRemaining: number;
+    /** منصرف زائد إجمالًا (دفعة مقدمة) */
+    totalAdvance: number;
     totalWaiting: number;
   };
 }

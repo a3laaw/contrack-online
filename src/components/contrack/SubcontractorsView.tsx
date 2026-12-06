@@ -201,7 +201,11 @@ export function SubcontractorsView({ user, onAuthError }: SubcontractorsViewProp
                 </TableHeader>
                 <TableBody>
                   {contractors.map((c) => {
-                    const remaining = Number(c.activeAmount ?? 0) - Number(c.paid ?? 0);
+                    // (م2-الجولة الثانية — التعريف الموحّد): «متبقي من العقد» من الخلفية —
+                    // نفس الدالة التي يحسب بها الكشف والسقف — ولا رقم سالب أبدًا؛
+                    // الصرف الزائد يُعرض دفعةً مقدمة.
+                    const remaining = c.contractRemaining ?? Math.max(0, Number(c.activeAmount ?? 0) - Number(c.paid ?? 0));
+                    const advance = c.advance ?? 0;
                     return (
                       <TableRow key={c.id} className="cursor-pointer" onClick={() => setFileId(c.id)}>
                         <TableCell className="tabular-nums" dir="ltr">{c.subCode}</TableCell>
@@ -215,6 +219,11 @@ export function SubcontractorsView({ user, onAuthError }: SubcontractorsViewProp
                           <Badge className={remaining > 0.001 ? "bg-status-warn-bg text-status-warn" : "bg-status-done-bg text-status-done"}>
                             <span className="tabular-nums" dir="ltr">{formatKWD(remaining)}</span>
                           </Badge>
+                          {advance > 0.001 && (
+                            <Badge className="ms-1 bg-status-info-bg text-status-info">
+                              <span className="tabular-nums" dir="ltr">د.م {formatKWD(advance)}</span>
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-1">
@@ -250,7 +259,8 @@ export function SubcontractorsView({ user, onAuthError }: SubcontractorsViewProp
           {/* موبايل */}
           <div className="space-y-2 md:hidden">
             {contractors.map((c) => {
-              const remaining = Number(c.activeAmount ?? 0) - Number(c.paid ?? 0);
+              const remaining = c.contractRemaining ?? Math.max(0, Number(c.activeAmount ?? 0) - Number(c.paid ?? 0));
+              const advance = c.advance ?? 0;
               return (
                 <Card key={c.id} className="gap-2 p-3" onClick={() => setFileId(c.id)}>
                   <div className="flex items-center justify-between gap-2">
@@ -273,6 +283,11 @@ export function SubcontractorsView({ user, onAuthError }: SubcontractorsViewProp
                     <Badge className={remaining > 0.001 ? "bg-status-warn-bg text-status-warn" : "bg-status-done-bg text-status-done"}>
                       <span className="tabular-nums" dir="ltr">{formatKWD(remaining)}</span>
                     </Badge>
+                    {advance > 0.001 && (
+                      <Badge className="bg-status-info-bg text-status-info">
+                        <span className="tabular-nums" dir="ltr">د.م {formatKWD(advance)}</span>
+                      </Badge>
+                    )}
                   </div>
                 </Card>
               );

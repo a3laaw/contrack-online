@@ -171,7 +171,7 @@ export function SubcontractorFilePage({ subcontractorId, user, onAuthError, onCl
     return `
     <div style="margin-bottom:22px">
       <h3 style="margin:0 0 4px;font-size:14px">العقد ${htmlEscape(b.contractNumber)} — عميل: ${htmlEscape(b.customerName)} — الحالة: ${htmlEscape(b.status || "—")}</h3>
-      <p style="margin:0 0 8px;font-size:11px;color:#555">قيمة العقد ${formatKWD(b.amount)} · المنصرف ${formatKWD(b.paid)} · المتبقي ${formatKWD(b.remaining)}${b.waiting > 0 ? ` · بانتظار تحصيل العميل ${formatKWD(b.waiting)}` : ""}</p>
+      <p style="margin:0 0 8px;font-size:11px;color:#555">قيمة العقد ${formatKWD(b.amount)} · المنصرف ${formatKWD(b.paid)} · متبقٍ من العقد ${formatKWD(b.contractRemaining)} · المستحق غير المسدد ${formatKWD(b.remaining)}${b.waiting > 0 ? ` · بانتظار تحصيل العميل ${formatKWD(b.waiting)}` : ""}</p>
       <h4 style="margin:8px 0 4px;font-size:12px">البنود (${b.items.length})</h4>
       <table style="width:100%;border-collapse:collapse;font-size:11px">
         <thead><tr><th style="border:1px solid #999;padding:3px">م</th><th style="border:1px solid #999;padding:3px">البند</th><th style="border:1px solid #999;padding:3px">الوحدة</th><th style="border:1px solid #999;padding:3px">الكمية</th><th style="border:1px solid #999;padding:3px">السعر</th><th style="border:1px solid #999;padding:3px">القيمة</th></tr></thead>
@@ -268,11 +268,13 @@ export function SubcontractorFilePage({ subcontractorId, user, onAuthError, onCl
 
       {/* الإجماليات */}
       {d && (
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7">
           <FinCell label="عقود باطنة" value={String(d.totals.contractsCount)} hint={`نشطة: ${d.totals.activeCount}`} />
           <FinCell label="إجمالي القيمة" value={formatKWD(d.totals.totalAmount)} />
           <FinCell label="المنصرف (مسدَّد)" value={formatKWD(d.totals.totalPaid)} tone="text-status-done" />
-          <FinCell label="المتبقي" value={formatKWD(d.totals.totalRemaining)} tone="text-status-warn" />
+          <FinCell label="متبقي من العقد" value={formatKWD(d.totals.totalContractRemaining ?? 0)} tone="text-status-warn" />
+          <FinCell label="المستحق غير المسدد" value={formatKWD(d.totals.totalRemaining)} tone="text-status-warn" />
+          <FinCell label="منصرف زائد (د.م)" value={formatKWD(d.totals.totalAdvance ?? 0)} tone="text-status-info" hideZero />
           <FinCell
             label="بانتظار تحصيل العميل"
             value={formatKWD(d.totals.totalWaiting)}
@@ -365,6 +367,9 @@ export function SubcontractorFilePage({ subcontractorId, user, onAuthError, onCl
                     planTotal={sel.plan?.planTotal ?? 0}
                     paid={sel.paid}
                     waiting={sel.waiting}
+                    contractRemaining={sel.contractRemaining}
+                    unbilledDue={sel.remaining}
+                    advance={sel.advance}
                     manager={manager}
                     onPay={() => setPayPage({ subContractId: sel.id, subLabel: `${d.item.name} — ${sel.contractNumber}` })}
                     onManageItems={() => setOpenSubId(sel.id)}

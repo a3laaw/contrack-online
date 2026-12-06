@@ -4,6 +4,7 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore, loadSubContractItemsMany } from "@/lib/contrack-server";
 import { computeSubPlan } from "@/lib/voucher-server";
+import { computeSubRemaining } from "@/lib/sub-remaining";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -64,6 +65,8 @@ export async function GET(req: NextRequest, { params }: P) {
     due: number;
     paid: number;
     remaining: number;
+    contractRemaining: number;
+    advance: number;
     waiting: number;
   };
   const blocks: Block[] = [];
@@ -71,6 +74,8 @@ export async function GET(req: NextRequest, { params }: P) {
   let totalPaid = 0;
   let totalDue = 0;
   let totalWaiting = 0;
+  let totalContractRemaining = 0;
+  let totalAdvance = 0;
   let activeCount = 0;
 
   const itemsBySub = await loadSubContractItemsMany(subs.map((s) => s.id));
@@ -114,6 +119,10 @@ export async function GET(req: NextRequest, { params }: P) {
 
     const due = r3(subLines.filter((l) => (l.triggeredAt || "").trim()).reduce((a, l) => a + l.amountN, 0));
     const paid = plan ? plan.paid : 0;
+    // (إصلاح م2-الجولة الثانية — التعريف الموحّد): رقمان باسمان مختلفان —
+    // «المستحق غير المسدد» = ما أطلقته الخطة ولم يُدفع (لا سالب) و"متبقي من العقد"
+    // = قيمة العقد − المدفوع مع ظهور الصرف الزائد دفعةً مقدمة.
+    const rem = computeSubRemaining({ contractAmount: Number(s.amount), paid, triggeredDue: due });
     const waiting = plan && plan.gateEnabled
       ? r3(subLines.filter((l) => l.gated && l.remaining > EPS).reduce((a, l) => a + l.amountN, 0))
       : 0;
@@ -122,6 +131,8 @@ export async function GET(req: NextRequest, { params }: P) {
     totalPaid = r3(totalPaid + paid);
     totalDue = r3(totalDue + due);
     totalWaiting = r3(totalWaiting + waiting);
+    totalContractRemaining = r3(totalContractRemaining + rem.contractRemaining);
+    totalAdvance = r3(totalAdvance + rem.advance);
     if ((s.status || "").trim() !== "ملغى") activeCount += 1;
 
     blocks.push({
@@ -139,7 +150,9 @@ export async function GET(req: NextRequest, { params }: P) {
       plan: plan ? { lines: subLines, paid: plan.paid, planTotal: plan.planTotal, gateEnabled: plan.gateEnabled } : null,
       due,
       paid,
-      remaining: r3(due - paid),
+      remaining: rem.unbilledDue,
+      contractRemaining: rem.contractRemaining,
+      advance: rem.advance,
       waiting,
     });
   }
@@ -158,7 +171,9 @@ export async function GET(req: NextRequest, { params }: P) {
       activeCount,
       totalAmount,
       totalPaid,
-      totalRemaining: r3(totalDue - totalPaid),
+      totalRemaining: totalDue > 0 ? r3(totalDue - totalPaid) : 0,
+      totalContractRemaining,
+      totalAdvance,
       totalWaiting,
     },
   });

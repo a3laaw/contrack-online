@@ -189,6 +189,10 @@ export function ContractNewPage({
   /** Task 95 — التصفية بالتصنيف: القائمة مشتقة تلقائيًا من الأنواع نفسها (بلا كتابة حرة) */
   const [fCategory, setFCategory] = React.useState("all");
   const [fAmount, setFAmount] = React.useState(presetQuote?.amount ?? "");
+  // (إصلاح م3-الجولة الثانية): علم لمس المبلغ — لا يكتب افتراضي النوع فوق المبلغ
+  // إن وُجد presetQuote (مبلغ العقد = إجمالي عرض السعر دائمًا) أو عدّل المستخدم المبلغ بيده
+  // (أو اختار «حسب مجموع البنود» — فعل صريح).
+  const amountTouchedRef = React.useRef(Boolean(presetQuote));
   const [fDate, setFDate] = React.useState(() => todayStr());
   const [fDescription, setFDescription] = React.useState("");
 
@@ -318,7 +322,7 @@ export function ContractNewPage({
         };
       }
       setBundleOn(init);
-      if (selectedType.defaultAmount && Number(selectedType.defaultAmount) > 0) {
+      if (selectedType.defaultAmount && Number(selectedType.defaultAmount) > 0 && !presetQuote && !amountTouchedRef.current) {
         setFAmount(String(Number(selectedType.defaultAmount)));
       }
       if (selectedType.isSupervision && Number(selectedType.unitPrice ?? 0) > 0) {
@@ -692,7 +696,10 @@ export function ContractNewPage({
                 value={fTypeId}
                 onValueChange={(v) => {
                   setFTypeId(v);
-                  setFAmount("");
+                  // (إصلاح م3-الجولة الثانية): لا نمسح المبلغ مع تغيير النوع إن كان
+                  // من عرض سعر أو معدّلًا يدويًا — التنظيف كان يفقد مبلغ العرض ثم
+                  // يعيد افتراضي النوع مكانه (نفس جذر انقلاب 3,000 إلى 12,000).
+                  if (!presetQuote && !amountTouchedRef.current) setFAmount("");
                 }}
               >
                 <SelectTrigger className="h-9">
@@ -722,7 +729,10 @@ export function ContractNewPage({
                 min="0"
                 step="0.001"
                 value={supActive ? String(supNet) : fAmount}
-                onChange={(e) => setFAmount(e.target.value)}
+                onChange={(e) => {
+                  amountTouchedRef.current = true;
+                  setFAmount(e.target.value);
+                }}
                 disabled={supActive}
               />
               {supActive && (
@@ -737,7 +747,10 @@ export function ContractNewPage({
                     <button
                       type="button"
                       className="ms-1 text-primary-ink underline underline-offset-2"
-                      onClick={() => setFAmount(String(bundleTotal))}
+                      onClick={() => {
+                        amountTouchedRef.current = true;
+                        setFAmount(String(bundleTotal));
+                      }}
                     >
                       استخدام المجموع
                     </button>

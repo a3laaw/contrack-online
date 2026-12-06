@@ -4,6 +4,7 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore, loadSubContractItemsMany } from "@/lib/contrack-server";
 import { computeSubPlan } from "@/lib/voucher-server";
+import { computeSubRemaining } from "@/lib/sub-remaining";
 import { computeNetDue, subCertKpis } from "@/lib/phase-a-core";
 
 type P = { params: Promise<{ id: string }> };
@@ -149,6 +150,8 @@ export async function GET(req: NextRequest, { params }: P) {
     for (const l of lines) for (const src of l.sourceIds) usedClientIds.add(src);
     const due = r3(lines.filter((l) => (l.triggeredAt || "").trim()).reduce((s, l) => s + l.amountN, 0));
     const paid = plan ? plan.paid : 0;
+    // (إصلاح م2-الجولة الثانية — التعريف الموحّد) — نفس دالة الكشف والقائمة والسقف
+    const rem = computeSubRemaining({ contractAmount: Number(s.amount), paid, triggeredDue: due });
     const waiting = plan && plan.gateEnabled
       ? r3(lines.filter((l) => l.gated && l.remaining > EPS).reduce((s, l) => s + l.amountN, 0))
       : 0;
@@ -165,7 +168,9 @@ export async function GET(req: NextRequest, { params }: P) {
       items,
       due,
       paid,
-      remaining: r3(due - paid),
+      remaining: rem.unbilledDue,
+      contractRemaining: rem.contractRemaining,
+      advance: rem.advance,
       waiting,
       plan: plan
         ? { lines, paid: plan.paid, planTotal: plan.planTotal, gateEnabled: plan.gateEnabled }

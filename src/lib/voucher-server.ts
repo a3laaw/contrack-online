@@ -504,7 +504,10 @@ export async function subPaymentCap(
   });
   const total = r3(Number(totalAgg._sum.amount || 0));
   const paid = r3(Number(paidAgg._sum.amount || 0));
-  return { total, paid, remaining: r3(total - paid) };
+  // (إصلاح م2-الجولة الثانية — التعريف الموحّد): السقف «متبقي من العقد» لا ينزل
+  // تحت الصفر — الصرف الزائد يظهر دفعةً مقدمة للمقاول عبر overpay وليس رقمًا سالبًا.
+  const raw = r3(total - paid);
+  return { total, paid, remaining: Math.max(0, raw), advance: raw < 0 ? r3(-raw) : 0 };
 }
 
 /** متبقي العهدة = مُسلَّم − مُنفَق − مرتجع */

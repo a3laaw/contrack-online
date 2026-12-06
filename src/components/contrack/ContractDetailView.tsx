@@ -2982,6 +2982,9 @@ function PayPage({
               planTotal={b.plan?.planTotal ?? 0}
               paid={b.paid}
               waiting={b.waiting}
+              contractRemaining={b.contractRemaining}
+              unbilledDue={b.remaining}
+              advance={b.advance}
               currency={cur}
               manager={manager}
               onPay={() => onPayment(b.id, b.name)}

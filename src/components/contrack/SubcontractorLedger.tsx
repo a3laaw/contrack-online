@@ -30,6 +30,12 @@ export function SubcontractorLedger({
   planTotal,
   paid,
   waiting,
+  /** (م2-الجولة الثانية) «متبقي من العقد» = قيمة العقد − المدفوع — لا سالب — احتياطيًا يُحسب محليًا */
+  contractRemaining,
+  /** «المستحق غير المسدد» — احتياطيًا يُحسب من المعلومات المتاحة بلا سالب */
+  unbilledDue,
+  /** الصرف الزائد — يُعرض دفعةً مقدمة */
+  advance = 0,
   currency = "د.ك",
   manager = false,
   onPay,
@@ -46,12 +52,23 @@ export function SubcontractorLedger({
   planTotal: number;
   paid: number;
   waiting: number;
+  /** (م2-الجولة الثانية) «متبقي من العقد» = قيمة العقد − المدفوع — لا سالب */
+  contractRemaining?: number;
+  /** «المستحق غير المسدد» = ما أطلقته الخطة ولم يُدفع — لا سالب */
+  unbilledDue?: number;
+  /** الصرف الزائد — يُعرض دفعةً مقدمة */
+  advance?: number;
   currency?: string;
   manager?: boolean;
   onPay?: () => void;
   onManageItems?: () => void;
 }) {
   const cur = currency;
+  // (م2-الجولة الثانية — التعريف الموحّد): القيم تأتي من الخلفية بنفس دالة computeSubRemaining،
+  // والاحتياطي المحلي يبقى في نطاق التعريف نفسه (لا سالب في أي حال).
+  const contractRemainingShown =
+    contractRemaining ?? Math.max(0, Math.round((amount - paid + Number.EPSILON) * 1000) / 1000);
+  const unbilledDueShown = Math.max(0, unbilledDue ?? Math.max(0, Math.round((planTotal - paid + Number.EPSILON) * 1000) / 1000));
   return (
     <PayBlockCard
       title={`${name}${subCode ? ` (${subCode})` : ""} · قيمة العقد ${formatKWD(amount)} ${cur}${status ? ` · ${status}` : ""}`}
@@ -73,6 +90,14 @@ export function SubcontractorLedger({
         </>
       }
     >
+      {/* (م2-الجولة الثانية — بند 3) تحذير بصري غير مانع: مجموع البنود/مجموع الخطة لا يطابق قيمة العقد */}
+      {(Math.abs(itemsTotal - amount) > 0.001 || Math.abs(planTotal - amount) > 0.001) && (
+        <p className="rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
+          تنبيه: مجموع البنود {formatKWD(itemsTotal)} {cur} ومجموع دفعات الخطة {formatKWD(planTotal)} {cur} — قيمة العقد {formatKWD(amount)} {cur}.
+          راجع البنود أو خطة الدفعات لمواءمتها مع قيمة العقد — الصرف مبني على قيمة العقد.
+        </p>
+      )}
+
       {/* ===== جدول البنود (مشترك — نفس البيانات في ملف العميل وصفحة المقاول) ===== */}
       {items.length === 0 ? (
         <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
@@ -146,7 +171,9 @@ export function SubcontractorLedger({
         <>
           <UnifiedPayTable clientLines={clientLines} subLines={subLines} />
           <p className="text-xs text-muted-foreground">
-            الإجمالي {formatKWD(planTotal)} {cur} · مسدَّد {formatKWD(paid)} · متبقٍ {formatKWD(Math.max(0, planTotal - paid))}
+            {/* (م2-الجولة الثانية) رقمان باسمان مختلفان — لا تعريف مزدوج ولا رقم سالب */}
+            متبقٍ من العقد {formatKWD(contractRemainingShown)} {cur} · المستحق غير المسدد {formatKWD(unbilledDueShown)} {cur}
+            {advance > 0.001 ? ` · منصرف زائد (دفعة مقدمة) ${formatKWD(advance)} ${cur}` : ""}
             {waiting > 0 ? ` · بانتظار تحصيل العميل ${formatKWD(waiting)}` : ""}
           </p>
         </>

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
 import { nextNumberByKey } from "@/lib/contrack-server";
+import { computeSubRemaining } from "@/lib/sub-remaining";
 
 /** قائمة مقاولي الباطن: بحث + لكل مقاول عدد عقوده النشطة ومجموعها والمنصرف له */
 export async function GET(req: NextRequest) {
@@ -48,6 +49,13 @@ export async function GET(req: NextRequest) {
       activeContracts: active.length,
       activeAmount,
       paid: r3(Number(paidAgg._sum.amount || 0)),
+      // (إصلاح م2-الجولة الثانية — التعريف الموحّد): «متبقي من العقد» بنفس دالة
+      // الكشف والسقف — لا تعريف ثانٍ تحت نفس الاسم ولا رقم سالب؛ الصرف الزائد دفعة مقدمة.
+      ...computeSubRemaining({
+        contractAmount: activeAmount,
+        paid: r3(Number(paidAgg._sum.amount || 0)),
+        triggeredDue: 0,
+      }),
     });
   }
 
