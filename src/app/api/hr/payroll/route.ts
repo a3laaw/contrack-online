@@ -29,7 +29,11 @@ export async function GET(req: NextRequest) {
   const batches = await db.payrollBatch.findMany({
     orderBy: [{ month: "desc" }, { id: "desc" }],
     take: 36,
-    include: { _count: { select: { records: true } } },
+    include: {
+      _count: { select: { records: true } },
+      // (إصلاح م6-و) رقم سند الدفع الظاهر PV-xxxx بدل المعرّف الداخلي
+      paymentVoucher: { select: { voucherNumber: true } },
+    },
   });
 
   return ok({
@@ -46,6 +50,7 @@ export async function GET(req: NextRequest) {
       recordsCount: b._count.records,
       journalEntryId: b.journalEntryId,
       paymentVoucherId: b.paymentVoucherId,
+      paymentVoucherNumber: b.paymentVoucher?.voucherNumber ?? null,
       generatedBy: b.generatedBy,
       approvedBy: b.approvedBy,
       cancelReason: b.cancelReason,

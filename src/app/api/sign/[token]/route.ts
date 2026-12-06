@@ -99,9 +99,10 @@ export async function POST(req: NextRequest, { params }: P) {
   const { contractId } = verified.row;
 
   // حارس الشكل للجسم — قرار من القائمة المغلقة حصرًا والنواة تحكم
-  let body: { decision?: unknown; note?: unknown } = {};
+  // (م4-ج): الاسم إلزامي والتوقيع المرسوم إلزامي للموافقة — لا قبول بضغطة زر.
+  let body: { decision?: unknown; note?: unknown; signerName?: unknown; signatureImage?: unknown } = {};
   try {
-    body = (await req.json()) as { decision?: unknown; note?: unknown };
+    body = (await req.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: "طلب غير صالح." }, { status: 400, headers: signaturePublicHeaders() });
   }
@@ -109,6 +110,19 @@ export async function POST(req: NextRequest, { params }: P) {
   if (!verdict.ok) {
     const msg = verdict.reason === "note" ? "سبب الرفض مطلوب." : "قرار غير صالح.";
     return NextResponse.json({ error: msg }, { status: 400, headers: signaturePublicHeaders() });
+  }
+  const signerName = String(body?.signerName ?? "").trim();
+  const signatureImage = String(body?.signatureImage ?? "");
+  if (signerName.length < 2) {
+    return NextResponse.json({ error: "اسم الموقّع مطلوب (حرفان فأكثر)." }, { status: 400, headers: signaturePublicHeaders() });
+  }
+  if (verdict.decision === "approve") {
+    if (!signatureImage.startsWith("data:image/png;base64,")) {
+      return NextResponse.json({ error: "التوقيع المرسوم مطلوب — ارسم توقيعك في اللوحة قبل الحفظ." }, { status: 400, headers: signaturePublicHeaders() });
+    }
+    if (signatureImage.length > 400_000) {
+      return NextResponse.json({ error: "التوقيع المرسوم كبير جدًا — أعِد الرسم بحجم أبسط." }, { status: 400, headers: signaturePublicHeaders() });
+    }
   }
 
   const fc = db;
@@ -129,6 +143,7 @@ export async function POST(req: NextRequest, { params }: P) {
   }
 
   const ip = signatureClientIp(req);
+  const ua = String(req.headers.get("user-agent") || "").slice(0, 300);
   const now = new Date();
   const note = verdict.note;
 
@@ -141,6 +156,10 @@ export async function POST(req: NextRequest, { params }: P) {
         decidedAt: now,
         decidedIp: ip,
         decidedNote: note,
+        // (م4-ج) هوية الموقّع الكاملة في السجل
+        signerName,
+        signatureImage: verdict.decision === "approve" ? signatureImage : null,
+        signerUa: ua,
       },
     });
     await tx.contractEvent.create({
@@ -149,7 +168,7 @@ export async function POST(req: NextRequest, { params }: P) {
         eventType: "توقيع إلكتروني",
         description:
           verdict.decision === "approve"
-            ? signatureApprovedEvent(ip, note)
+            ? signatureApprovedEvent(ip, note) + ` — الموقّع: ${signerName}`
             : signatureRejectedEvent(ip, note),
         username: "عميل — بوابة التوقيع",
       },

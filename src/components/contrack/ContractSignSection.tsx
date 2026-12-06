@@ -44,9 +44,14 @@ interface SignatureRowDTO {
   decidedIp: string;
   decidedNote: string;
   sentBy: string;
+  /** (م4-ج) هوية الموقّع — الاسم + الصورة المرسومة + بصمة المتصفح */
+  signerName: string;
+  signatureImage: string | null;
+  signerUa: string;
 }
 
 interface SignatureListResponse {
+  needsResign: boolean;
   items: SignatureRowDTO[];
 }
 
@@ -65,6 +70,8 @@ const STATE_AR: Record<string, string> = {
   expired: "منتهي الصلاحية",
   signed: "موقّع إلكترونيًا",
   rejected: "مرفوض",
+  // (م4-ب) أمر تغيير معتمد بعد التوقيع يجعل التوقيع السابق غير سارٍ
+  needs_resign: "يتطلب إعادة توقيع",
 };
 
 const STATUS_AR: Record<string, string> = {
@@ -73,11 +80,12 @@ const STATUS_AR: Record<string, string> = {
   rejected: "مرفوض",
 };
 
-/** الحالة المشتقة من أحدث سجل — انطباق النواة deriveSignatureState زمنيًا حصرًا */
-function deriveState(items: SignatureRowDTO[], now = Date.now()): string {
+/** الحالة المشتقة من أحدث سجل — انطباق النواة deriveSignatureState زمنيًا حصرًا
+ *  (م4-ب): needsResign يجعل «signed» تعرض «يتطلب إعادة توقيع» حصرًا في العرض */
+function deriveState(items: SignatureRowDTO[], now = Date.now(), needsResign = false): string {
   if (!items.length) return "none";
   const latest = items[0];
-  if (latest.status === "signed") return "signed";
+  if (latest.status === "signed") return needsResign ? "needs_resign" : "signed";
   if (latest.status === "rejected") return "rejected";
   return new Date(latest.expiresAt).getTime() > now ? "awaiting" : "expired";
 }
@@ -98,7 +106,7 @@ export function SignatureBadge({ contractId }: { contractId: number }) {
   });
 
   if (q.isLoading) return null; // لا شارة أثناء التحميل — صفر تشويش
-  const state = deriveState(q.data?.items ?? []);
+  const state = deriveState(q.data?.items ?? [], Date.now(), q.data?.needsResign === true);
   if (state === "none") return null; // لا سجل ⇒ لا شارة حصرًا
 
   if (state === "signed") {
@@ -106,10 +114,19 @@ export function SignatureBadge({ contractId }: { contractId: number }) {
     return (
       <Badge
         className="gap-1 bg-status-done-bg px-2 py-0.5 text-[11px] text-status-done"
-        title={sig ? `وُقّع: ${fmtDateTime(sig.decidedAt)} — IP: ${sig.decidedIp}${sig.decidedNote ? ` — الملاحظة: ${sig.decidedNote}` : ""}` : undefined}
+        title={sig ? `وُقّع: ${fmtDateTime(sig.decidedAt)} — الموقّع: ${sig.signerName || "—"} — IP: ${sig.decidedIp}` : undefined}
       >
         <BadgeCheck className="size-3" aria-hidden />
         ✅ موقّع إلكترونيًا
+      </Badge>
+    );
+  }
+  if (state === "needs_resign") {
+    // (م4-ب) أمر تغيير معتمد بعد التوقيع — التوقيع السابق غير سارٍ
+    return (
+      <Badge className="gap-1 bg-status-warn-bg px-2 py-0.5 text-[11px] text-status-warn" title="أمر تغيير معتمد بعد التوقيع — أرسل لإعادة التوقيع لتحديث سجل التوقيع">
+        <PenLine className="size-3" aria-hidden />
+        ⚠ يتطلب إعادة توقيع
       </Badge>
     );
   }
@@ -138,6 +155,41 @@ export function SignatureBadge({ contractId }: { contractId: number }) {
       🟡 بانتظار التوقيع
     </Badge>
   );
+}
+
+/* ==================== سطر الترويسة (م4-أ) ==================== */
+
+/**
+ * (م4-أ) سطر «التوقيع» في ترويسة العقد يقرأ **نفس مصدر سجل التوقيع** —
+ * لا مجال لشرخ: الترويسة كانت تقرأ contracts.sign_date الذي لا يكتبه مسار /sign
+ * فتظهر «—» رغم أن السجل يقول موقّع. عند لا سجل تعود للقيمة التقليدية.
+ */
+export function HeaderSignatureLine({ contractId, fallbackSignDate }: { contractId: number; fallbackSignDate?: string }) {
+  const q = useQuery<SignatureListResponse>({
+    queryKey: ["contract-signatures", contractId],
+    queryFn: () => apiGet<SignatureListResponse>(`/api/contracts/${contractId}/signatures`),
+  });
+  if (q.isLoading) return <span>التوقيع: {fallbackSignDate ? fmtDateOnly(fallbackSignDate) : "—"}</span>;
+  const state = deriveState(q.data?.items ?? [], Date.now(), q.data?.needsResign === true);
+  const sig = q.data?.items?.[0] ?? null;
+  if (state === "signed" && sig) {
+    return (
+      <span className="text-status-done">
+        التوقيع: موقّع إلكترونيًا{sig.decidedAt ? ` — ${fmtDateTime(sig.decidedAt)}` : ""}{sig.signerName ? ` — بواسطة ${sig.signerName}` : ""}
+      </span>
+    );
+  }
+  if (state === "needs_resign" && sig) {
+    return <span className="text-status-warn">التوقيع: يتطلب إعادة توقيع (أمر تغيير معتمد بعد التوقيع)</span>;
+  }
+  return <span>التوقيع: {fallbackSignDate ? fmtDateOnly(fallbackSignDate) : "—"}</span>;
+}
+
+function fmtDateOnly(v?: string): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /* ==================== القسم + الحوار ==================== */
@@ -183,9 +235,14 @@ export function ContractSignSection({
   });
 
   const items = listQ.data?.items ?? [];
-  const state = deriveState(items);
+  const needsResign = listQ.data?.needsResign === true;
+  const state = deriveState(items, Date.now(), needsResign);
   const latest = items[0] ?? null;
   const shown = items.slice(0, 5); // حد عرض القسم — الأحدث خمسة (السجل كامل خادميًا)
+  // (م4-ب) زر الإرسال: مخفي على موقّع سارٍ (لا إرسال بلا داعٍ)،
+  // ويعود باسم «إرسال لإعادة التوقيع» عندما يجعل أمر التغيير التوقيع غير سارٍ
+  const hideSend = state === "signed" && !needsResign;
+  const sendLabel = state === "awaiting" ? "إعادة الإرسال (الأحدث يحكم)" : needsResign ? "إرسال لإعادة التوقيع" : "إرسال للتوقيع";
 
   async function copyLink() {
     if (!sent) return;
@@ -211,6 +268,7 @@ export function ContractSignSection({
             variant="outline"
             size="sm"
             className="h-8 gap-1.5"
+            hidden={hideSend}
             onClick={() => {
               setSent(null);
               setDays(14);
@@ -218,7 +276,7 @@ export function ContractSignSection({
             }}
           >
             <PenLine className="size-3.5" aria-hidden />
-            {state === "awaiting" ? "إعادة الإرسال (الأحدث يحكم)" : "إرسال للتوقيع"}
+            {sendLabel}
           </Button>
         </CardTitle>
       </CardHeader>
@@ -250,7 +308,17 @@ export function ContractSignSection({
                     <span className="text-muted-foreground" aria-hidden>⏱</span>
                   )}
                   <span className="font-medium">{STATUS_AR[sig.status] ?? sig.status}</span>
-                  <span className="text-xs text-muted-foreground">— مرسل: {sig.sentBy || "—"}</span>
+                  {(sig.signerName || sig.sentBy) && (
+                    <span className="text-xs text-muted-foreground">— الموقّع/المرسل: {sig.signerName || sig.sentBy}</span>
+                  )}
+                  {sig.signatureImage && (
+                    // (م4-ج) صورة التوقيع المرسوم في السجل — دليل مرئي مع القرار
+                    <img
+                      src={sig.signatureImage}
+                      alt={`توقيع ${sig.signerName || "الموقّع"}`}
+                      className="h-10 w-auto max-w-40 rounded border bg-white"
+                    />
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground" dir="ltr">
                   أُرسل {fmtDateTime(sig.sentAt)}
@@ -323,7 +391,8 @@ export function ContractSignSection({
                         days === d ? "border-primary bg-primary/10 font-bold text-primary-ink" : "border-border hover:bg-muted/60"
                       }`}
                     >
-                      {d} يومًا
+                      {/* (م6-ط) صياغة عربية سليمة: 7 أيام لا 7 يومًا */}
+                      {d === 7 ? "7 أيام" : `${d} يومًا`}
                     </button>
                   ))}
                 </div>

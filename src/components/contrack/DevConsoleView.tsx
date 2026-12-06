@@ -752,6 +752,10 @@ export function DevConsoleView({
           </DialogHeader>
           {(() => {
             // الحالة الحية من الاستعلام بعد كل تبديل (لا لقطة جامدة)
+            // (إصلاح م5-الجولة الثانية): الحوار grid وشغّره يرفض الانكماش (min-width:auto)
+            // فيفيض الصفوف 918px داخل 448px وتخرج المفاتيح خارج الشاشة — min-w-0
+            // على الغلاف والصفوف + overflow-x-hidden يسمح بالانكماش، وline-clamp-2
+            // بدل truncate يبقي النص مقروءًا بلا فيض أفقي.
             const live = companies.find((c) => c.companyId === modulesTarget?.companyId) ?? modulesTarget;
             if (!live) return null;
             const catalog = data?.moduleCatalog ?? [];
@@ -759,9 +763,9 @@ export function DevConsoleView({
             const stateOf = (code: string) => live.modules.find((m) => m.code === code)?.status ?? "none";
             const CoreIcon = core ? CATALOG_ICONS[core.icon] ?? Wallet : Wallet;
             return (
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2 overflow-x-hidden">
                 {core && (
-                  <div className="flex items-center gap-3 rounded-lg border border-dashed bg-muted/40 p-3">
+                  <div className="flex min-w-0 items-center gap-3 overflow-x-hidden rounded-lg border border-dashed bg-muted/40 p-3">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
                       <CoreIcon className="size-4" />
                     </span>
@@ -773,7 +777,7 @@ export function DevConsoleView({
                           مشمولة دائمًا
                         </Badge>
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">عمود النظام — لا تُوقف ولا تُشترى</p>
+                      <p className="line-clamp-2 text-[11px] text-muted-foreground">عمود النظام — لا تُوقف ولا تُشترى</p>
                     </div>
                   </div>
                 )}
@@ -781,7 +785,7 @@ export function DevConsoleView({
                   const st = stateOf(m.code);
                   const Icon = CATALOG_ICONS[m.icon] ?? Layers;
                   return (
-                    <div key={m.code} className="flex items-center gap-3 rounded-lg border p-3">
+                    <div key={m.code} className="flex min-w-0 items-center gap-3 overflow-x-hidden rounded-lg border p-3">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
                         <Icon className="size-4" />
                       </span>
@@ -793,7 +797,7 @@ export function DevConsoleView({
                             <Badge variant="outline" className="text-[10px] text-muted-foreground">موقوف — البيانات محفوظة</Badge>
                           )}
                         </p>
-                        <p className="truncate text-[11px] text-muted-foreground">{m.desc}</p>
+                        <p className="line-clamp-2 text-[11px] text-muted-foreground">{m.desc}</p>
                       </div>
                       <Switch
                         checked={st === "active"}

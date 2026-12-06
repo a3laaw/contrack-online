@@ -9,6 +9,9 @@ type P = { params: Promise<{ id: string }> };
  * GET /api/contracts/[id]/signatures — قائمة الإرسالات والقرارات **الأحدث أولاً**
  * (د3 — السوابق أثر تاريخي يبقى: كل إرسال جديد لا يمحو ما قبله) — قراءة حصراً
  * بحرس screen_contracts — حد عرض 20 دفاعي (الصفحة تقتصر على الأحدث بالواجهة).
+ * (م4-ب/ج — الجولة الثانية): needsResign — أمر تغيير معتمد بعد التوقيع يجعل
+ * التوقيع السابق غير سارٍ ⇒ الحالة المشتقة «يتطلب إعادة توقيع» — وحقول هوية
+ * الموقّع (الاسم + الصورة المرسومة + بصمة المتصفح) تعود مع كل سجل.
  */
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
@@ -27,10 +30,26 @@ export async function GET(req: NextRequest, { params }: P) {
     select: {
       id: true, status: true, sentAt: true, expiresAt: true,
       decidedAt: true, decidedIp: true, decidedNote: true, sentBy: true,
+      signerName: true, signatureImage: true, signerUa: true,
     },
   });
 
+  // (م4-ب) needsResign — أحدث توقيع معتمد سبقه اعتماد ملحق/أمر تغيير بعده:
+  // نحكم من أحداث العقد (اعتماد ملحق) الأحدث زمنيًا من قرار التوقيع الموقّع —
+  // أدق من تاريخ الملحق النصي (يحسم الوقت الفعلي للاعتماد حتى بنفس اليوم).
+  const latestSigned = rows.find((r) => r.status === "signed" && r.decidedAt);
+  let needsResign = false;
+  if (latestSigned?.decidedAt) {
+    const approvingEvent = await db.contractEvent.findFirst({
+      where: { contractId, eventType: { startsWith: "اعتماد" }, eventTime: { gt: latestSigned.decidedAt } },
+      select: { id: true, description: true },
+      orderBy: { eventTime: "desc" },
+    });
+    if (approvingEvent) needsResign = true;
+  }
+
   return ok({
+    needsResign,
     items: rows.map((r) => ({
       id: r.id,
       status: r.status,
@@ -40,6 +59,9 @@ export async function GET(req: NextRequest, { params }: P) {
       decidedIp: r.decidedIp,
       decidedNote: r.decidedNote,
       sentBy: r.sentBy,
+      signerName: r.signerName,
+      signatureImage: r.signatureImage,
+      signerUa: r.signerUa,
     })),
   });
 }

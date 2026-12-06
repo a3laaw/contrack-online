@@ -122,6 +122,17 @@ const SOURCE_LABEL: Record<string, string> = {
   reversal: "قيد عكسي",
   migration: "قيد مرحَّل",
   closing: "إغلاق سنوي",
+  // (إصلاح م6-ز) مفاتيح المصادر التشغيلية الأخرى — خريطة عربية كاملة بلا مفاتيح خام
+  inventory_entry: "إذن مخزني",
+  inventory_cancel: "إلغاء إذن مخزني",
+  payroll: "مسير رواتب",
+  payroll_provisions: "مخصصات رواتب",
+  payroll_payment: "دفع مسير رواتب",
+  purchase_receive: "استلام أمر شراء",
+  sub_certificate: "مستخلص باطن",
+  quotation: "عرض سعر",
+  daily_cost: "تكلفة يومية",
+  forecast: "توقع مالي",
 };
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {

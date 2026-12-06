@@ -313,6 +313,11 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       if (payKind === "expense") {
         const child = expChild !== "none" ? chartAccounts.find((a) => String(a.id) === expChild) : null;
         const parent = expParent !== "none" ? chartAccounts.find((a) => String(a.id) === expParent) : null;
+        // (إصلاح م6-ي): الأب التجميعي (5000/5100/5200…) غير قابل للترحيل — يمر حصرًا
+        // إن كان نفسه ورقة قابلة للنشر، وإلا فالفرع إلزامي قبل الحفظ.
+        const parentPostable = Boolean(
+          parent && parent.isLeaf && parent.allowPosting && parent.type === "expense"
+        );
         // (إصلاح م1-الجولة الثانية): اسم المصروف يُرسل في accountId حصرًا — لا يُكتب أبدًا
         // في base.account لأن حقل voucher.account يعني «الصندوق/البنك» وكتابة اسم المصروف
         // فيه كانت تجعل الترحيل مدين=دائن على حساب المصروف نفسه. النص اليدوي يُحسم
@@ -320,7 +325,7 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
         const textMatch = !child && !parent && expAccountText.trim()
           ? chartAccounts.find((a) => a.name === expAccountText.trim() || a.code === expAccountText.trim()) ?? null
           : null;
-        const selected = child ?? parent ?? textMatch;
+        const selected = child ?? (parentPostable ? parent : null) ?? textMatch;
         base.accountId = selected ? selected.id : null;
         if (expCustomerId !== "none") {
           base.partyType = "customer";
@@ -362,7 +367,13 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
     if (vtype === "transfer") return !!fromAccount && !!toAccount && fromAccount !== toAccount;
     if (vtype === "receipt") return true;
     if (vtype === "payment") {
-      if (payKind === "expense") return (expChild !== "none" || expParent !== "none" || !!expAccountText.trim());
+      // (إصلاح م6-ي): الابن إلزامي إن كان الأب تجميعيًا غير قابل للترحيل —
+      // يكفي أبٌ ورقة قابلة للنشر، أو فرع، أو نص محسوم بالدليل.
+      if (payKind === "expense") {
+        const parentAcc = expParent !== "none" ? chartAccounts.find((a) => String(a.id) === expParent) : null;
+        const parentPostable = Boolean(parentAcc && parentAcc.isLeaf && parentAcc.allowPosting && parentAcc.type === "expense");
+        return (expChild !== "none" || parentPostable || (!!expAccountText.trim() && expParent === "none"));
+      }
       if (payKind === "custody") return custodyAccountId !== "none" || !!custodyText.trim();
       if (payKind === "subcontract") return !!subContractId;
       if (payKind === "partner") return !!partnerName.trim();

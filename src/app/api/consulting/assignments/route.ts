@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
 
   const allocationRaw = Number(body.allocationPct);
   const allocationPct = Number.isFinite(allocationRaw) && allocationRaw > 0 ? allocationRaw : 0;
-  if (allocationPct > 100) return jsonError("نسبة الإخصاص لا تتجاوز 100%");
+  if (allocationPct > 100) return jsonError("نسبة الاختصاص لا تتجاوز 100%");
 
   const startDate = body.startDate ? parseDay(body.startDate) : "";
   if (body.startDate && !startDate) return jsonError("تاريخ بداية الإسناد غير صالح");

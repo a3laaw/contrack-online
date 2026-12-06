@@ -170,6 +170,8 @@ interface PayrollBatchItem {
   recordsCount: number;
   journalEntryId: number | null;
   paymentVoucherId: number | null;
+  /** (إصلاح م6-و) رقم السند الظاهر PV-xxxx من الخلفية */
+  paymentVoucherNumber?: string | null;
   generatedBy: string | null;
   approvedBy: string | null;
   cancelReason: string | null;
@@ -2074,7 +2076,8 @@ function PayrollSection({ onErr, invalidate, setDeleteTarget }: SectionCommon) {
               {detail.status === "paid" && detail.paymentVoucherId && (
                 <div className="mt-2">
                   <Badge className="h-6 gap-1 bg-status-done-bg px-2 text-[11px] text-status-done">
-                    سند الدفع #{detail.paymentVoucherId}
+                    {/* (إصلاح م6-و) رقم السند الظاهر PV-xxxx بدل #المعرّف الداخلي */}
+                    سند الدفع {detail.paymentVoucherNumber || `#${detail.paymentVoucherId}`}
                   </Badge>
                 </div>
               )}

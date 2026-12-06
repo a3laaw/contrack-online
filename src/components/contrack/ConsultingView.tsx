@@ -1312,7 +1312,7 @@ function AssignmentsSection({
                     {a.role && <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">{a.role}</Badge>}
                     {a.allocationPct > 0 && (
                       <Badge variant="outline" className="h-5 px-1.5 text-[10px] tabular-nums">
-                        إخصاص {a.allocationPct}%
+                        اختصاص {a.allocationPct}%
                       </Badge>
                     )}
                     <StatusPill label={a.status} tone={a.status === "سارية" ? { text: "text-status-info", bg: "bg-status-info-bg" } : { text: "text-muted-foreground", bg: "bg-muted" }} />
@@ -1472,7 +1472,7 @@ function AssignmentDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label>نسبة الإخصاص %</Label>
+            <Label>نسبة الاختصاص %</Label>
             <Input type="number" min="0" max="100" step="5" value={form.allocationPct} onChange={(e) => setForm((f) => ({ ...f, allocationPct: e.target.value }))} dir="ltr" placeholder="مثال: 50" />
           </div>
           <div className="space-y-1.5">

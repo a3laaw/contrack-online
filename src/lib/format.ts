@@ -136,3 +136,22 @@ export function todayStr(): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+/** (م6-ج) عرض وقت آسيا/الكويت الموحّد — كل اللوحات والسجلات تقرأ ISO خادميًا (UTC)
+ *  وتعرضه بتوقيت الكويت بدل slice(0,16) الخام. الصيغة YYYY-MM-DD HH:MM */
+export function fmtKwDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kuwait",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+    .format(d)
+    .replace(",", "");
+}

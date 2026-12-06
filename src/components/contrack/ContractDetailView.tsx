@@ -134,7 +134,7 @@ import { DailyCostSection } from "./DailyCostSection";
 import { validatePlannedWindow } from "@/lib/schedule-items-core";
 import type { ScheduleStateDTO } from "@/lib/schedule-types";
 import { ContractSupervisionPage } from "./ContractSupervisionPage";
-import { ContractSignSection, SignatureBadge } from "./ContractSignSection";
+import { ContractSignSection, HeaderSignatureLine, SignatureBadge } from "./ContractSignSection";
 
 // ==================== ربط القوائم المرجعية مع الدفعات ====================
 /** بند قائمة مرجعية للمنتقي — شكل مصغر متوافق مع mapRefItem في GET /api/ref-lists */
@@ -1004,7 +1004,8 @@ export function ContractDetailView({
 
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
           <span>تاريخ العقد: {fmtDate(detail.contractDate)}</span>
-          <span>التوقيع: {fmtDate(detail.signDate)}</span>
+          {/* (م4-أ) الترويسة تقرأ نفس مصدر سجل التوقيع — لا «—» رغم موقّع */}
+          <HeaderSignatureLine contractId={contractId} fallbackSignDate={detail.signDate} />
           <span>البدء: {fmtDate(detail.startDate)}</span>
           <span>الانتهاء: {fmtDate(detail.endDate)}</span>
         </div>

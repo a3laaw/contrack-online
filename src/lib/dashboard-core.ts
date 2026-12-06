@@ -140,9 +140,13 @@ export function planItemAlert(p: PlanItemLike): DashboardAlert {
       age: Math.max(0, -p.daysDiff),
     };
   }
+  // (إصلاح م6-د): صياغة اليوم المفرد — «مستحق اليوم» عند 0 و«مستحق غدًا» عند 1
+  // بدل «مستحق خلال 0/1 يوم» الخاطئة لغويًا.
+  const dueWord =
+    p.daysDiff === 0 ? "مستحق اليوم" : p.daysDiff === 1 ? "مستحق غدًا" : `مستحق خلال ${p.daysDiff} يوم`;
   return {
     color: "warn",
-    text: `📆 دفعة تستحق خلال ${p.daysDiff} يوم: «${p.title}» · ${p.customerName} (${f3(p.remaining)})`,
+    text: `📆 دفعة ${dueWord}: «${p.title}» · ${p.customerName} (${f3(p.remaining)})`,
     age: 0,
   };
 }

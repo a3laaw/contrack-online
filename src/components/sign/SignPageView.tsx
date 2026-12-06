@@ -69,6 +69,53 @@ export default function SignPageView({ token }: { token: string }) {
   const [submitting, setSubmitting] = React.useState(false);
   const [decideError, setDecideError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<{ state: string; note: string } | null>(null);
+  // (م4-ج — الجولة الثانية): هوية الموقّع — الاسم إلزامي + لوحة توقيع مرسوم إلزامية
+  const [signerName, setSignerName] = React.useState("");
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = React.useRef(false);
+  const inkRef = React.useRef(false);
+  const [hasInk, setHasInk] = React.useState(false);
+
+  function canvasPoint(e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } {
+    const c = canvasRef.current!;
+    const r = c.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
+  }
+  function startDraw(e: React.PointerEvent<HTMLCanvasElement>) {
+    const c = canvasRef.current;
+    if (!c) return;
+    e.preventDefault();
+    drawingRef.current = true;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.strokeStyle = "#1f2937";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const p = canvasPoint(e);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function moveDraw(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drawingRef.current) return;
+    e.preventDefault();
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    const p = canvasPoint(e);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    if (!inkRef.current) { inkRef.current = true; setHasInk(true); }
+  }
+  function endDraw() {
+    drawingRef.current = false;
+  }
+  function clearCanvas() {
+    const c = canvasRef.current;
+    const ctx = c?.getContext("2d");
+    if (c && ctx) ctx.clearRect(0, 0, c.width, c.height);
+    inkRef.current = false;
+    setHasInk(false);
+  }
 
   React.useEffect(() => {
     let alive = true;
@@ -99,13 +146,26 @@ export default function SignPageView({ token }: { token: string }) {
       setDecideError("سبب الرفض مطلوب.");
       return;
     }
+    // (م4-ج) حارس الواجهة — الاسم إلزامي والتوقيع المرسوم إلزامي للموافقة
+    if (signerName.trim().length < 2) {
+      setDecideError("اسم الموقّع مطلوب (حرفان فأكثر).");
+      return;
+    }
+    let signatureImage = "";
+    if (kind === "approve") {
+      if (!hasInk || !canvasRef.current) {
+        setDecideError("التوقيع المرسوم مطلوب — ارسم توقيعك في اللوحة قبل الحفظ.");
+        return;
+      }
+      signatureImage = canvasRef.current.toDataURL("image/png");
+    }
     setSubmitting(true);
     setDecideError(null);
     try {
       const res = await fetch(`/api/sign/${encodeURIComponent(token)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: kind, note: note.trim() }),
+        body: JSON.stringify({ decision: kind, note: note.trim(), signerName: signerName.trim(), signatureImage }),
       });
       const body = (await res.json().catch(() => null)) as { error?: string; state?: string; decidedNote?: string } | null;
       if (!res.ok) {
@@ -300,6 +360,47 @@ export default function SignPageView({ token }: { token: string }) {
                     <p className="text-sm font-medium">
                       تأكيد الموافقة: هل توافق على توقيع العقد المذكور أعلاه إلكترونيًا؟
                     </p>
+                    {/* (م4-ج) اسم الموقّع إلزامي + لوحة توقيع مرسوم إلزامية — لا قبول بضغطة زر */}
+                    <div className="space-y-1.5">
+                      <label htmlFor="signer-name" className="text-xs font-medium">
+                        اسم الموقّع * (يُوثّق في سجل التوقيع)
+                      </label>
+                      <input
+                        id="signer-name"
+                        type="text"
+                        value={signerName}
+                        onChange={(e) => setSignerName(e.target.value)}
+                        placeholder="اكتب اسمك الكامل كما توقع به"
+                        maxLength={120}
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        aria-required="true"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-medium">ارسم توقيعك بالفأرة أو الإصبع * </label>
+                        <button
+                          type="button"
+                          onClick={clearCanvas}
+                          className="text-xs text-muted-foreground underline underline-offset-2"
+                        >
+                          مسح اللوحة
+                        </button>
+                      </div>
+                      <canvas
+                        ref={canvasRef}
+                        width={720}
+                        height={200}
+                        className="w-full touch-none rounded-md border border-dashed bg-white"
+                        aria-label="لوحة التوقيع المرسوم"
+                        aria-required="true"
+                        onPointerDown={startDraw}
+                        onPointerMove={moveDraw}
+                        onPointerUp={endDraw}
+                        onPointerLeave={endDraw}
+                      />
+                      {!hasInk && <p className="text-[11px] text-muted-foreground">التوقيع فارغ — لا يمكن الحفظ بدونه.</p>}
+                    </div>
                     <Textarea
                       value={note}
                       onChange={(e) => setNote(e.target.value)}

@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if (body.role !== undefined) data.role = String(body.role || "").trim();
   if (body.allocationPct !== undefined) {
     const n = Number(body.allocationPct);
-    if (!Number.isFinite(n) || n < 0 || n > 100) return jsonError("نسبة الإخصاص بين 0 و 100");
+    if (!Number.isFinite(n) || n < 0 || n > 100) return jsonError("نسبة الاختصاص بين 0 و 100");
     data.allocationPct = n;
   }
   if (body.startDate !== undefined) {

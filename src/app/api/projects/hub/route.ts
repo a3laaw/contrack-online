@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   });
   const ids = contracts.map((c) => c.id);
 
-  const [boqItems, addParts, execAgg, docAgg, invAgg, lastAgg, recentAgg] = await Promise.all([
+  const [boqItems, addParts, execAgg, docAgg, invAgg, recAgg, lastAgg, recentAgg] = await Promise.all([
     ids.length
       ? db.boqItem.findMany({
           where: { contractId: { in: ids }, deleted: false },
@@ -74,6 +74,15 @@ export async function GET(req: NextRequest) {
           by: ["contractId"],
           where: { contractId: { in: ids }, status: { not: "void" } },
           _sum: { total: true, paidAmount: true },
+        })
+      : Promise.resolve([]),
+    // (إصلاح م6-ب) «المحصّل» بنفس مصدر صفحة العقود: سندات القبض غير الملغاة المربوطة بالعقد
+    // — لا المدفوع من الفواتير (تعريفان كانا يعطيان رقمين مختلفين لنفس العقد)
+    ids.length
+      ? db.voucher.groupBy({
+          by: ["contractId"],
+          where: { contractId: { in: ids }, vtype: "receipt", cancelled: false },
+          _sum: { amount: true },
         })
       : Promise.resolve([]),
     ids.length
@@ -136,6 +145,12 @@ export async function GET(req: NextRequest) {
   for (const g of invAgg) {
     if (g.contractId == null) continue; // فواتير بلا عقد (نقاط البيع) لا تعني المشاريع
     invByContract.set(g.contractId, { total: Number(g._sum.total || 0), paid: Number(g._sum.paidAmount || 0) });
+  }
+  // (إصلاح م6-ب) المحصّل من سندات القبض — مصدر واحد مع صفحة العقود (computeCollected)
+  const recByContract = new Map<number, number>();
+  for (const g of recAgg) {
+    if (g.contractId == null) continue;
+    recByContract.set(g.contractId, Number(g._sum.amount || 0));
   }
   const lastByContract = new Map<number, string>();
   for (const g of lastAgg) lastByContract.set(g.contractId, g._max.executionDate || "");
@@ -201,7 +216,7 @@ export async function GET(req: NextRequest) {
       documentedAmount: r3(docByContract.get(c.id) || 0),
       progressPct,
       invoicedAmount: r3(inv.total),
-      collectedAmount: r3(inv.paid),
+      collectedAmount: r3(recByContract.get(c.id) || 0),
       boqItemCount: c.boqItems.length,
       lastExecutionDate: lastByContract.get(c.id) || "",
       recentExecCount: recentByContract.get(c.id) || 0,

@@ -60,6 +60,7 @@ import {
   EMPTY_FEED_TEXT,
   activityBody,
   fSigned,
+  fmtKwDateTime,
   pageSlice,
   restoredAlertsMessage,
   shortenTaskTitle,
@@ -528,7 +529,7 @@ function ActivityRowItem({
         </span>
       )}
       <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground" dir="ltr">
-        {row.when.slice(0, 16).replace("T", " ")}
+        {fmtKwDateTime(row.when)}
       </span>
     </li>
   );

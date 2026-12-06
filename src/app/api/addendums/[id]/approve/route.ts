@@ -19,7 +19,27 @@ export async function POST(req: NextRequest, { params }: P) {
 
   try {
     const result = await db.$transaction(async (tx) => {
+      // (م4-ب): اعتماد أمر تغيير على عقد موقّع إلكترونيًا يجعل التوقيع السابق غير سارٍ —
+      // سطر في سجل العقد موثق بالأمر المسبب، وشارة «يتطلب إعادة توقيع» مشتقة منه بعده.
+      const add = await tx.addendum.findUnique({ where: { id }, select: { contractId: true } });
       const res = await approveAddendumTx(tx, id, guard.user.username);
+      const signedSig = add
+        ? await tx.contractSignature.findFirst({
+            where: { contractId: add.contractId, status: "signed", decidedAt: { not: null } },
+            orderBy: [{ sentAt: "desc" }, { id: "desc" }],
+            select: { id: true },
+          })
+        : null;
+      if (signedSig) {
+        await tx.contractEvent.create({
+          data: {
+            contractId: add!.contractId,
+            eventType: "إبطال توقيع",
+            description: `التوقيع الإلكتروني السابق أصبح غير سارٍ بسبب اعتماد أمر التغيير ${res.addendumNumber} — يتطلب إعادة توقيع`,
+            username: guard.user.username,
+          },
+        });
+      }
       await audit(tx, {
         username: guard.user.username,
         action: "اعتماد",
@@ -29,10 +49,11 @@ export async function POST(req: NextRequest, { params }: P) {
         oldStatus: "مسودة",
         newStatus: "معتمد",
       });
-      return res;
+      return { ...res, hadSignedSignature: Boolean(signedSig) };
     });
     return ok({
       approved: true,
+      hadSignedSignature: result.hadSignedSignature === true,
       addendum: {
         id: result.id,
         addendumNumber: result.addendumNumber,

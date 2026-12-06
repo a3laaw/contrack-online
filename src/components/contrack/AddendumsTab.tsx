@@ -155,6 +155,12 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
   const contractId = contract.contract.id;
   const current = Number(contract.current || 0);
   const collected = Number(contract.collected || 0);
+  // (م4-ب) حالة التوقيع الإلكتروني — لتحذير اعتماد أمر التغيير على عقد موقّع
+  const signStateQ = useQuery<{ needsResign: boolean; items: { id: number; status: string }[] }>({
+    queryKey: ["contract-signatures", contractId],
+    queryFn: () => apiGet(`/api/contracts/${contractId}/signatures`),
+  });
+  const contractSigned = (signStateQ.data?.items ?? []).some((s) => s.status === "signed");
 
   // ===== تابا الجهتين (العميل / المقاول) — المكتبى 1456–1500 =====
   const [adxSide, setAdxSide] = React.useState<AdxSide>("client");
@@ -337,14 +343,20 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
   const [approveError, setApproveError] = React.useState("");
 
   const approveMutation = useMutation({
-    mutationFn: (id: number) => apiPost<{ item: AddendumRow }>(`/api/addendums/${id}/approve`),
+    mutationFn: (id: number) => apiPost<{ item: AddendumRow; hadSignedSignature?: boolean }>(`/api/addendums/${id}/approve`),
     onSuccess: (_res, id) => {
       invalidate();
       qc.invalidateQueries({ queryKey: ["addendum", id] });
+      qc.invalidateQueries({ queryKey: ["contract-signatures", contractId] });
       setApproveTarget(null);
       setApproveError("");
       setDialogOpen(false);
-      toast({ title: "تم اعتماد الملحق", description: "طُبقت أجزاؤه وتغيّرت القيمة الحالية للعقد" });
+      toast({
+        title: "تم اعتماد الملحق",
+        description: _res?.hadSignedSignature
+          ? "طُبقت أجزاؤه وتغيّرت القيمة الحالية — والتوقيع الإلكتروني السابق أصبح غير سارٍ (يتطلب إعادة توقيع)"
+          : "طُبقت أجزاؤه وتغيّرت القيمة الحالية للعقد",
+      });
     },
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) onAuthError();
@@ -982,6 +994,13 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
               {approveTarget && Number(approveTarget.net ?? 0) < 0 && " — وإن أصبحت القيمة أقل من المحصّل سيرفض الحارس الاعتماد"}.
               لا يمكن التراجع إلا بإلغاء كامل من المدير.
             </AlertDialogDescription>
+            {/* (م4-ب) تحذير صريح: اعتماد أمر التغيير على عقد موقّع يجعل التوقيع غير سارٍ */}
+            {contractSigned && (
+              <p className="rounded-lg border border-status-warn/40 bg-status-warn-bg p-2.5 text-xs font-semibold text-status-warn" role="alert">
+                ⚠ العقد موقّع إلكترونيًا — اعتماد هذا الأمر التغييري يتطلب إعادة توقيع،
+                وسيتحول سجل التوقيع إلى «يتطلب إعادة توقيع» فور الاعتماد.
+              </p>
+            )}
           </AlertDialogHeader>
           {approveError && (
             <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-2 text-xs font-semibold text-destructive">

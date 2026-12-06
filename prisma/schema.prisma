@@ -695,6 +695,11 @@ model ContractSignature {
   decidedIp   String    @default("") @map("decided_ip")
   decidedNote String    @default("") @map("decided_note") // سبب الرفض إلزاميًا / ملاحظة القبول اختيارية — حد 300 (د8)
   sentBy      String    @default("") @map("sent_by") // اسم المرسل — نمط AuditLog.username النصي
+  // (م4-ج — الجولة الثانية): هوية الموقّع — الاسم إلزامي والتوقيع المرسوم لوحةً
+  // (dataURL PNG) + بصمة المتصفح — سجل توقيع مكتمل لا قبول بضغطة زر.
+  signerName      String  @default("") @map("signer_name")
+  signatureImage  String? @map("signature_image") // dataURL PNG للتوقيع المرسوم — حد ~300KB
+  signerUa        String  @default("") @map("signer_ua") // متصفح الموقّع من ترويسة الطلب
   createdAt   DateTime  @default(now()) @map("created_at")
 
   @@index([contractId])
