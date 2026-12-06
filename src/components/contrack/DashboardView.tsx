@@ -60,7 +60,6 @@ import {
   EMPTY_FEED_TEXT,
   activityBody,
   fSigned,
-  fmtKwDateTime,
   pageSlice,
   restoredAlertsMessage,
   shortenTaskTitle,
@@ -70,6 +69,7 @@ import {
   taskSummaryText,
   taskTitleDisplay,
 } from "@/lib/dashboard-core";
+import { fmtKwDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type DashboardQuickAction =

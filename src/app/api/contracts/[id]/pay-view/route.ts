@@ -87,6 +87,8 @@ export async function GET(req: NextRequest, { params }: P) {
     due: number;
     paid: number;
     remaining: number;
+    contractRemaining: number;
+    advance: number;
     waiting: number;
     plan: { lines: Record<string, unknown>[]; paid: number; planTotal: number; gateEnabled: boolean } | null;
     subCertKpis: ReturnType<typeof subCertKpis>;

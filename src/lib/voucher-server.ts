@@ -486,7 +486,7 @@ export async function computeSubPlan(
 export async function subPaymentCap(
   client: DbClient,
   params: { contractId: number; subcontractorId: number; excludeVoucherId?: number }
-): Promise<{ total: number; paid: number; remaining: number }> {
+): Promise<{ total: number; paid: number; remaining: number; advance: number }> {
   const totalAgg = await client.subContract.aggregate({
     where: { subcontractorId: params.subcontractorId, contractId: params.contractId, status: { not: "ملغى" } },
     _sum: { amount: true },
