@@ -231,6 +231,7 @@ export interface PaymentLinkValidateResult {
   valid?: boolean;
   message?: string;
   suggested?: { lineId: number; amount: number }[];
+  advance?: number;
   [key: string]: unknown;
 }
 

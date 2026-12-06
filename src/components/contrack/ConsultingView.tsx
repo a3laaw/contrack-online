@@ -788,6 +788,7 @@ function EngineerDialog({
     status: "نشط",
     notes: "",
   });
+  const { toast } = useToast();
 
   React.useEffect(() => {
     if (open) {
@@ -812,8 +813,17 @@ function EngineerDialog({
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = () => {
+    // (إصلاح م6-ح) التحقق الواجهي إلزامي موازيًا لحارس الـAPI
+    if (!form.name.trim()) {
+      toast({
+        variant: "destructive",
+        title: "اسم المهندس إلزامي",
+        description: "أدخل الاسم الكامل قبل الحفظ",
+      });
+      return;
+    }
     onSave({
-      name: form.name,
+      name: form.name.trim(),
       jobTitle: form.jobTitle,
       specialty: form.specialty,
       civilId: form.civilId,

@@ -275,7 +275,23 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       });
       if (res.suggested && res.suggested.length > 0) {
         setLinks(res.suggested.map((s) => ({ lineId: s.lineId, amount: String(s.amount) })));
-        toast({ title: "تم التوزيع التلقائي", description: res.message || "وُزّع المبلغ على الدفعات المستحقة" });
+        // (إصلاح م6-أ) رسالة دقيقة: اسم كل دفعة + مبلغ ربطها + متبقيها بعده + الفائض دفعةً مقدمة
+        const byId = new Map(eligibleLines.map((l) => [l.id, l]));
+        const detail = res.suggested
+          .map((s) => {
+            const l = byId.get(s.lineId);
+            if (!l) return null;
+            const room = l.room ?? l.remaining;
+            const after = Math.max(0, room - s.amount);
+            return `${l.title}: ${formatKWD(s.amount)}${after > 0 ? ` — المتبقي بعده ${formatKWD(after)}` : " — كاملة"}`;
+          })
+          .filter(Boolean)
+          .join(" · ");
+        const advanceNote = (res.advance ?? 0) > 0 ? ` · الفائض يُسجل دفعةً مقدمة ${formatKWD(res.advance)}` : "";
+        toast({
+          title: "تم التوزيع التلقائي",
+          description: `${detail}${advanceNote}` || res.message || "وُزّع المبلغ على الدفعات المستحقة",
+        });
       } else {
         toast({ title: "لا توزيع مطلوب", description: res.message || "لا خطوط مستحقة قابلة للتوزيع — سيغطي السند الفائض كدفعة مقدمة" });
       }
