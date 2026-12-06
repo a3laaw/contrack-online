@@ -264,7 +264,11 @@ export function builtinCreditName(vtype: string, ctx: BuiltinSideContext): strin
     case "receipt":
       return ctx.hasContractId ? "إيرادات العقود" : "العملاء";
     case "payment":
-      return ctx.account || builtinCashAccountForMethod(ctx.method);
+      // (إصلاح م1-الجولة الثانية — سند صرف مصروف يرحّل مدين=دائن على المصروف نفسه):
+      // الدائن في الصرف = حساب الصندوق/البنك حصرًا من طريقة الدفع — يُمنع استعمال
+      // ctx.account (فهو يحمل اسم حساب المصروف من الواجهة فيفسد الدائن).
+      // اسم المصروف يبقى في accountId/accountSnapshot للطرف المدين حصرًا.
+      return builtinCashAccountForMethod(ctx.method);
     case "transfer":
       return ctx.method || "صندوق";
     case "custody_return":

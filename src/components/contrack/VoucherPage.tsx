@@ -145,7 +145,13 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
     queryKey: ["payment-methods"],
     queryFn: () => apiGet<PaymentMethodsResponse>("/api/payment-methods"),
   });
-  const methods = methodsQuery.data?.methods ?? [];
+  // (إصلاح م1-الجولة الثانية): لا نترك المستخدم بلا طريقة اختيار — إن كان جدول
+  // طرق الدفع فارغًا نعرض احتياطيًا نقدية/بنك (ترحيلهما صندوق/بنك حسب الاسم).
+  const FALLBACK_METHODS: PaymentMethodDTO[] = [
+    { id: -1, name: "نقدية", feeType: "amount", feeValue: 0, isActive: true },
+    { id: -2, name: "بنك", feeType: "amount", feeValue: 0, isActive: true },
+  ];
+  const methods = methodsQuery.data?.methods?.length ? methodsQuery.data.methods : FALLBACK_METHODS;
   const selectedMethod: PaymentMethodDTO | null = methods.find((m) => String(m.id) === methodId) ?? null;
   const isCheque = (selectedMethod?.name || "").includes("شيك");
 
@@ -307,9 +313,15 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       if (payKind === "expense") {
         const child = expChild !== "none" ? chartAccounts.find((a) => String(a.id) === expChild) : null;
         const parent = expParent !== "none" ? chartAccounts.find((a) => String(a.id) === expParent) : null;
-        const selected = child ?? parent ?? null;
+        // (إصلاح م1-الجولة الثانية): اسم المصروف يُرسل في accountId حصرًا — لا يُكتب أبدًا
+        // في base.account لأن حقل voucher.account يعني «الصندوق/البنك» وكتابة اسم المصروف
+        // فيه كانت تجعل الترحيل مدين=دائن على حساب المصروف نفسه. النص اليدوي يُحسم
+        // إلى حساب الدليل بالاسم/الكود إن وُجد ليبقى مدخل النص صالحًا.
+        const textMatch = !child && !parent && expAccountText.trim()
+          ? chartAccounts.find((a) => a.name === expAccountText.trim() || a.code === expAccountText.trim()) ?? null
+          : null;
+        const selected = child ?? parent ?? textMatch;
         base.accountId = selected ? selected.id : null;
-        base.account = selected?.name || expAccountText.trim();
         if (expCustomerId !== "none") {
           base.partyType = "customer";
           base.partyId = Number(expCustomerId);

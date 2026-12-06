@@ -202,6 +202,16 @@ export async function postNamedEntry(tx: Tx, params: NamedEntryParams): Promise<
   const amount = r3(params.amount);
   const debitId = await resolveNamedSide(tx, params.debit, resolver);
   const creditId = await resolveNamedSide(tx, params.credit, resolver);
+  // (إصلاح م1-الجولة الثانية — الحارس النهائي): ممنوع قيد طرفاه على الحساب نفسه —
+  // متوازن شكلًا وأباطل محاسبيًا (الصندوق لا ينقص والمصروف لا يظهر أثره).
+  // المسار الوحيد المتعمد لمطابقة الأطراف هو عكس قيد قديم معطوب (إلغاء/تراجع)
+  // فيمر عبر postJournalEntry مباشرة لا من هنا.
+  if (amount > 0 && debitId === creditId) {
+    const sameName = params.debit.name || params.credit.name || String(debitId);
+    throw new Error(
+      `قيد مرفوض — حساب المدين والدائن متطابقان («${sameName}») في ${params.description || "القيد"}. تحقق من قاعدة الترحيل وطريقة الدفع قبل الحفظ.`
+    );
+  }
   return postJournalEntry(
     tx,
     {
