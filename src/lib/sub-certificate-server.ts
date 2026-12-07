@@ -6,6 +6,15 @@
 
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
+import { EPS, r3 } from "@/lib/contrack-core";
+import { buildSubCertApprovalLines } from "@/lib/phase-a-core";
+import {
+  buildAccountResolver,
+  postJournalEntry,
+  resolveNamedSide,
+  reverseJournalEntry,
+} from "@/lib/journal-server";
+import { todayStr } from "@/lib/api-utils";
 
 type Tx = import("@prisma/client").Prisma.TransactionClient;
 type DbClient = Tx | PrismaClient;
@@ -74,6 +83,154 @@ export async function nextCertNo(client: DbClient, subContractId: number): Promi
     _max: { certNo: true },
   });
   return (agg._max.certNo ?? 0) + 1;
+}
+
+// ==================== قيد اعتماد المستخلص (جولة 6 — P0-2) ====================
+
+/** حسم حساب بالكود مع بوابة الحساب الحقيقي — فشل الحسم رسالة تسمي الحساب لا سقوط صامت */
+async function resolveCertAccount(
+  tx: Tx,
+  code: string,
+  fallbackName: string,
+  context: string
+): Promise<{ id: number; name: string }> {
+  const acc = await tx.account.findFirst({
+    where: { code: { startsWith: code }, isActive: true },
+    select: { id: true, code: true, name: true },
+    orderBy: { code: "asc" },
+  });
+  const resolver = await buildAccountResolver(tx);
+  const accountId = await resolveNamedSide(
+    tx,
+    { name: acc?.name || fallbackName, accountId: acc?.id ?? null },
+    resolver,
+    context
+  );
+  if (accountId === resolver.suspenseId) {
+    throw new Error(
+      `حساب قيد اعتماد المستخلص (${code} ${fallbackName}) غير موجود في دليل الحسابات — بذِر الدليل القياسي أولًا.`
+    );
+  }
+  return { id: accountId, name: acc?.name || fallbackName };
+}
+
+/**
+ * نشر قيد اعتماد مستخلص الباطن داخل معاملة الاعتماد — «لحظة الحقيقة» (جولة 6 — P0-2):
+ *   مدين 5120 إجمالي المستخلص / دائن 2121 صافي المستحق + استرداد الدفعة / دائن 2122 المحتجز / دائن 4300 الخصومات.
+ * القيد بأبعاد العقد وعقد الباطن معًا (subContractId + contractId) فتقرأه الربحية وكشوف الباطن.
+ * تاريخ القيد = تاريخ الاعتماد الفعلي (نمط الجولة 5 P1-2 — لا قيد مستقبلي زائف ولا تراجع لفترة مقفلة).
+ * مستخلص صفر الإجمالي: بلا قيد.
+ * الإلغاء يعكسه عبر reverseSubCertApprovalEntry بنفس الربط (sourceType/sourceId).
+ */
+export async function postSubCertApprovalEntry(
+  tx: Tx,
+  cert: {
+    id: number;
+    certNumber: string;
+    grossAmount: unknown;
+    retentionAmount: unknown;
+    advanceRecovery: unknown;
+    otherDeductions: unknown;
+    netAmount: unknown;
+  },
+  context: { subContractId: number; contractId: number | null; subcontractorName: string },
+  actor: string
+): Promise<{ id: number; entryNo: number } | null> {
+  const built = buildSubCertApprovalLines({
+    grossAmount: Number(cert.grossAmount),
+    retentionAmount: Number(cert.retentionAmount),
+    advanceRecovery: Number(cert.advanceRecovery),
+    otherDeductions: Number(cert.otherDeductions),
+    netAmount: Number(cert.netAmount),
+  });
+  if (!built.ok) throw new Error(built.error);
+  if (built.lines.length === 0) return null;
+
+  const cost = await resolveCertAccount(tx, "5120", "عمالة ومقاولو باطن", `اعتماد مستخلص ${cert.certNumber}`);
+  const payable = await resolveCertAccount(tx, "2121", "مستحقات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`);
+  const retentionAcc = await resolveCertAccount(tx, "2122", "محتجزات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`);
+  const deductions = await resolveCertAccount(tx, "4300", "إيرادات أخرى", `اعتماد مستخلص ${cert.certNumber}`);
+  const byCode = new Map([
+    ["5120", cost],
+    ["2121", payable],
+    ["2122", retentionAcc],
+    ["4300", deductions],
+  ]);
+
+  const dims = { contractId: context.contractId, subContractId: context.subContractId };
+  const entry = await postJournalEntry(
+    tx,
+    {
+      entryDate: todayStr(),
+      description: `اعتماد مستخلص باطن ${cert.certNumber} — ${context.subcontractorName}`,
+      sourceType: "sub_certificate_approve",
+      sourceId: cert.id,
+      lines: built.lines.map((l) => {
+        const acc = byCode.get(l.accountCode);
+        if (!acc) throw new Error(`حساب ${l.accountCode} لم يُحسم — حالة غير متوقعة`);
+        return {
+          accountId: acc.id,
+          debit: l.side === "debit" ? l.amount : 0,
+          credit: l.side === "credit" ? l.amount : 0,
+          description: l.label,
+          ...dims,
+        };
+      }),
+    },
+    actor
+  );
+  return { id: entry.id, entryNo: entry.entryNo };
+}
+
+/**
+ * تكلفة الباطن المستحقة للعقد (جولة 6 — P0-2) — صافي مدين حسابات 5120 (أسرتها)
+ * بأبعاد العقد من القيود المنشورة: قيود الاعتماد تدخل هنا وقيود العكس تطرحها
+ * آليًا (العكس يحفظ الأبعاد). تشمل أي تكلفة باطن قُيّدت على 5120 ببُعد العقد.
+ */
+export async function subCertCostForContract(client: DbClient, contractId: number): Promise<number> {
+  const accs = await client.account.findMany({
+    where: { code: { startsWith: "5120" }, isActive: true },
+    select: { id: true },
+  });
+  if (!accs.length) return 0;
+  const agg = await client.journalLine.aggregate({
+    where: { contractId, accountId: { in: accs.map((a) => a.id) }, entry: { status: "posted" } },
+    _sum: { debit: true, credit: true },
+  });
+  return r3(Number(agg._sum.debit || 0) - Number(agg._sum.credit || 0));
+}
+
+/** أكواد حسابات 5120 (معرفات) — لتجميع الربحية دفعة واحدة */
+export async function subCostAccountIds(client: DbClient): Promise<number[]> {
+  const accs = await client.account.findMany({
+    where: { code: { startsWith: "5120" }, isActive: true },
+    select: { id: true },
+  });
+  return accs.map((a) => a.id);
+}
+
+/**
+ * عكس قيد اعتماد مستخلص ملغى — بالربط المعرفي (sourceType=sub_certificate_approve + sourceId)
+ * وحارس الازدواج: عكس منشور قائم ⇒ لا عكس ثانٍ. بلا قيد اعتماد (مسودة/مقدم) ⇒ null.
+ */
+export async function reverseSubCertApprovalEntry(
+  tx: Tx,
+  certId: number,
+  reason: string,
+  actor: string
+): Promise<number | null> {
+  const orig = await tx.journalEntry.findFirst({
+    where: { sourceType: "sub_certificate_approve", sourceId: certId, status: "posted" },
+    select: { id: true },
+  });
+  if (!orig) return null;
+  const already = await tx.journalEntry.findFirst({
+    where: { reversalOfId: orig.id, status: "posted" },
+    select: { id: true },
+  });
+  if (already) return null;
+  const reversed = await reverseJournalEntry(tx, orig.id, `إلغاء مستخلص باطن — ${reason}`, actor);
+  return reversed.id;
 }
 
 /** لقطة استرداد الدفعة المقدمة للمقاول الباطن — min(gross × pct/100, المتبقي من الدفعة) */

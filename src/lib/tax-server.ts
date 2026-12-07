@@ -5,9 +5,11 @@ import { audit } from "@/lib/api-utils";
 import {
   computeTax,
   provisionEntryDescription,
+  recomputeDraftComputation,
   TAX_ACCOUNT_PINS,
   validateAdjustments,
   validateForApproval,
+  YEAR_PROFIT_EXCLUDED_SOURCES,
   type TaxAdjustment,
   type TaxDeclarationDTO,
   type TaxKind,
@@ -26,9 +28,9 @@ import type { Prisma } from "@prisma/client";
  *  • $queryRaw محجوب صراحةً بـ company_id (درس Task 110 — الغلاف لا يمر على raw).
  */
 
-const YEAR_SOURCE_TYPES_EXCLUDED = ["closing"] as const;
+const YEAR_SOURCE_TYPES_EXCLUDED = YEAR_PROFIT_EXCLUDED_SOURCES;
 
-/** صافي ربح سنة من الأستاذ (4xxx/5xxx حركة posted داخل السنة بلا قيود الإغلاق) */
+/** صافي ربح سنة من الأستاذ (4xxx/5xxx حركة posted داخل السنة بلا قيود الإغلاق ولا قيود المخصص نفسه — جولة 6 P2-8) */
 export async function computeYearNetProfit(year: number): Promise<{ netProfit: number; revenue: number; expense: number }> {
   const companyId = await currentCompanyId();
   if (companyId == null) throw new Error("سياق الشركة مفقود.");
@@ -41,7 +43,7 @@ export async function computeYearNetProfit(year: number): Promise<{ netProfit: n
     JOIN journal_entries je ON je.id = jl.entry_id AND je.status = 'posted' AND je.company_id = ${companyId}
     WHERE jl.company_id = ${companyId}
       AND je.entry_date >= ${`${year}-01-01`} AND je.entry_date <= ${`${year}-12-31`}
-      AND je.source_type NOT IN ('closing')
+      AND je.source_type NOT IN ('closing', 'tax_provision')
       AND a.type IN ('revenue', 'expense')`;
   const revenue = r3(Number(agg[0]?.revenue ?? 0));
   const expense = r3(Number(agg[0]?.expense ?? 0));
@@ -104,8 +106,25 @@ export async function listTaxDeclarations(year?: number): Promise<{ declarations
   const entryNoById = new Map(entries.map((e) => [e.id, e.entryNo]));
   const targetYear = year ?? new Date().getFullYear();
   const pnl = await computeYearNetProfit(targetYear);
+  // (جولة 6 — P2-8) المسودة تُعرض حية عند الطلب لا مجمّدة عند الإنشاء: الدليل الحي
+  // — إقرار أُنشئ أثناء الاختبار أظهر 4,782.981 المجمدة بعد إلغاء سجلات الاختبار
+  // بينما الحي −217.019. المعتمد/الملغى يعرض لقطته الموثقة كما هي.
+  const yearCache = new Map<number, { netProfit: number; revenue: number; expense: number }>();
+  const livePnlFor = async (y: number) => {
+    if (!yearCache.has(y)) yearCache.set(y, await computeYearNetProfit(y));
+    return yearCache.get(y)!;
+  };
+  const declarations = await Promise.all(
+    rows.map(async (r) => {
+      const dto = declarationToDTO(r, r.entryId ? entryNoById.get(r.entryId) ?? null : null);
+      if (dto.status !== "draft") return dto;
+      const live = await livePnlFor(dto.year);
+      const comp = recomputeDraftComputation(dto.kind, dto.adjustments, live);
+      return { ...dto, netProfit: comp.netProfit, base: comp.base, rate: comp.rate, amount: comp.amount };
+    })
+  );
   return {
-    declarations: rows.map((r) => declarationToDTO(r, r.entryId ? entryNoById.get(r.entryId) ?? null : null)),
+    declarations,
     currentNetProfit: pnl.netProfit,
     currentRevenue: pnl.revenue,
     currentExpense: pnl.expense,
@@ -170,21 +189,25 @@ export async function approveTaxDeclaration(id: number, actor: string): Promise<
       select: { id: true },
     });
     const kind = d.kind as TaxKind;
+    // (جولة 6 — P2-8) الاعتماد لحظة الحقيقة: إعادة الاحتساب الحية من الأستاذ
+    // بتعديلات المسودة نفسها — فلا نشر مخصص بأرقام مجمّدة أقدم من الحقيقة،
+    // والتحقق على الأرقام الحية المعاد احتسابها لا المجمدة.
+    const livePnl = await computeYearNetProfit(d.year);
+    const comp = recomputeDraftComputation(kind, declarationToDTO(d, null).adjustments, livePnl);
     const check = validateForApproval({
       status: d.status,
       kind,
       year: d.year,
-      netProfit: Number(d.netProfit),
-      base: Number(d.base),
-      amount: Number(d.amount),
+      netProfit: comp.netProfit,
+      base: comp.base,
+      amount: comp.amount,
       foreignOwned: company?.foreignOwned,
       hasApprovedSameYear: !!approvedSame,
     });
     if (!check.ok) throw new Error(check.error || "الاعتماد مرفوض.");
-
     const debitAcc = await resolveTaxAccount(tx, kind, "debit");
     const creditAcc = await resolveTaxAccount(tx, kind, "credit");
-    const amount = r3(Number(d.amount));
+    const amount = comp.amount;
 
     // ديسمبر يقبل قيد المخصص إن قُفلت يدويًا (نفس منطق الإقفال السنوي — داخل المعاملة فقط)
     const decKey = `${d.year}-12`;
@@ -209,7 +232,16 @@ export async function approveTaxDeclaration(id: number, actor: string): Promise<
 
     const updated = await tx.taxDeclaration.update({
       where: { id: d.id },
-      data: { status: "approved", entryId: posted.id, approvedBy: actor, approvedAt: new Date() },
+      data: {
+        status: "approved",
+        entryId: posted.id,
+        approvedBy: actor,
+        approvedAt: new Date(),
+        netProfit: comp.netProfit,
+        base: comp.base,
+        rate: comp.rate,
+        amount: comp.amount,
+      },
     });
 
     await audit(tx, {

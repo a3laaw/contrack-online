@@ -4,6 +4,7 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, filterReadyIpcLines, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { computeSubPlan } from "@/lib/voucher-server";
+import { subCertCostForContract } from "@/lib/sub-certificate-server";
 import { getContractMode } from "@/lib/contract-components-server";
 import { occurrenceStatusOf } from "@/lib/maintenance-core";
 
@@ -108,6 +109,9 @@ export async function GET(req: NextRequest, { params }: P) {
       amount: d.kind === "entry" && d.entrySource === "return" ? -amt : amt,
     });
   }
+
+  // (جولة 6 — P0-2) تكلفة الباطن المستحقة من مستخلصات معتمدة (قيد الاعتماد على 5120)
+  const subCertCost = await subCertCostForContract(db, contractId);
 
   const payments = r3(payRows.reduce((s, v) => s + Number(v.amount), 0));
   const otherPayments = r3(
@@ -263,6 +267,8 @@ export async function GET(req: NextRequest, { params }: P) {
     totalPayments: payments,
     otherPayments,
     totalSubs: subsTotal,
+    // (جولة 6 — P0-2) تكلفة الباطن المستحقة فعليًا من المستخلصات المعتمدة — لا القيمة التعاقدية
+    subCertCost,
     laborCost,
     laborByEmployee: Array.from(laborByEmployee.entries())
       .sort((a, b) => b[1] - a[1])

@@ -256,6 +256,8 @@ export interface ProfitabilityRow {
   laborCost: number
   /** المخازن — تكلفة المواد المصروفة من المستودع على العقد (أذون مرحّلة — لقطات مجففة — د8) */
   materialsCost: number
+  /** (جولة 6 — P0-2) تكلفة الباطن المستحقة من مستخلصات معتمدة — صافي مدين 5120 بأبعاد العقد */
+  subCertCost: number
   /** الربح الشامل = collected − cost − laborCost − materialsCost */
   comprehensiveProfit: number
   expectedCost: number
@@ -273,6 +275,7 @@ export interface ProfitabilityDTO {
     profit: number
     laborCost: number
     materialsCost: number
+    subCertCost: number
     comprehensiveProfit: number
     expectedCost: number
     expectedProfit: number

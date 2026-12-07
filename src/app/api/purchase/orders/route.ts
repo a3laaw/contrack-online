@@ -60,6 +60,14 @@ export async function GET(req: NextRequest) {
       supplier: { select: { id: true, name: true, supplierCode: true } },
       contract: { select: { id: true, contractNumber: true } },
       items: { select: { id: true, qty: true, receivedQty: true } },
+      // (جولة 6 — P1-5) أذون الاستلام المرحّلة — لزر «عكس استلام» في الواجهة
+      // (جولة 6 — P1-5) أذون الاستلام المرحّلة (علاقة receipts = PoReceiptDocs)
+      // — إذن الاستلام الائتماني حصرًا (PO_RECEIVE_ENTRY_SOURCE = "credit" — د4)
+      receipts: {
+        where: { kind: "entry", entrySource: "credit", status: "posted" },
+        select: { id: true, docNumber: true, vdate: true, totalAmount: true },
+        orderBy: { id: "desc" },
+      },
     },
     orderBy: { createdAt: "desc" },
     take: 200,

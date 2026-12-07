@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, todayStr } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
 import { canSubCertApprove, SUBCERT_APPROVED, SUBCERT_SUBMITTED } from "@/lib/phase-a-core";
+import { postSubCertApprovalEntry } from "@/lib/sub-certificate-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -29,6 +30,31 @@ export async function POST(req: NextRequest, { params }: P) {
           throw new Error(`المستخلص بحالة «${cert.status}» — الاعتماد من «مقدم» حصرًا`);
         }
         if (cert.status !== SUBCERT_SUBMITTED) throw new Error("حالة غير متوقعة");
+
+        // (جولة 6 — P0-2) قيد الاستحقاق لحظة الحقيقة — قبل تغيير الحالة: فشل النشر يتراجع كليًا
+        const subContract = await tx.subContract.findUnique({
+          where: { id: cert.subContractId },
+          select: { contractId: true, subcontractor: { select: { name: true } } },
+        });
+        if (!subContract) throw new Error("عقد الباطن غير موجود");
+        const approvalEntry = await postSubCertApprovalEntry(
+          tx,
+          {
+            id: cert.id,
+            certNumber: cert.certNumber,
+            grossAmount: cert.grossAmount,
+            retentionAmount: cert.retentionAmount,
+            advanceRecovery: cert.advanceRecovery,
+            otherDeductions: cert.otherDeductions,
+            netAmount: cert.netAmount,
+          },
+          {
+            subContractId: cert.subContractId,
+            contractId: subContract.contractId,
+            subcontractorName: subContract.subcontractor.name,
+          },
+          guard.user.username
+        );
 
         // لقطة التراكمي: gross هذا المستخلص + Σ gross للمعتمد والمدفوع قبله (غير الملغاة)
         const agg = await tx.subCertificate.aggregate({
@@ -76,8 +102,9 @@ export async function POST(req: NextRequest, { params }: P) {
           entityName: cert.certNumber,
           oldStatus: cert.status,
           newStatus: SUBCERT_APPROVED,
+          reason: approvalEntry ? `قيد الاستحقاق #${approvalEntry.entryNo}` : "مستخلص صفر الإجمالي — بلا قيد",
         });
-        return { cumulativeAmount };
+        return { cumulativeAmount, entryNo: approvalEntry?.entryNo ?? null };
       },
       { timeout: 30_000, maxWait: 10_000 }
     );

@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, nextNumber, ok, parseDay } from "@/lib/api-utils";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
-import { computeNetDue, validateRetentionRate } from "@/lib/phase-a-core";
+import { computeNetDue, computeRemainingNow, validateRetentionRate } from "@/lib/phase-a-core";
 import {
   buildInvoiceItems,
   buildBoqCumulativeSnapshots,
@@ -99,9 +99,16 @@ export async function GET(req: NextRequest) {
         paidAmount: r3(paid),
         remaining: r3(r.status === "void" ? 0 : total - paid),
         // (جولة 4 — P1-7): المحتجز المعلق والمتبقي المستحق الآن —
-        // المتبقي المعروض كان يبالغ في القابل للتحصيل لأنه يشمل المحتجز المعلق
+        // (جولة 6 — P1-3): remainingNow تطرح أيضًا advanceRecovered عبر الدالة النقية المشتركة
         pendingRetention: r.status === "void" ? 0 : r3(Math.max(0, retentionAmount - (r.retentionReleased ? retentionAmount : 0))),
-        remainingNow: r.status === "void" ? 0 : r3(Math.max(0, total - paid - Math.max(0, retentionAmount - (r.retentionReleased ? retentionAmount : 0)))),
+        remainingNow: computeRemainingNow({
+          status: r.status,
+          total,
+          paidAmount: paid,
+          retentionAmount,
+          retentionReleased: r.retentionReleased,
+          advanceRecovered,
+        }),
         // المرحلة (أ) — المحتجزات والدفعة المقدمة (docs/retention-subipc-advance-design.md §1/§2)
         retentionRate: r3(Number(r.retentionRate)),
         retentionAmount,

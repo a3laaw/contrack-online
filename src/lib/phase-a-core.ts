@@ -37,6 +37,26 @@ export function computeNetDue(total: number, retentionAmount: number, advanceRec
   return r3(total - retentionAmount - advanceRecovered);
 }
 
+/**
+ * (جولة 6 — P1-3) المتبقي المستحق الآن على الفاتورة — القابل للتحصيل لحظة العرض:
+ *   total − paid − المحتجز غير المفرج − advanceRecovered، ولا يقل عن صفر.
+ * الدليل الحي (جولة 6): INV-0006 (4000، محتجز مفرج، مسترد 1000) كانت تظهر 4000
+ * والذمة الفعلية 3000؛ وINV-0004 (مسترد 100 بالكامل) ظهرت 432 بدل 332.
+ * ملاحظة: المحتجز المفرج انتقل إلى ذمم قابلة للتحصيل (قيد الإفراج) فلا يُطرح.
+ */
+export function computeRemainingNow(input: {
+  status: string;
+  total: number;
+  paidAmount: number;
+  retentionAmount: number;
+  retentionReleased: boolean;
+  advanceRecovered: number;
+}): number {
+  if (input.status === "void") return 0;
+  const unreleasedRetention = input.retentionReleased ? 0 : Math.max(0, input.retentionAmount);
+  return Math.max(0, r3(input.total - input.paidAmount - unreleasedRetention - Math.max(0, input.advanceRecovered)));
+}
+
 /** حواجز الإفراج عن المحتجزات — قيد واحد متوازن عبر postJournalEntry */
 export function canReleaseRetention(inv: {
   status: string;
@@ -228,6 +248,79 @@ export function validateSubCertLines(
 /** صافي المستخلص = gross − محتجزات − استرداد − خصومات أخرى (≥0) */
 export function computeSubCertNet(gross: number, retention: number, advanceRecovery: number, otherDeductions: number): number {
   return r3(Math.max(0, gross - retention - advanceRecovery - otherDeductions));
+}
+
+// ==================== §3-ح قيد اعتماد مستخلص الباطن (جولة 6 — P0-2) ====================
+
+/**
+ * أكواد حسابات قيد اعتماد مستخلص الباطن — الدليل الموحد القياسي:
+ *  • 5120 «عمالة ومقاولو باطن» — مصروف تحت التكاليف المباشرة، يدخل الربحية.
+ *  • 2121 «مستحقات مقاولي الباطن» — الالتزام المستحق للصرف.
+ *  • 2122 «محتجزات مقاولي الباطن» — المحتجز المعلق حتى الإفراج.
+ *  • 4300 «إيرادات أخرى» — الخصم المستخلص من المقاول (بحسب بندها — قرار موثق
+ *    بالجولة 6: الخصم ليس تخفيضًا للالتزام فحسب بل مقابل دخل آخر، والتكلفة تُقيد
+ *    بالإجمالي كما نص البند).
+ */
+export const SUB_CERT_APPROVAL_ACCOUNTS = {
+  costCode: "5120",
+  payableCode: "2121",
+  retentionCode: "2122",
+  deductionsCode: "4300",
+} as const;
+
+export interface SubCertApprovalLine {
+  accountCode: string;
+  side: "debit" | "credit";
+  amount: number;
+  label: string;
+}
+
+/**
+ * أسطر قيد اعتماد المستخلص — لحظة الحقيقة (§3.4) — قيد واحد متوازن:
+ *   مدين 5120 بإجمالي المستخلص
+ *   دائن 2121 بصافي المستحق + استرداد الدفعة المقدمة
+ *     (استرداد الدفعة يُقيد دائنًا على 2121 نفسها لأن سلف المقاول تُقيَّد
+ *      مدينًا عليها عند صرفها بلا مستخلص — العكس يصفّيها، والمتبقي منها
+ *      يبقى مدينًا = دفعة مقدمة قائمة؛ والاسترداد المخطط غير المصروف فعليًا
+ *      يظل دائنًا على 2121 = التزام صحيح بما لم يُصرف بعد)
+ *   دائن 2122 بمبلغ المحتجز
+ *   دائن 4300 بالخصومات الأخرى
+ * التوازن محسوب: gross = (net + advRec) + retention + other بالتعريف نفسه.
+ * مستخلص بإجمالي صفر: بلا قيد (لا حقيقة محاسبية).
+ */
+export function buildSubCertApprovalLines(input: {
+  grossAmount: number;
+  retentionAmount: number;
+  advanceRecovery: number;
+  otherDeductions: number;
+  netAmount: number;
+}): { ok: true; lines: SubCertApprovalLine[] } | { ok: false; error: string } {
+  const gross = r3(Math.max(0, input.grossAmount));
+  const retention = r3(Math.max(0, input.retentionAmount));
+  const advRec = r3(Math.max(0, input.advanceRecovery));
+  const other = r3(Math.max(0, input.otherDeductions));
+  const net = r3(Math.max(0, input.netAmount));
+  if (gross <= EPS) return { ok: true, lines: [] };
+
+  const payableCredit = r3(net + advRec);
+  const A = SUB_CERT_APPROVAL_ACCOUNTS;
+  const lines: SubCertApprovalLine[] = [
+    { accountCode: A.costCode, side: "debit", amount: gross, label: "تكلفة أعمال الباطن — إجمالي المستخلص" },
+  ];
+  if (payableCredit > EPS) {
+    lines.push({ accountCode: A.payableCode, side: "credit", amount: payableCredit, label: "مستحقات مقاولي الباطن — صافي المستحق + استرداد الدفعة المقدمة" });
+  }
+  if (retention > EPS) {
+    lines.push({ accountCode: A.retentionCode, side: "credit", amount: retention, label: "محتجزات مقاولي الباطن" });
+  }
+  if (other > EPS) {
+    lines.push({ accountCode: A.deductionsCode, side: "credit", amount: other, label: "خصومات مستخلصة من المقاول" });
+  }
+  const credits = r3(lines.filter((l) => l.side === "credit").reduce((s, l) => s + l.amount, 0));
+  if (r3(gross - credits) !== 0) {
+    return { ok: false, error: `قيد اعتماد المستخلص غير متوازن — مدين ${gross} ≠ دائن ${credits}` };
+  }
+  return { ok: true, lines };
 }
 
 export function validateSubCertDeductions(body: {

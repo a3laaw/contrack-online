@@ -96,6 +96,58 @@ export interface TaxComputation {
   amount: number; // المخصص
 }
 
+// ==================== (جولة 6 — P2-8) الربح الفعّال للسنة ====================
+
+/** مصادر القيود المستبعدة من احتساب ربح السنة: الإغلاق السنوي + مخصص الزكاة/الضريبة نفسه */
+export const YEAR_PROFIT_EXCLUDED_SOURCES = ["closing", "tax_provision"] as const;
+
+/** صف قيد مُبسّط لاحتساب الربح الفعّال — مرآة نقية لاستعلام computeYearNetProfit */
+export interface YearProfitEntryRow {
+  status: string;
+  sourceType: string | null;
+  entryDate: string;
+  lines: { accountType: "revenue" | "expense" | string; debit: number; credit: number }[];
+}
+
+/**
+ * صافي ربح السنة من صفوف الأستاذ — «القيود الفعّالة» حصرًا (جولة 6 — P2-8):
+ *  • posted حصرًا — الملغى (status=cancelled) شفاف تمامًا (بلا قيد عكسي رقمي).
+ *  • العكسيات تطرح أثر أصلها آليًا لأنها قيود منشورة بأسطر معاكسة بنفس الحسابات
+ *    — فلا حاجة لترشيحها، والشروط السنوية على تاريخ القيد (الأصل والعكس بنفس
+ *    السنة يصفران بعضهما؛ عكس سنة لاحقة يظهر في سنتها كالأصل).
+ *  • قيود الإغلاق (closing) ومخصص الزكاة/الضريبة (tax_provision) مستبعدة —
+ *    المخصص لا يدخل احتساب أساسه (كسر الحلقة الدائرية بعد إعادة الاحتساب الحية).
+ */
+export function effectiveYearProfit(
+  entries: YearProfitEntryRow[],
+  year: number
+): { netProfit: number; revenue: number; expense: number } {
+  const y = String(year);
+  let revenue = 0;
+  let expense = 0;
+  for (const e of entries) {
+    if (e.status !== "posted") continue;
+    if (e.sourceType && (YEAR_PROFIT_EXCLUDED_SOURCES as readonly string[]).includes(e.sourceType)) continue;
+    if (!e.entryDate || e.entryDate.slice(0, 4) !== y) continue;
+    for (const l of e.lines) {
+      if (l.accountType === "revenue") revenue += Number(l.credit || 0) - Number(l.debit || 0);
+      else if (l.accountType === "expense") expense += Number(l.debit || 0) - Number(l.credit || 0);
+    }
+  }
+  revenue = r3(revenue);
+  expense = r3(expense);
+  return { netProfit: r3(revenue - expense), revenue, expense };
+}
+
+/** إعادة احتساب أرقام مسودة الإقرار عند العرض/الاعتماد — الأرقام الحية لا المجمدة */
+export function recomputeDraftComputation(
+  kind: TaxKind,
+  adjustments: TaxAdjustment[],
+  livePnl: { netProfit: number; revenue: number; expense: number }
+): TaxComputation {
+  return computeTax(kind, livePnl.netProfit, adjustments);
+}
+
 export function computeTax(kind: TaxKind, netProfit: number, adjustments: TaxAdjustment[]): TaxComputation {
   const adj = r3(adjustments.reduce((s, a) => s + a.amount, 0));
   let base = r3(netProfit + adj);

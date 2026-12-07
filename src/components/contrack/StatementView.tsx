@@ -431,6 +431,19 @@ export function StatementView({ user: _user, onAuthError, presetTarget, onConsum
                 },
               ]}
             />
+            {/* (جولة 6 — P2-6) أسطر الملخص المحاسبي — تطابق الكشف مع الدفتر */}
+            {contractData.summary && (
+              <div className="rounded-lg border bg-muted/20 p-3">
+                <p className="text-xs font-semibold text-muted-foreground mb-2">الملخص المحاسبي (حسب الدفتر بأبعاد العقد)</p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                  <span>المفوتر: <b className="text-foreground" dir="ltr">{formatKWD(contractData.summary.billed)}</b></span>
+                  <span>المحتجز المعلق: <b className="text-foreground" dir="ltr">{formatKWD(contractData.summary.pendingRetention)}</b></span>
+                  <span>المسترد من الدفعات المقدمة: <b className="text-foreground" dir="ltr">{formatKWD(contractData.summary.advanceRecovered)}</b></span>
+                  <span>الرصيد المدين الفعلي حسب الدفتر: <b className="text-foreground" dir="ltr">{formatKWD(contractData.summary.ledgerReceivable)}</b></span>
+                  <span>غير المفوتر: <b className="text-foreground" dir="ltr">{formatKWD(contractData.summary.unbilled)}</b></span>
+                </div>
+              </div>
+            )}
             {contractData.contract?.customerName && (
               <p className="text-xs text-muted-foreground">
                 العميل: <span className="font-medium text-foreground">{contractData.contract.customerName}</span>

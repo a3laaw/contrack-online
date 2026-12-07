@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { canSubCertCancel, SUBCERT_CANCELLED } from "@/lib/phase-a-core";
+import { reverseSubCertApprovalEntry } from "@/lib/sub-certificate-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -28,6 +29,8 @@ export async function POST(req: NextRequest, { params }: P) {
   }
 
   await db.$transaction(async (tx) => {
+    // (جولة 6 — P0-2) عكس قيد الاعتماد إن وُجد (المعتمد حصرًا) — فشل العكس يتراجع كليًا
+    const reversedEntryId = await reverseSubCertApprovalEntry(tx, id, reason, guard.user.username);
     await tx.subCertificate.update({
       where: { id },
       data: { status: SUBCERT_CANCELLED, cancelReason: reason },
@@ -42,6 +45,7 @@ export async function POST(req: NextRequest, { params }: P) {
       newStatus: SUBCERT_CANCELLED,
       reason,
     });
+    return { reversedEntryId };
   });
   return ok({ status: SUBCERT_CANCELLED });
 }

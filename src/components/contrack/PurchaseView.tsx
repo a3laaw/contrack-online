@@ -12,7 +12,7 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Ban, FileDown, MoreHorizontal, PackageCheck, Pencil, Plus, Printer, RefreshCw, ShoppingCart, Trash2, Truck,
+  Ban, FileDown, MoreHorizontal, PackageCheck, Pencil, Plus, Printer, RefreshCw, ShoppingCart, Trash2, Truck, Undo2,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -76,6 +76,8 @@ interface OrderRow {
   contractId: number | null;
   supplier: { id: number; name: string; supplierCode: string } | null;
   items: { id: number; qty: number; receivedQty: number }[];
+  /** (جولة 6 — P1-5) أذون الاستلام المرحّلة — لزر «عكس استلام» */
+  receipts?: { id: number; docNumber: string; vdate: string; totalAmount: number }[];
 }
 
 interface SupplierRow {
@@ -164,6 +166,10 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
   const [payAccountId, setPayAccountId] = React.useState("");
   const [cancelTarget, setCancelTarget] = React.useState<OrderRow | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<OrderRow | null>(null);
+  // (جولة 6 — P1-5) عكس استلام أمر شراء — إذن مختار + سبب إلزامي
+  const [reverseTarget, setReverseTarget] = React.useState<OrderRow | null>(null);
+  const [reverseDocId, setReverseDocId] = React.useState<string>("");
+  const [reverseReason, setReverseReason] = React.useState("");
 
   React.useEffect(() => {
     const t = setTimeout(() => setQ(searchInput.trim()), 300);
@@ -349,6 +355,24 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
     },
   });
 
+  // (جولة 6 — P1-5) عكس استلام — يعكس إذن الإدخال وقيد الائتمان ويعيد حالة الأمر
+  const reverseReceiptMutation = useMutation({
+    mutationFn: (input: { poId: number; docId: number; reason: string }) =>
+      apiPost(`/api/purchase/orders/${input.poId}/receipts/${input.docId}/reverse`, { reason: input.reason }),
+    onSuccess: (d) => {
+      invalidate();
+      const r = (d as { docNumber?: string; orderStatus?: string }) || {};
+      toast({
+        title: "تم عكس الاستلام ✅",
+        description: `أُلغي إذن ${r.docNumber || ""} بقيد عكسي — حالة الأمر الآن «${r.orderStatus || ""}»`,
+      });
+      setReverseTarget(null);
+      setReverseDocId("");
+      setReverseReason("");
+    },
+    onError: (e) => handleError(e, "تعذر عكس الاستلام"),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/purchase/orders/${id}`),
     onSuccess: () => {
@@ -497,6 +521,9 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
                             : []),
                           ...(canReceive(row)
                             ? [{ key: "receive", label: "استلام", icon: PackageCheck, onSelect: () => openReceive(row) }]
+                            : []),
+                          ...(manager && (row.receipts ?? []).length > 0
+                            ? [{ key: "reverse-receipt", label: "عكس استلام", icon: Undo2, onSelect: () => { setReverseTarget(row); setReverseDocId(String(row.receipts![0].id)); setReverseReason(""); } }]
                             : []),
                           ...(row.status !== "ملغى" && row.status !== "مسودة"
                             ? [{ key: "pay", label: "سند صرف مورد", icon: Truck, onSelect: () => { setPayTarget(row); setPayAmount(""); setPayMethod("نقداً"); setPayAccountId(""); } }]
@@ -775,6 +802,53 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
               onClick={() => payTarget && payMutation.mutate(payTarget)}
             >
               {payMutation.isPending ? "جارِ الإصدار…" : "إصدار السند"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* (جولة 6 — P1-5) حوار عكس استلام — سبب إلزامي واختيار إذن الاستلام */}
+      <Dialog open={reverseTarget !== null} onOpenChange={(o) => !o && setReverseTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>عكس استلام — {reverseTarget?.poNumber || ""}</DialogTitle>
+            <DialogDescription>
+              يعكس إذن الإدخال الائتماني وقيد المورد (مدين 1160 / دائن 2111)، ويعيد حالة الأمر اشتقاقيًا.
+              يُمنع العكس إن صُرفت الكمية من المخزون أو سُدد المورد بعد الاستلام.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>إذن الاستلام</Label>
+              <Select value={reverseDocId} onValueChange={setReverseDocId}>
+                <SelectTrigger className="h-9"><SelectValue placeholder="اختر الإذن" /></SelectTrigger>
+                <SelectContent>
+                  {(reverseTarget?.receipts ?? []).map((d) => (
+                    <SelectItem key={d.id} value={String(d.id)}>
+                      {d.docNumber} · {d.vdate} · {formatKWD(d.totalAmount)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>سبب العكس *</Label>
+              <Textarea
+                className="min-h-[70px]"
+                placeholder="مثال: استلام خاطئ — بند آخر كان المقصود"
+                value={reverseReason}
+                onChange={(e) => setReverseReason(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReverseTarget(null)}>رجوع</Button>
+            <Button
+              variant="destructive"
+              disabled={reverseReceiptMutation.isPending || !reverseDocId || !reverseReason.trim()}
+              onClick={() => reverseTarget && reverseReceiptMutation.mutate({ poId: reverseTarget.id, docId: Number(reverseDocId), reason: reverseReason.trim() })}
+            >
+              {reverseReceiptMutation.isPending ? "جارٍ العكس…" : "تأكيد العكس"}
             </Button>
           </DialogFooter>
         </DialogContent>

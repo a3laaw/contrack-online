@@ -121,12 +121,15 @@ export async function PATCH(req: NextRequest, { params }: P) {
   const { id: idStr } = await params;
   const id = intOr(idStr, 0);
 
-  // ===== الإلغاء (مدير) — بقيد عكسي مرتبط، لا حذف للفاتورة الصادرة قيدًا =====
-  const action = (req.nextUrl.searchParams.get("action") || "").trim();
+  // (جولة 6 — P2-7) الإلغاء عبر ?action=void أو body.action — الدليل الحي:
+  // PATCH بلا action كان يعيد رسالة التعديل «المستخلص المعتمد لا يُعدّل…»
+  // المضللة بدل توضيح مسار الإلغاء.
+  const bodyEarly = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const action = ((req.nextUrl.searchParams.get("action") || bodyEarly.action || "") as string).trim();
   if (action === "void") {
     const guard = await adminGuard(req);
     if ("response" in guard) return guard.response;
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const body = bodyEarly as Record<string, unknown>;
     const reason = String(body.reason || "").trim();
     if (!reason) return jsonError("سبب الإلغاء مطلوب");
 
@@ -187,11 +190,14 @@ export async function PATCH(req: NextRequest, { params }: P) {
   }
   // ز2 — التعديل: مسودة حصرًا (docs/boq-state-timeline-design.md §3) — المقدم مقفل والمعتمد
   // «ساق» لا يُعدَّل إطلاقًا: «الاعتماد لحظة الحقيقة» — أي تصحيح بمستخلص لاحق
+  // (جولة 6 — P2-7): الرسالة تسمي مسار الإلغاء صراحة بدل الإحالة المضللة
   if (!canInvoiceEdit(inv.state)) {
-    return jsonError(invoiceEditBlockedReason(inv.state));
+    return jsonError(
+      `${invoiceEditBlockedReason(inv.state)} — للإلغاء أرسل PATCH إلى /api/invoices/${id} مع ?action=void (أو body.action="void") وسبب الإلغاء`
+    );
   }
 
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = bodyEarly as Record<string, unknown>;
   const data: {
     invoiceDate?: string;
     dueDate?: string;

@@ -604,26 +604,89 @@ export async function recalcInvoices(tx: Tx, invoiceIds: number[]): Promise<void
 // ==================== إلغاء الفاتورة (بقيد عكسي مرتبط) ====================
 
 /**
+ * (جولة 6 — P0-1) خطة عكسات إلغاء الفاتورة — دالة نقية للاختبار والتوثيق:
+ * الإلغاء يعكس قيد الإصدار دائمًا (للصادرة قيدًا)، وعندما سبق الإفراج عن
+ * محتجزاتها يعكس قيد الإفراج (invoice_retention_release) أيضًا — وإلا
+ * بقي دائن 1122 مزدوجًا (عكس الإصدار يطرح مدين 1122 والإفراج دائنه سلفًا)
+ * وذمة مدينة معلقة بلا مستند. الدليل الحي (TEST #27 CON-0003): 1122 = −352
+ * وذمة العقد +400 عالقة بعد إلغاء فاتورة مفرج عن محتجزها.
+ * الإفراج لا يُعكس إلا مرة واحدة: وجود عكس منشور لقيد الإفراج يمنع التكرار.
+ */
+export function invoiceVoidReversalPlan(inv: {
+  status: string;
+  paidAmount: number;
+  entryId: number | null;
+  retentionReleased: boolean;
+  retentionReleaseEntryId: number | null;
+  releaseEntryAlreadyReversed: boolean;
+}): { ok: true; reverseIssue: boolean; reverseRelease: boolean } | { ok: false; error: string } {
+  if (inv.status === "void") return { ok: false, error: "الفاتورة ملغاة من قبل" };
+  if (r3(inv.paidAmount) > EPS) {
+    return { ok: false, error: "لا يمكن إلغاء فاتورة مسددة جزئيًا أو كليًا — راجع سندات السداد أولًا" };
+  }
+  return {
+    ok: true,
+    reverseIssue: inv.entryId != null,
+    // الإفراج يُعكس فقط إن لم يُعكس من قبل (حماية ازدواج — العكس المنشور لا يتكرر)
+    reverseRelease: Boolean(inv.retentionReleased && inv.retentionReleaseEntryId && !inv.releaseEntryAlreadyReversed),
+  };
+}
+
+/** هل لقيد الإفراج عكس منشور سلفًا؟ (حارس الازدواج داخل المعاملة) */
+async function releaseEntryHasPostedReversal(tx: Tx, releaseEntryId: number): Promise<boolean> {
+  const r = await tx.journalEntry.findFirst({
+    where: { reversalOfId: releaseEntryId, status: "posted" },
+    select: { id: true },
+  });
+  return r != null;
+}
+
+/**
  * إلغاء فاتورة داخل معاملة: يمنع إلغاء المسددة، ويعكس قيد الإصدار للصادرة
- * قيدًا، والمرحَّلة تُلغى بلا قيد (أرشيفية). حدث العقد والتدقيق على المستدعي.
+ * قيدًا، وعندما سبق الإفراج عن محتجزاتها يعكس قيد الإفراج أيضًا (جولة 6 — P0-1)
+ * فتعود أرصدة 1122 والذمم إلى ما قبل الإصدار بالضبط (إصدار + إفراج + إلغاء = صفر أثر).
+ * المرحَّلة تُلغى بلا قيد (أرشيفية). حدث العقد والتدقيق على المستدعي.
  */
 export async function voidInvoiceTx(
   tx: Tx,
   invoiceId: number,
   reason: string,
   actor: string
-): Promise<{ invoiceNumber: string; reversedEntryId: number | null }> {
+): Promise<{ invoiceNumber: string; reversedEntryId: number | null; reversedReleaseEntryId: number | null }> {
   const inv = await tx.invoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, invoiceNumber: true, status: true, total: true, paidAmount: true, entryId: true },
+    select: {
+      id: true, invoiceNumber: true, status: true, total: true, paidAmount: true, entryId: true,
+      retentionReleased: true, retentionReleaseEntryId: true,
+    },
   });
   if (!inv) throw new Error("الفاتورة غير موجودة");
-  if (inv.status === "void") throw new Error("الفاتورة ملغاة من قبل");
-  if (r3(Number(inv.paidAmount)) > EPS) {
-    throw new Error("لا يمكن إلغاء فاتورة مسددة جزئيًا أو كليًا — راجع سندات السداد أولًا");
+  const alreadyReversed = inv.retentionReleaseEntryId
+    ? await releaseEntryHasPostedReversal(tx, inv.retentionReleaseEntryId)
+    : false;
+  const plan = invoiceVoidReversalPlan({
+    status: inv.status,
+    paidAmount: Number(inv.paidAmount),
+    entryId: inv.entryId,
+    retentionReleased: inv.retentionReleased,
+    retentionReleaseEntryId: inv.retentionReleaseEntryId,
+    releaseEntryAlreadyReversed: alreadyReversed,
+  });
+  if (!plan.ok) throw new Error(plan.error);
+
+  // عكس قيد الإفراج أولًا (أقدم أثرًا) — ثم قيد الإصدار
+  let reversedReleaseEntryId: number | null = null;
+  if (plan.reverseRelease && inv.retentionReleaseEntryId) {
+    const releaseReversal = await reverseJournalEntry(
+      tx,
+      inv.retentionReleaseEntryId,
+      `إلغاء فاتورة ${inv.invoiceNumber} — عكس إفراج المحتجزات — ${reason}`,
+      actor
+    );
+    reversedReleaseEntryId = releaseReversal.id;
   }
   let reversedEntryId: number | null = null;
-  if (inv.entryId) {
+  if (plan.reverseIssue && inv.entryId) {
     const reversal = await reverseJournalEntry(
       tx,
       inv.entryId,
@@ -636,7 +699,7 @@ export async function voidInvoiceTx(
     where: { id: inv.id },
     data: { status: "void", voidReason: (reason || "").trim() },
   });
-  return { invoiceNumber: inv.invoiceNumber, reversedEntryId };
+  return { invoiceNumber: inv.invoiceNumber, reversedEntryId, reversedReleaseEntryId };
 }
 
 // ==================== مساعدات القراءة ====================

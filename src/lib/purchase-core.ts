@@ -57,6 +57,17 @@ export function poStatusAfterReceipt(lines: PoLineLike[]): "جزئي" | "مست�
   return complete ? "مستلم" : "جزئي";
 }
 
+/**
+ * (جولة 6 — P1-5) حالة الأمر بعد عكس استلام — المرآة العكسية لpoStatusAfterReceipt:
+ * عكس الاستلام الكامل (الكميات كلها صفر) يعيد الأمر إلى «مرسل للمورد» — لا «جزئي»
+ * بلا أي مستلم — فيُسمح بعدها بإلغاء الأمر أو إعادة الاستلام من جديد.
+ */
+export function poStatusAfterReversal(lines: PoLineLike[], currentStatus: string): "مرسل للمورد" | "جزئي" | "مستلم" | "مسودة" {
+  const anyReceived = lines.some((l) => Number(l.receivedQty) > 1e-9);
+  if (!anyReceived) return currentStatus === "مسودة" ? "مسودة" : "مرسل للمورد";
+  return poStatusAfterReceipt(lines);
+}
+
 /** مجموع قيمة المستلم على الأمر بعد إضافة كمية استلام جديدة (تجمّد على الرأس — د2 الفلسفة) */
 export function poReceivedAmountAfter(lines: PoLineLike[], receipts: { itemId: number; qty: number }[]): number {
   const byItem = new Map<number, number>();
@@ -80,6 +91,74 @@ export function assertCancelAllowed(status: string, receivedAmount: number):
   if (r3(Number(receivedAmount) || 0) > 0) return { ok: false, error: PO_CANCEL_BLOCKED_RECEIVED };
   if (!poTransitionAllowed(status, "ملغى")) {
     return { ok: false, error: `انتقال حالة أمر الشراء غير مسموح (من ${status} إلى ملغى).` };
+  }
+  return { ok: true };
+}
+
+/**
+ * (جولة 6 — P1-4) قرار تجاوز رصيد المورد في سند صرف مورد — القاعدة:
+ * السداد حتى رصيد المورد المستحق (من استلامات أوامر الشراء الآجلة)، والزيادة
+ * تُقبل بعد تحذير 422 {overpay:true} كدفعة مقدمة للمورد (مدين 2111 سالب = أصل).
+ * لا يُطلب حساب مصروف إطلاقًا في مسار المورد — الطرف المدين مثبت 2111 (جولة 4 P0-2).
+ */
+export function supplierOverpayDecision(
+  amount: number,
+  balance: number,
+  allowOverpay: boolean
+): { ok: true } | { ok: false; status: 422; error: string; extra: { overpay: true; remaining: number } } {
+  const remaining = r3(Math.max(0, balance));
+  if (r3(amount) <= remaining + 1e-9 || allowOverpay) return { ok: true };
+  return {
+    ok: false,
+    status: 422,
+    error: `قيمة السند تتجاوز رصيد المورد المستحق (${remaining} د.ك فقط). سيتم تسجيل الزيادة كـ (دفعة مقدمة) للمورد.`,
+    extra: { overpay: true, remaining },
+  };
+}
+
+// ==================== (جولة 6 — P1-5) عكس استلام أمر الشراء ====================
+
+/** فحص سطر لكسر استلام: هل الرصيد الحالي (بعد الإذن نفسه) يحتمل سحب الكمية؟ */
+export interface ReceiptReversalLineCheck {
+  itemId: number;
+  itemName?: string;
+  /** الرصيد الاشتقاقي الحالي للصنف في المستودع (يشمل إذن الاستلام نفسه) */
+  balanceNow: number;
+  /** الكمية المستلمة في الإذن المراد عكسه */
+  receiptQty: number;
+}
+
+/**
+ * حارس عكس استلام أمر الشراء — النقي للاختبار:
+ *  • الإذن مرحّل (posted) وإلا رُفض (المُلغى مُعكوس سلفًا).
+ *  • الكمية لم تُصرف لاحقًا: الرصيد الحالي لكل صنف (الشامل للاستلام) يجب أن
+ *    يتحمل سحب الكمية — أي صرف لاحق يخفض الرصيد فيرفض العكس برسالة بالأرقام.
+ *  • المورد لم يُسدَّد بعد الاستلام: أي سند صرف ساري للمورد بتاريخ ≥ تاريخ
+ *    الاستلام يمنع العكس (قد يكون سداد هذا الاستلام).
+ */
+export function receiptReversalGuard(input: {
+  docStatus: string;
+  supplierPaidAfterReceipt: boolean;
+  supplierName?: string;
+  lines: ReceiptReversalLineCheck[];
+}): { ok: true } | { ok: false; error: string } {
+  if (input.docStatus === "cancelled") {
+    return { ok: false, error: "إذن الاستلام مُعكوس/ملغى من قبل — لا عكس ثانٍ." };
+  }
+  if (input.supplierPaidAfterReceipt) {
+    return {
+      ok: false,
+      error: `المورد${input.supplierName ? ` «${input.supplierName}»` : ""} عليه سند صرف ساري بتاريخ لاحق للاستلام — راجع سندات المورد أو ألغِ السند أولًا.`,
+    };
+  }
+  for (const l of input.lines) {
+    if (r3(l.balanceNow) + 1e-9 < r3(l.receiptQty)) {
+      const name = l.itemName ? ` «${l.itemName}»` : ` #${l.itemId}`;
+      return {
+        ok: false,
+        error: `لا يمكن العكس: الصنف${name} صُرف من المخزون لاحقًا — الرصيد الحالي (${r3(l.balanceNow)}) لا يتحمل سحب الكمية المستلمة (${r3(l.receiptQty)}).`,
+      };
+    }
   }
   return { ok: true };
 }

@@ -35,7 +35,7 @@ import type {
   ContractsResponse,
   CustomerContractRow,
   CustomerDetailResponse,
-  EmployeeDTO,
+  EmployeesApiResponse,
   PaymentLinkResponse,
   PaymentLinkValidateResult,
   PaymentMethodDTO,
@@ -75,7 +75,16 @@ export interface VoucherPageProps {
   onCancel?: () => void;
 }
 
-type PayKind = "expense" | "custody" | "subcontract" | "partner";
+type PayKind = "expense" | "custody" | "subcontract" | "partner" | "supplier";
+
+/** (جولة 6 — P1-4) مورد مع رصيده المستحق من /api/vouchers/supplier-balance */
+interface SupplierBalanceRow {
+  id: number;
+  name: string;
+  supplierCode: string;
+  active: boolean;
+  balance: number;
+}
 
 const VOUCHER_TYPES: VoucherType[] = ["receipt", "payment", "transfer", "custody_return", "salary_deduction"];
 const ACCOUNT_OPTIONS = ["صندوق", "بنك"];
@@ -99,6 +108,8 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
 
   const [vtype, setVtype] = React.useState<VoucherType>(preset?.vtype ?? mode ?? "receipt");
   const [payKind, setPayKind] = React.useState<PayKind>(preset?.subMode ? "subcontract" : "expense");
+  // (جولة 6 — P1-4) سند صرف لمورد
+  const [supplierId, setSupplierId] = React.useState<string>("none");
 
   // حقول مشتركة
   const [amount, setAmount] = React.useState("");
@@ -216,13 +227,27 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   // حسابات العُهد: عقد/أوراق بدور custody في الدليل الموحد
   const custodyAccountsList = chartAccounts.filter((a) => a.isActive && a.accountRole === "custody");
 
-  const employeesQuery = useQuery<EmployeeDTO[]>({
+  // (جولة 6 — P0-0) /api/employees يعيد كائنًا { employees, totals } لا مصفوفة —
+  // القراءة القديمة كمصفوفة كانت تُسقط «eA.find is not a function» عند الحفظ
+  // وتُخفي قائمة الموظفين، فلا يُرسل advanceEmployeeId أبدًا ولا يعمل حسم
+  // أصل السلف 1140 (إصلاح الجولة 5 P0-3). النشطون حصرًا في القائمة المنسدلة.
+  const employeesQuery = useQuery<EmployeesApiResponse>({
     queryKey: ["employees"],
-    queryFn: () => apiGet<EmployeeDTO[]>("/api/employees"),
+    queryFn: () => apiGet<EmployeesApiResponse>("/api/employees"),
     enabled: vtype === "salary_deduction",
     retry: false,
   });
-  const employees: EmployeeDTO[] = employeesQuery.data ?? [];
+  const employees = (employeesQuery.data?.employees ?? []).filter((e) => e.active);
+
+  // (جولة 6 — P1-4) الموردون مع أرصدتهم — مسار شاشة السندات (بلا صلاحية الشراء)
+  const suppliersQuery = useQuery<{ suppliers: SupplierBalanceRow[] }>({
+    queryKey: ["voucher-suppliers"],
+    queryFn: () => apiGet<{ suppliers: SupplierBalanceRow[] }>("/api/vouchers/supplier-balance"),
+    enabled: vtype === "payment" && payKind === "supplier",
+    retry: false,
+  });
+  const supplierList = (suppliersQuery.data?.suppliers ?? []).filter((s) => s.active);
+  const selectedSupplier = supplierList.find((s) => String(s.id) === supplierId) ?? null;
 
   // خطوط الربط بالدفعات (قبض على عقد)
   const contractIdNum = contractId !== "none" && contractId !== "" ? Number(contractId) : null;
@@ -360,6 +385,12 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       } else if (payKind === "partner") {
         base.partyType = "partner";
         base.party = partnerName.trim();
+      } else if (payKind === "supplier") {
+        // (جولة 6 — P1-4) صرف لمورد — بلا حساب مصروف: المدين مثبت 2111 بالمحرك
+        const sup = supplierList.find((s) => String(s.id) === supplierId);
+        base.partyType = "supplier";
+        base.supplierId = sup ? sup.id : undefined;
+        base.party = sup?.name || "";
       }
     } else if (vtype === "transfer") {
       base.method = fromAccount;
@@ -393,6 +424,7 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       if (payKind === "custody") return custodyAccountId !== "none" || !!custodyText.trim();
       if (payKind === "subcontract") return !!subContractId;
       if (payKind === "partner") return !!partnerName.trim();
+      if (payKind === "supplier") return supplierId !== "none";
     }
     if (vtype === "custody_return") return custodyAccountId !== "none" || !!custodyText.trim();
     if (vtype === "salary_deduction") return employeeId !== "none" || !!employeeText.trim();
@@ -600,6 +632,7 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                     { k: "expense", label: "مصروف" },
                     { k: "custody", label: "عهدة" },
                     { k: "subcontract", label: "باطن" },
+                    { k: "supplier", label: "مورد" },
                     ...(manager ? [{ k: "partner", label: "شريك" }] : []),
                   ] as { k: PayKind; label: string }[]).map((s) => (
                     <button
@@ -788,6 +821,36 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                         سقف الصرف المتبقي: {formatKWD(subCapRemaining)}
                       </p>
                     )}
+                  </div>
+                )}
+
+                {payKind === "supplier" && (
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                    <Label>المورد</Label>
+                    {supplierList.length > 0 ? (
+                      <SearchableSelect
+                        value={supplierId}
+                        onValueChange={setSupplierId}
+                        options={supplierList.map((s) => ({ value: String(s.id), label: `${s.supplierCode} — ${s.name}` }))}
+                        placeholder="اختر المورد"
+                        searchPlaceholder="ابحث باسم المورد…"
+                        emptyText="لا نتائج مطابقة"
+                      />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {suppliersQuery.isLoading ? "جارٍ تحميل الموردين…" : "لا موردين نشطين — أضف موردًا من شاشة الشراء أولًا."}
+                      </p>
+                    )}
+                    {selectedSupplier && (
+                      <p className="text-xs text-muted-foreground">
+                        الرصيد المستحق للمورد:{" "}
+                        <span dir="ltr" className="font-semibold text-foreground">{formatKWD(selectedSupplier.balance)}</span>
+                        {" "}— السداد ضمنه مباشرة، والزيادة تُسجَّل (دفعة مقدمة للمورد) بعد تأكيد التحذير.
+                      </p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      القيد الآلي: مدين «الموردون 2111» / دائن النقد — لا حساب مصروف (جولة 6 — P1-4).
+                    </p>
                   </div>
                 )}
 

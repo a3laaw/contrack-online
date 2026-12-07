@@ -10,6 +10,7 @@ import { db } from '@/lib/db'
 import { authGuard } from '@/lib/api-utils'
 import { round3 } from '@/lib/format'
 import { netAddendumsMap, receiptsByContract } from '../_server'
+import { subCostAccountIds } from '@/lib/sub-certificate-server'
 import type { ProfitabilityDTO, ProfitabilityRow } from '@/lib/report-types'
 
 export async function GET(req: NextRequest) {
@@ -32,6 +33,22 @@ export async function GET(req: NextRequest) {
     },
   })
   const ids = contracts.map((c) => c.id)
+
+  // (جولة 6 — P0-2) تكلفة الباطن المستحقة لكل عقد: صافي مدين 5120 بأبعاد العقد (العكس يطرح آليًا)
+  const subCostAccIds = ids.length ? await subCostAccountIds(db) : []
+  const subCostByContract = new Map<number, number>()
+  if (ids.length && subCostAccIds.length) {
+    const subCostRows = await db.journalLine.groupBy({
+      by: ['contractId'],
+      where: { contractId: { in: ids }, accountId: { in: subCostAccIds }, entry: { status: 'posted' } },
+      _sum: { debit: true, credit: true },
+    })
+    for (const r of subCostRows) {
+      if (r.contractId != null) {
+        subCostByContract.set(r.contractId, round3(Number(r._sum.debit ?? 0) - Number(r._sum.credit ?? 0)))
+      }
+    }
+  }
 
   const [addendums, receipts, payments, subTotals, laborTotals, stockDocs] = await Promise.all([
     netAddendumsMap(ids),
@@ -96,6 +113,7 @@ export async function GET(req: NextRequest) {
     value: number; collected: number; cost: number
     expectedCost: number; expectedProfit: number; actualProfit: number; margin: number
     subcontracts: number; otherExpenses: number; laborCost: number; materialsCost: number; comprehensiveProfit: number
+    subCertCost: number
   }
   const calc = new Map<number, Calc>()
   const contractRows: (ProfitabilityRow & { customerId: number; customerName: string })[] = []
@@ -108,12 +126,13 @@ export async function GET(req: NextRequest) {
     const subs = subsByContract.get(c.id) ?? 0
     const laborCost = laborByContract.get(c.id) ?? 0
     const materialsCost = materialsByContract.get(c.id) ?? 0
+    const subCertCost = subCostByContract.get(c.id) ?? 0
     const expectedCost = round3(subs + otherPaid)
     const expectedProfit = round3(value - expectedCost)
     const actualProfit = round3(collected - paid)
     const comprehensiveProfit = round3(actualProfit - laborCost - materialsCost)
     const margin = collected > 0.001 ? round3((actualProfit / collected) * 100) : 0
-    calc.set(c.id, { value, collected, cost: paid, expectedCost, expectedProfit, actualProfit, margin, subcontracts: subs, otherExpenses: otherPaid, laborCost, materialsCost, comprehensiveProfit })
+    calc.set(c.id, { value, collected, cost: paid, expectedCost, expectedProfit, actualProfit, margin, subcontracts: subs, otherExpenses: otherPaid, laborCost, materialsCost, comprehensiveProfit, subCertCost })
     // (جولة 4 — P3-13): اسم العرض = اسم العقد الحالي دائمًا — الوصف حقل منفصل
     const name = (c.contractName || '').trim() || c.contractNumber
     contractRows.push({
@@ -122,6 +141,7 @@ export async function GET(req: NextRequest) {
       contractType: c.contractType || 'غير محدد',
       value, collected, subcontracts: subs, otherExpenses: otherPaid,
       cost: paid, profit: actualProfit, laborCost, materialsCost, comprehensiveProfit,
+      subCertCost,
       expectedCost, expectedProfit, margin,
     })
   }
@@ -143,11 +163,12 @@ export async function GET(req: NextRequest) {
           cost: round3(a.cost + r.cost),
           laborCost: round3(a.laborCost + r.laborCost),
           materialsCost: round3(a.materialsCost + r.materialsCost),
+          subCertCost: round3(a.subCertCost + r.subCertCost),
           expectedCost: round3(a.expectedCost + r.expectedCost),
           expectedProfit: round3(a.expectedProfit + r.expectedProfit),
           profit: round3(a.profit + r.profit),
         }),
-        { value: 0, collected: 0, cost: 0, laborCost: 0, materialsCost: 0, expectedCost: 0, expectedProfit: 0, profit: 0 },
+        { value: 0, collected: 0, cost: 0, laborCost: 0, materialsCost: 0, subCertCost: 0, expectedCost: 0, expectedProfit: 0, profit: 0 },
       )
       const margin = agg.collected > 0.001 ? round3((agg.profit / agg.collected) * 100) : 0
       rows.push({
@@ -161,7 +182,8 @@ export async function GET(req: NextRequest) {
         subcontracts: round3(list.reduce((s, r) => s + r.subcontracts, 0)),
         otherExpenses: round3(list.reduce((s, r) => s + r.otherExpenses, 0)),
         cost: agg.cost, profit: agg.profit,
-        laborCost: agg.laborCost, materialsCost: agg.materialsCost, comprehensiveProfit: round3(agg.profit - agg.laborCost - agg.materialsCost),
+        laborCost: agg.laborCost, materialsCost: agg.materialsCost, subCertCost: agg.subCertCost,
+        comprehensiveProfit: round3(agg.profit - agg.laborCost - agg.materialsCost),
         expectedCost: agg.expectedCost, expectedProfit: agg.expectedProfit,
         margin,
       })
@@ -182,10 +204,11 @@ export async function GET(req: NextRequest) {
       profit: round3(a.profit + r.profit),
       laborCost: round3(a.laborCost + r.laborCost),
       materialsCost: round3(a.materialsCost + r.materialsCost),
+      subCertCost: round3(a.subCertCost + r.subCertCost),
       expectedCost: round3(a.expectedCost + r.expectedCost),
       expectedProfit: round3(a.expectedProfit + r.expectedProfit),
     }),
-    { value: 0, collected: 0, cost: 0, profit: 0, laborCost: 0, materialsCost: 0, expectedCost: 0, expectedProfit: 0 },
+    { value: 0, collected: 0, cost: 0, profit: 0, laborCost: 0, materialsCost: 0, subCertCost: 0, expectedCost: 0, expectedProfit: 0 },
   )
   const body: ProfitabilityDTO = {
     groupBy,
@@ -194,6 +217,7 @@ export async function GET(req: NextRequest) {
       ...t,
       laborCost: t.laborCost,
       materialsCost: t.materialsCost,
+      subCertCost: t.subCertCost,
       comprehensiveProfit: round3(t.profit - t.laborCost - t.materialsCost),
       margin: t.collected > 0.001 ? round3((t.profit / t.collected) * 100) : 0,
       expectedMargin: t.expectedProfit !== 0 && t.value !== 0

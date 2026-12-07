@@ -1821,6 +1821,12 @@ function OverviewPage({
                     tone={overview.expectedProfit >= 0 ? "text-status-done" : "text-status-danger"}
                     tooltip="المتوقع = إجمالي العقد - عقود الباطن - المنصرف الآخر عليه"
                   />
+                  <SumRow
+                    label="تكلفة الباطن المستحقة"
+                    value={money(overview.subCertCost ?? 0)}
+                    tone={(overview.subCertCost ?? 0) > 0 ? "text-status-warn" : "text-status-done"}
+                    tooltip="(جولة 6 — P0-2) من قيود اعتماد مستخلصات الباطن: مدين 5120 إجمالي المستخلص — تظهر في قائمة الدخل والربحية، والعكس عند الإلغاء"
+                  />
                 </>
               ) : (
                 <p className="text-xs font-medium text-status-warn" title="رؤية الربحية غير متاحة لحسابك">

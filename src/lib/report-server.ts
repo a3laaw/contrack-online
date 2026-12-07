@@ -90,6 +90,8 @@ interface RawStatement {
   supExtension: number;
   collected: number;
   totalInvoiced: number;
+  /** (جولة 6 — P2-6) أسطر الملخص المحاسبي حسب الدفتر */
+  summary?: ContractStatementSummary;
 }
 
 const byDateRef = (a: { date: string; ref: string }, b: { date: string; ref: string }) => {
@@ -120,7 +122,11 @@ export async function buildContractStatementRaw(
       // ز2 — كشف العقد الرسمي يعرض المستخلصات المعتمدة حصرًا (docs/boq-state-timeline-design.md §3):
       // المسودة/المقدم بلا قيد ولا موقع مالي — صفوف ما قبل ز2 كلها معتمدة افتراضيًا
       where: { contractId, status: { not: "void" }, state: "معتمد" },
-      select: { invoiceNumber: true, invoiceDate: true, description: true, total: true, paidAmount: true, status: true },
+      select: {
+        invoiceNumber: true, invoiceDate: true, description: true, total: true, paidAmount: true, status: true,
+        // (جولة 6 — P2-6) لأسطر الملخص المحاسبي أسفل الكشف
+        retentionAmount: true, retentionReleased: true, advanceRecovered: true,
+      },
       orderBy: [{ invoiceDate: "asc" }, { id: "asc" }],
     }),
     client.voucher.findMany({
@@ -216,14 +222,79 @@ export async function buildContractStatementRaw(
   const netAddendums = r3(
     addendums.filter((a) => a.status === "معتمد").reduce((s, a) => s + Number(a.amountAdd) - Number(a.amountDeduct), 0)
   );
+  const totalInvoiced = r3(invoices.filter((i) => i.status !== "void").reduce((s, i) => s + Number(i.total), 0));
+  // (جولة 6 — P2-6) أسطر الملخص المحاسبي — تطابق الكشف مع الدفتر لعميل عليه
+  // محتجزات واستردادات: القارئ يرى المفوتر والمحتجز المعلق والمسترد والرصيد
+  // المدين الفعلي حسب الدفتر وغير المفوتر، بلا تغيير طريقة عرض الحركات نفسها.
+  const summary = await contractStatementSummaryRaw(client, contractId, {
+    billed: totalInvoiced,
+    contractValue: r3(amount + netAddendums + supExt),
+    invoices,
+  });
   return {
     rows,
     originalAmount: r3(amount),
     netAddendums,
     supExtension: supExt,
     collected,
-    totalInvoiced: r3(invoices.filter((i) => i.status !== "void").reduce((s, i) => s + Number(i.total), 0)),
+    totalInvoiced,
+    summary,
   };
+}
+
+/**
+ * (جولة 6 — P2-6) ملخص كشف العقد من الدفتر — القيود المنشورة بأبعاد العقد حصرًا:
+ *  • billed: المفوتر (مستخلصات معتمدة غير ملغاة) — من المستندات.
+ *  • pendingRetention: المحتجز المعلق — صافي مدين 1122 ببُعد العقد (الإفراج والإلغاء تعكسه آليًا).
+ *  • advanceRecovered: المسترد من الدفعات المقدمة — مدين 2140 ببُعد العقد.
+ *  • ledgerReceivable: الرصيد المدين الفعلي حسب الدفتر — صافي مدين ذمم العقد
+ *    (عائلة 1121: الأب والفرعي الآلي 1121xxxx) ببُعد العقد.
+ *  • unbilled: غير المفوتر — قيمة العقد (الأصل + الملحقات + تمديد الإشراف) − المفوتر، لا تقل عن صفر.
+ */
+async function contractStatementSummaryRaw(
+  client: Prisma.TransactionClient,
+  contractId: number,
+  input: { billed: number; contractValue: number; invoices: { retentionAmount: unknown; retentionReleased: boolean; advanceRecovered: unknown; status: string }[] }
+): Promise<ContractStatementSummary> {
+  const arAccounts = await client.account.findMany({
+    where: { code: { startsWith: "1121" }, isActive: true },
+    select: { id: true },
+  });
+  const retentionAccounts = await client.account.findMany({
+    where: { code: { startsWith: "1122" }, isActive: true },
+    select: { id: true },
+  });
+  const advanceAccounts = await client.account.findMany({
+    where: { code: { startsWith: "2140" }, isActive: true },
+    select: { id: true },
+  });
+  const netOf = async (accountIds: number[]): Promise<number> => {
+    if (!accountIds.length) return 0;
+    const agg = await client.journalLine.aggregate({
+      where: { contractId, accountId: { in: accountIds }, entry: { status: "posted" } },
+      _sum: { debit: true, credit: true },
+    });
+    return r3(Number(agg._sum.debit || 0) - Number(agg._sum.credit || 0));
+  };
+  const ledgerReceivable = await netOf(arAccounts.map((a) => a.id));
+  const pendingRetention = await netOf(retentionAccounts.map((a) => a.id));
+  const advanceRecovered = await netOf(advanceAccounts.map((a) => a.id));
+  const unbilled = Math.max(0, r3(input.contractValue - input.billed));
+  return { billed: r3(input.billed), pendingRetention, advanceRecovered, ledgerReceivable, unbilled };
+}
+
+/** (جولة 6 — P2-6) أسطر الملخص المحاسبي أسفل كشف العقد */
+export interface ContractStatementSummary {
+  /** المفوتر — مستخلصات معتمدة غير ملغاة */
+  billed: number;
+  /** المحتجز المعلق — صافي مدين 1122 ببُعد العقد */
+  pendingRetention: number;
+  /** المسترد من الدفعات المقدمة — مدين 2140 ببُعد العقد */
+  advanceRecovered: number;
+  /** الرصيد المدين الفعلي حسب الدفتر — صافي مدين عائلة 1121 ببُعد العقد */
+  ledgerReceivable: number;
+  /** غير المفوتر — قيمة العقد الحالية − المفوتر */
+  unbilled: number;
 }
 
 export interface ContractStatementResult {
@@ -233,6 +304,7 @@ export interface ContractStatementResult {
   };
   customer: { id: number; name: string; customerCode: string; phone: string };
   rows: StatementRow[];
+  summary?: ContractStatementSummary;
   totals: { debit: number; credit: number; remaining: number; current: number; collected: number };
   meta: {
     originalAmount: number; netAddendums: number; supExtension: number;
@@ -301,6 +373,7 @@ export async function buildContractStatement(contractId: number, opts: { from?: 
     },
     customer: contract.customer,
     rows,
+    summary: raw.summary,
     totals: { debit: totalDebit, credit: totalCredit, remaining, current: currentValue, collected: recTotal },
     meta: {
       originalAmount: raw.originalAmount, netAddendums: raw.netAddendums, supExtension: raw.supExtension,

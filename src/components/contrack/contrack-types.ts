@@ -351,6 +351,35 @@ export interface EmployeeDTO {
   jobTitle?: string;
 }
 
+/**
+ * (جولة 6 — P0-0) استجابة GET /api/employees — **كائن** { employees, totals } لا مصفوفة.
+ * كان VoucherPage يقرأها مصفوفة فيسقط «eA.find is not a function» عند حفظ سند
+ * «خصم من راتب» ولا يُرسل advanceEmployeeId أبدًا. المستهلكون الآخرون
+ * (AdvancesView/HRView) يقرأون الكائن سليمًا — هذا النوع المشترك يوحّد العقد.
+ */
+export interface EmployeeAdvanceRow {
+  id: number;
+  name: string;
+  phone: string;
+  notes: string;
+  active: boolean;
+  advanced: number;
+  recovered: number;
+  deducted: number;
+  balance: number;
+  movements: number;
+}
+
+export interface EmployeesApiResponse {
+  employees: EmployeeAdvanceRow[];
+  totals: {
+    advanced: number;
+    recovered: number;
+    deducted: number;
+    balance: number;
+  };
+}
+
 // ==================== المحاسبة الكاملة — دليل الحسابات الموحد (Task 102/105) ====================
 
 /** حساب في دليل الحسابات الموحد كما يعيده GET /api/accounts — الدليل الوحيد بعد إسقاط شجرة المصروفات (Task 105) */
@@ -671,6 +700,8 @@ export interface ContractOverviewResponse {
   totalPayments: number;
   otherPayments: number;
   totalSubs: number;
+  /** (جولة 6 — P0-2) تكلفة الباطن المستحقة من مستخلصات معتمدة — صافي مدين 5120 بأبعاد العقد */
+  subCertCost?: number;
   profit: number;
   expectedProfit: number;
   remaining: number;
@@ -1731,9 +1762,24 @@ export interface StatementTotals {
 }
 
 /** GET /api/statement/contract/[id]?from&to — القاعدة 5: الفواتير «للعلم» لا تخفض الرصيد */
+/** (جولة 6 — P2-6) أسطر الملخص المحاسبي أسفل كشف العقد — حسب الدفتر بأبعاد العقد */
+export interface ContractStatementSummary {
+  /** المفوتر — مستخلصات معتمدة غير ملغاة */
+  billed: number;
+  /** المحتجز المعلق — صافي مدين 1122 ببُعد العقد */
+  pendingRetention: number;
+  /** المسترد من الدفعات المقدمة — مدين 2140 ببُعد العقد */
+  advanceRecovered: number;
+  /** الرصيد المدين الفعلي حسب الدفتر — صافي مدين عائلة 1121 ببُعد العقد */
+  ledgerReceivable: number;
+  /** غير المفوتر — قيمة العقد الحالية − المفوتر */
+  unbilled: number;
+}
+
 export interface ContractStatementResponse {
   contract?: { id: number; contractNumber: string; customerName?: string };
   rows: StatementRow[];
+  summary?: ContractStatementSummary;
   totals: StatementTotals;
 }
 

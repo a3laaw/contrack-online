@@ -36,6 +36,7 @@ import {
 } from "@/lib/voucher-describe";
 import { postNamedEntry, postJournalEntry } from "@/lib/journal-server";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
+import { RECEIVE_ENTRY_SOURCE, supplierOverpayDecision } from "@/lib/purchase-core";
 import { insertVoucherJournal } from "@/lib/posting-rules-server";
 import { reallocateVoucherInvoiceLinks } from "@/lib/invoice-server";
 import type { VoucherJournalInvoiceAllocation } from "@/lib/posting-rules-server";
@@ -832,6 +833,30 @@ interface PreparedVoucher {
   supplierId: number | null;
 }
 
+/**
+ * (جولة 6 — P1-4) رصيد المورد المستحق — بالربط المعرفي (نمط ر4 د6):
+ *   Σ إدخالات ائتمانية مرحّلة مرتبطة بأوامر شراء المورد (مدين 1160 / دائن 2111)
+ *   − Σ سندات صرف المورد السارية (مدين 2111).
+ * لا ذمم موردون بحقل — الجرد من المصادر الحركية حصرًا، والعكسيات شفافة (الأذون الملغاة
+ * مستبعدة بالحالة والسندات الملغاة بالعلم).
+ */
+export async function computeSupplierBalance(client: DbClient, supplierId: number): Promise<number> {
+  const receipts = await client.stockDoc.aggregate({
+    where: {
+      status: "posted",
+      kind: "entry",
+      entrySource: RECEIVE_ENTRY_SOURCE,
+      purchaseOrder: { supplierId },
+    },
+    _sum: { totalAmount: true },
+  });
+  const payments = await client.voucher.aggregate({
+    where: { supplierId, vtype: "payment", cancelled: false },
+    _sum: { amount: true },
+  });
+  return r3(Number(receipts._sum.totalAmount || 0) - Number(payments._sum.amount || 0));
+}
+
 /** تجهيز بيانات السند والتحققات قبل المعاملة (فحوص السقوف برسائلها الحرفية) */
 export async function prepareVoucher(input: CreateVoucherInput, user: { id: number; username: string; role: string }): Promise<PreparedVoucher> {
   const vtype = String(input.vtype || "");
@@ -1009,6 +1034,22 @@ export async function prepareVoucher(input: CreateVoucherInput, user: { id: numb
       }
       return base;
     }
+    // (جولة 6 — P1-4) سند صرف مورد: بلا حساب مصروف إطلاقًا — الطرف المدين مثبت
+    // 2111 بالمحرك (جولة 4 P0-2)، والسداد محدود برصيد المورد مع تحذير الزيادة
+    // كدفعة مقدمة للمورد (نمط overpay 422). المورد من supplierId أو partyId.
+    if (base.partyType === "supplier") {
+      const supId = base.supplierId || base.partyId || 0;
+      if (!supId) throw new VoucherError("المورد مطلوب لسند صرف مورد");
+      const sup = await db.supplier.findUnique({ where: { id: supId }, select: { id: true, name: true } });
+      if (!sup) throw new VoucherError("المورد غير موجود");
+      base.supplierId = sup.id;
+      base.partyId = sup.id;
+      if (!base.party.trim()) base.party = sup.name; // لقطة الاسم للعرض
+      const balance = await computeSupplierBalance(db, sup.id);
+      const over = supplierOverpayDecision(amount, balance, Boolean(input.allowOverpay));
+      if (!over.ok) throw new VoucherError(over.error, over.status, over.extra);
+      return base;
+    }
     if (!input.accountId) {
       throw new VoucherError("حساب المصروف مطلوب لسند الصرف (أو حساب عهدة للتسليم، أو طرف شريك للمدير)");
     }
@@ -1018,13 +1059,6 @@ export async function prepareVoucher(input: CreateVoucherInput, user: { id: numb
     }
     base.accountId = acc.id;
     base.accountSnapshot = acc.name;
-    // ر4 — د6: سند صرف مورد — تحقق الوجود فقط (لا منطق ترحيل جديد — قاعدة payment_expense كما هي)
-    if (base.partyType === "supplier") {
-      if (!base.supplierId) throw new VoucherError("المورد مطلوب لسند صرف مورد");
-      const sup = await db.supplier.findUnique({ where: { id: base.supplierId }, select: { name: true } });
-      if (!sup) throw new VoucherError("المورد غير موجود");
-      if (!base.party.trim()) base.party = sup.name; // لقطة الاسم للعرض
-    }
     if (base.partyType === "subcontractor" && base.partyId) {
       if (!base.contractId) throw new VoucherError("العقد مطلوب للصرف لمقاول باطن");
       if (!base.description.trim()) {
