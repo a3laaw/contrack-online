@@ -932,7 +932,8 @@ function EmployeeDialog({
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const civilOk = !form.civilId.trim() || /^\d{10}$/.test(form.civilId.trim());
+  // (جولة 5 — P1-11) الرقم المدني الكويتي 12 رقمًا — ويُقبل 10 للسجل القديم
+  const civilOk = !form.civilId.trim() || /^\d{12}$|^\d{10}$/.test(form.civilId.trim());
   const isMonthly = form.paymentBasis === "monthly";
 
   const submit = () => {
@@ -988,8 +989,8 @@ function EmployeeDialog({
           </div>
           <div className="space-y-1.5">
             <Label>الرقم المدني</Label>
-            <Input value={form.civilId} onChange={set("civilId")} placeholder="10 أرقام" dir="ltr" inputMode="numeric" />
-            {!civilOk && <p className="text-[11px] text-status-danger">الرقم المدني يجب أن يكون 10 أرقام</p>}
+            <Input value={form.civilId} onChange={set("civilId")} placeholder="12 رقمًا" dir="ltr" inputMode="numeric" maxLength={12} />
+            {!civilOk && <p className="text-[11px] text-status-danger">الرقم المدني الكويتي 12 رقمًا — ويُقبل 10 أرقام للسجل القديم</p>}
           </div>
           <div className="space-y-1.5">
             <Label>الجنسية</Label>

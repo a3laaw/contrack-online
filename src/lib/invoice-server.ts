@@ -427,6 +427,43 @@ export async function computeAdvanceRecoveryForContract(
   );
 }
 
+/**
+ * (جولة 5 — P0-1) استرداد الدفعة المقدمة والمقبوضات غير المُصفّاة لمستخلص جديد —
+ * محسوب خادميًا داخل المعاملة، ويشمل ويغطي آلية advanceAmount الحالية (لا تكسرها):
+ *  scheduled = آلية advanceAmount القائمة: min(round3(total × pct/100), advanceAmount − Σ المسترد).
+ *  uncleared = رصيد المقبوضات غير المُصفّاة للعقد على 2140: الدائن − المدين من أسطر
+ *    2140 المنشورة بأبعاد العقد (القبض على العقد يدائن 2140 كاملًا منذ جولة 4، والعكسيات
+ *    تصفّر أثر الفواتير الملغاة آليًا لأن مجموعها صافي). القيد العكسي للفاتورة يعكس
+ *    سطرها المدين على 2140 (بناء الأسطر المعكوسة يحفظ الأبعاد) فالرصيد ذاتي التنقيح.
+ *  الناتج = min(مجال الذمم total − محتجز, max(scheduled, uncleared)) — لا يقل عن آلية
+ *  الجدولة القائمة ولا يتجاوز مجال الخصم على الذمم، فتُقيد الذمم بالصافي فقط وينقص
+ *  التزام 2140 بمقدار ما صُرف من المقبوضات الفعلية (علاج التضخيم المزدوج).
+ * الفواتير القائمة لا تُعدّل (قرار المالك) — الحساب لحظة إصدار/اعتماد فاتورة جديدة حصرًا.
+ */
+export async function computeInvoiceAdvanceRecoveryForContract(
+  client: DbClient,
+  contractId: number,
+  total: number,
+  retentionAmount = 0
+): Promise<number> {
+  const scheduled = await computeAdvanceRecoveryForContract(client, contractId, total);
+  const netSpace = r3(total - Math.max(0, Number(retentionAmount || 0)));
+  if (netSpace <= EPS) return 0;
+  const acc2140 = await client.account.findFirst({
+    where: { code: "2140", isActive: true },
+    select: { id: true },
+  });
+  if (!acc2140) return r3(Math.min(scheduled, netSpace));
+  const agg = await client.journalLine.aggregate({
+    where: { accountId: acc2140.id, contractId, entry: { status: "posted" } },
+    _sum: { debit: true, credit: true },
+  });
+  const uncleared = r3(
+    Math.max(0, Number(agg._sum.credit || 0) - Number(agg._sum.debit || 0))
+  );
+  return r3(Math.min(netSpace, Math.max(scheduled, uncleared)));
+}
+
 /** عكس قيد الإصدار الحالي ونشر قيد جديد بقيم الفاتورة بعد التعديل (تعديل شفاف — المحتجز لقطة لا تُمس) */
 export async function repostInvoiceEntry(
   tx: Tx,
@@ -689,8 +726,14 @@ export async function approveInvoiceTx(
   }
 
   // لقطة استرداد الدفعة المقدمة محسوبة داخل المعاملة نفسها (المسودة كانت صفرًا عند الإنشاء)
+  // (جولة 5 — P0-1): تشمل الآن تصفية المقبوضات غير المُصفّاة على 2140 مع آلية advanceAmount
   const advanceRecovered = inv.contractId
-    ? await computeAdvanceRecoveryForContract(tx, inv.contractId, r3(Number(inv.total)))
+    ? await computeInvoiceAdvanceRecoveryForContract(
+        tx,
+        inv.contractId,
+        r3(Number(inv.total)),
+        r3(Number(inv.retentionAmount))
+      )
     : 0;
 
   // نشر قيد الإصدار — بوابة الفترة المفتوحة على invoiceDate داخل النشر، وفشله يتراجع كليًا

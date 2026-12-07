@@ -101,6 +101,11 @@ export function CustomerEditPage({
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!form.name.trim()) throw new ApiError("اسم العميل مطلوب", 400);
+      // (جولة 5 — P2-10) تحقق صيغة البريد في الواجهة موازيًا للخادم
+      const email = String(form.email || "").trim();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new ApiError("صيغة البريد الإلكتروني غير صالحة", 400);
+      }
       const body = { ...form, name: form.name.trim() };
       if (editing) return apiPatch<{ customer: Customer }>(`/api/customers/${editing.id}`, body);
       return apiPost<{ customer: Customer }>("/api/customers", body);
@@ -129,7 +134,8 @@ export function CustomerEditPage({
         <p className="text-xs text-muted-foreground">العملاء والعقود ← العملاء</p>
         <h1 className="text-xl font-bold">{editing ? `تعديل بيانات: ${editing.name}` : "عميل جديد"}</h1>
         <p className="text-sm text-muted-foreground">
-          {editing ? "عدّل بيانات العميل ثم احفظ" : "الكود يُولَّد تلقائيًا (CUS-####)"}
+          {/* (جولة 5 — P2-10) التلميح يطابق التوليد الفعلي C-000# (nextNumberByKey "C" 4) */}
+          {editing ? "عدّل بيانات العميل ثم احفظ" : "الكود يُولَّد تلقائيًا (C-0001)"}
         </p>
       </div>
 

@@ -189,6 +189,8 @@ export interface VoucherJournalRow {
   description: string;
   status: string;
   sourceType: string;
+  /** (جولة 5 — P3-14) معرّف القيد الأصلي عند القيد العكسي المرتبط */
+  reversalOfId?: number | null;
   amount: number;
   lines: VoucherJournalLineRow[];
 }
@@ -410,6 +412,8 @@ export interface Customer {
   plot?: string;
   address?: string;
   notes?: string;
+  /** (جولة 5 — P1-6) عدد عقود العميل غير الملغاة — الخادم يرسله مباشرة في القائمة */
+  contractsCount?: number;
   _count?: { contracts: number };
 }
 
@@ -745,6 +749,8 @@ export interface ContractPayViewResponse {
   manualPath: boolean;
   manual: { done: number; total: number; pct: number };
   currentStageName: string;
+  /** (جولة 5 — P0-7) اكتمال المسار الحقيقي: كل مراحل المستوى الأول منتهية/مخطاة — لا يُستنتج من خلو المرحلة الحالية */
+  pathComplete?: boolean;
   client: { lines: PayViewLine[]; due: number; collected: number; remaining: number };
   blocks: PayViewSubBlock[];
   freeClientIds: number[];

@@ -566,6 +566,9 @@ export async function reverseVoucherJournals(tx: Tx, voucherId: number, reason: 
         description: `عكس قيد ${r.description} — ${reason}`,
         sourceType: "voucher_cancel",
         sourceId: voucherId,
+        // (جولة 5 — P3-14) ربط العكسي بأصلها مثل عكسيات الفواتير (reverseJournalEntry)
+        // — كان reversalOfId=null رغم أن الوصف «عكس قيد سند…» (دليل حي: قيد #14)
+        reversalOfId: r.id,
         lines: r.lines.map((l) => ({
           accountId: l.accountId,
           debit: Number(l.credit),

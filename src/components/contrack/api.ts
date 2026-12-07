@@ -3,10 +3,13 @@
 export class ApiError extends Error {
   status: number;
   overpay?: boolean;
-  constructor(message: string, status: number, overpay?: boolean) {
+  /** (جولة 5 — P0-8) جسم استجابة الخطأ المهيكل — لتحذيرات مثل overContract */
+  body?: Record<string, unknown>;
+  constructor(message: string, status: number, overpay?: boolean, body?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.overpay = overpay;
+    this.body = body;
   }
 }
 
@@ -68,7 +71,7 @@ export async function apiFetch<T = unknown>(path: string, opts: RequestOptions =
       `فشل الطلب (${res.status})`;
     const overpay = (data as { overpay?: boolean })?.overpay;
     if (res.status === 402) emitSubscriptionExpired(msg); // (إصلاح M7) شاشة انتهاء الفترة بدل أخطاء متفرقة
-    throw new ApiError(msg, res.status, overpay);
+    throw new ApiError(msg, res.status, overpay, (data && typeof data === "object" ? (data as Record<string, unknown>) : undefined));
   }
   return data as T;
 }

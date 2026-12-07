@@ -18,7 +18,12 @@ const args = process.argv.slice(2);
 const cIdx = args.indexOf("--company");
 const companyId = cIdx >= 0 ? Number(args[cIdx + 1]) : NaN;
 const apply = args.includes("--apply");
-const TEST_COMPANIES = [27, 28, 29];
+// (جولة 5 — P2-5) السكربت معاير لأهداف شركة الاختبار #27 حصرًا (أرقام سنداتها
+// RV-0001/RV-0002/PV-0002/PV-0006/PV-0007 وقيود مسير ديسمبر) — الترقيم مستقل لكل
+// شركة فأرقام متماثلة موجودة على #28/#29 بمعنى مختلف، وتشغيلها عليها سيعيد ترحيل
+// سندات سليمة ويؤرخ قيودها دون تحقق مسبق من الملاءمة. البوابة مقيّدة على 27 وحدها
+// وdry-run افتراضي و--apply صريح كما هو.
+const TEST_COMPANIES = [27];
 
 if (!Number.isFinite(companyId) || !TEST_COMPANIES.includes(companyId)) {
   console.error(`مطلوب: --company <id> من شركات الاختبار حصرًا (${TEST_COMPANIES.join("/")}) — و--apply للتنفيذ`);

@@ -15,6 +15,7 @@ import {
 } from "@/lib/posting-rules-core";
 import {
   buildAccountResolver,
+  ensureEmployeeAdvanceLeafAccount,
   postNamedEntry,
   postJournalEntry,
   resolveNamedSide,
@@ -98,6 +99,38 @@ export async function ensurePostingRules(tx: DbClient): Promise<{ created: numbe
     if (Object.keys(patch).length > 0) {
       await tx.postingRule.update({ where: { id: row.id }, data: patch });
       repaired++;
+    }
+  }
+
+  // (جولة 5 — P0-3-ج) قاعدة خصم الراتب: الدائن يُحسم دائمًا إلى ورقة أصل السلف
+  // تحت 1140 بالكود (ensureEmployeeAdvanceLeafAccount) لا إلى resolveSeedableCode
+  // الذي قد يختار ابن عهدة آخر عند تعدد أبناء 1140 — وبالكود الموّت (الأب 1140)
+  // كان الحسم يسقط نصيًا على المصروف القديم 530001. الكود الصحيح الذي ضبطه
+  // المستخدم بنفسه (ورقة سلف أخرى صالحة) يُحترم ولا يُمس.
+  const sdRow = byKey.get("salary_deduction");
+  if (sdRow && sdRow.isSystem) {
+    const sdCode = sdRow.creditCode || "";
+    const sdValid = sdCode
+      ? resolveSeedableCode(sdCode, chart as SeedChartAccount[]) === sdCode
+      : false;
+    const sdUnder1140 = sdValid && sdCode.startsWith("1140");
+    const sdIsAdvanceLeaf = sdUnder1140
+      ? (
+          await tx.account.findFirst({
+            where: { code: sdCode, name: { contains: "سلف" } },
+            select: { id: true },
+          })
+        ) != null
+      : false;
+    if (!sdValid || (sdUnder1140 && !sdIsAdvanceLeaf)) {
+      const leaf = await ensureEmployeeAdvanceLeafAccount(tx);
+      if (leaf) {
+        const leafAcc = await tx.account.findUnique({ where: { id: leaf.id }, select: { code: true } });
+        if (leafAcc && leafAcc.code && leafAcc.code !== sdCode) {
+          await tx.postingRule.update({ where: { id: sdRow.id }, data: { creditCode: leafAcc.code } });
+          repaired++;
+        }
+      }
     }
   }
   return { created, repaired };
@@ -224,10 +257,42 @@ export async function insertVoucherJournal(
 
   // (جولة 4 — P0-1) ضمان الدليل القياسي قبل الترحيل: أي حساب قياسي ناقص يُبذر
   // idempotent قبل الحسم — فلا يسقط اسم مدمج على التسوية لغياب الدليل (درس RV/PV على TEST).
+  // (جولة 5 — P1-4) فشل البذر لم يعد صامتًا — استثناء مسجل بالتدقيق بسبب واضح.
   try {
     await ensureChartOfAccounts(tx);
-  } catch {
-    // البذر احتياط لا شرط — فشلها لا يمنع الحسم بالدليل الموجود
+  } catch (seedErr) {
+    await tx.auditLog
+      .create({
+        data: {
+          username: "النظام (آلي)",
+          action: "فشل بذر دليل الحسابات قبل الترحيل",
+          entityType: "journal_seed",
+          entityId: 0,
+          entityName: "ensureChartOfAccounts",
+          reason: seedErr instanceof Error ? seedErr.message : String(seedErr),
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  // (جولة 5 — P0-3-ج) إعادة حسم الأكواد الميتة وقت الترحيل — لا انتظار للدخول أو
+  // شاشة القواعد: كود مثبّت صار غير قابل للنشر (مثل دائن خصم الراتب 1140 الأب) يُعاد
+  // حسمه من الأزرق هنا فيستخدم في هذا القيد نفسه. الفشل لا يمنع الترحيل — يُسجل بالتدقيق.
+  try {
+    await ensurePostingRules(tx);
+  } catch (rulesErr) {
+    await tx.auditLog
+      .create({
+        data: {
+          username: "النظام (آلي)",
+          action: "فشل إعادة حسم قواعد الترحيل قبل النشر",
+          entityType: "journal_seed",
+          entityId: 0,
+          entityName: "ensurePostingRules",
+          reason: rulesErr instanceof Error ? rulesErr.message : String(rulesErr),
+        },
+      })
+      .catch(() => undefined);
   }
 
   const [chart, rulesMap] = await Promise.all([loadChartCandidates(tx), loadActiveRuleCodes(tx)]);

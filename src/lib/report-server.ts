@@ -1052,6 +1052,25 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     },
     orderBy: { id: "asc" },
   });
+  // (جولة 5 — P3-12) الجانب الدائن لعكسيات السندات (voucher_cancel/reversal) على حسابات
+  // المصروفات — كان 530001 يظهر سطر مذكرة رغم أن صافيه صفر (قيد قديم منشور وعكسيه غير
+  // مرئي للتقرير) — بالطرح يصبح الصافي صفرًا فيُخفى الصف ذو الحركة الصفرية.
+  const expenseReversalLines = await db.journalLine.findMany({
+    where: {
+      credit: { gt: 0 },
+      entry: {
+        status: { not: "cancelled" },
+        sourceType: { in: ["voucher_cancel", "reversal"] },
+        ...entryDateFilter,
+      },
+      account: { type: "expense", isActive: true },
+    },
+    include: {
+      entry: { select: { entryNo: true, entryDate: true, sourceId: true, sourceType: true } },
+      account: { select: { code: true, name: true, includeInProfitability: true } },
+    },
+    orderBy: { id: "asc" },
+  });
   const VOUCHER_SOURCES = new Set(VOUCHER_JOURNAL_SOURCES);
   const voucherIds = [...new Set(expenseLines.map((l) => (VOUCHER_SOURCES.has(l.entry.sourceType) ? l.entry.sourceId : null)).filter((x): x is number => x != null))];
   const payVouchers = voucherIds.length
@@ -1084,6 +1103,16 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     acc.count += 1;
     acc.total = r3(acc.total + Number(l.debit));
   }
+  // (جولة 5 — P3-12) طرح الدائن لعكسيات السندات على نفس الحسابات (الصافي الحقيقي)
+  for (const l of expenseReversalLines) {
+    if (l.entry.sourceId != null && skipVoucher.has(l.entry.sourceId)) continue;
+    const acc = ensureAcc(
+      `${l.account.code} — ${l.account.name}`,
+      l.account.includeInProfitability
+    );
+    acc.count += 1;
+    acc.total = r3(acc.total - Number(l.credit));
+  }
 
   // ملاحظات السلف (رد/خصم) تبقى أسطر مذكرة خارج المصروفات — سلف الموظفين الآن أصل 1140 (P0-3)
   const advWhere: Prisma.VoucherWhereInput = {
@@ -1107,7 +1136,9 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
 
   const heads = ["الحساب", "عدد السندات", "الإجمالي", "ضمن الربحية"];
   const rows: (string | number)[][] = [];
-  const sorted = [...byAccount.values()].sort((a, b) => b.total - a.total);
+  // (جولة 5 — P3-12) إخفاء الحسابات ذات الصافي الصفري المتقاعدة (مثل 530001 القديم
+  // بعد قيد إصلاح الجولة 4 المرتبط) — بلا حركة صافية فلا معنى لسطر مذكرة في التقرير
+  const sorted = [...byAccount.values()].filter((a) => Math.abs(a.total) > 0.001).sort((a, b) => b.total - a.total);
   let tTotal = 0;
   let tCount = 0;
   for (const a of sorted) {
@@ -1122,7 +1153,7 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     numberCols: [1, 2],
     accentRows: [],
     totals: { count: tCount, total: tTotal },
-    note: "الجوانب المدينة لحسابات المصروفات (شجرة 5xxx) من قيود السندات حصرًا — النقدية والالتزامات مستبعدة · المبالغ السالبة مذكرة سلف (أصل 1140)",
+    note: "الصافي (مدين − دائن العكسيات) لحسابات المصروفات (شجرة 5xxx) من قيود السندات وعكساتها حصرًا — النقدية والالتزامات مستبعدة · المبالغ السالبة مذكرة سلف (أصل 1140) · الحسابات ذات الصافي الصفري المتقاعدة مخفية (جولة 5 — P3-12)",
   };
 }
 
@@ -1436,7 +1467,10 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       const invoiced = invoicedByContract.get(f.id) ?? 0;
       const accruedCost = r3(subsTotal + otherPaid + laborCost + materialsCost);
       const accruedProfit = r3(invoiced - accruedCost);
-      const accruedMargin = invoiced > EPS ? r3((accruedProfit / invoiced) * 100) : 0;
+      // (جولة 5 — P3-13) هامش الاستحقاق بلا دلالة عندما يكون المفوتر شبه معدوم —
+      // كان يعطي أرقامًا ضخمة (−1993.75% لمفوتر 0.064) — عتبة مقام دنيا 1 د.ك تعرض «—»
+      const accruedMargin: number | string =
+        Math.abs(invoiced) >= 1 ? r3((accruedProfit / invoiced) * 100) : "—";
       if (accruedProfit < -EPS) accentRows.push(rows.length);
       rows.push([
         f.customerName,

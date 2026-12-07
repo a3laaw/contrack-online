@@ -84,8 +84,11 @@ export interface EmployeeForProvisions {
 }
 
 /**
- * قيد المخصصات المصاحب لاعتماد المسير (نفس تاريخه):
+ * قيد المخصصات المصاحب لاعتماد المسير — بتاريخ الاعتماد الفعلي (جولة 5 — P1-2):
  * مدين 5210 (∑ إجازات) + مدين 5211 (∑ نهاية خدمة) / دائن 2161 + دائن 2211.
+ * entryDate بارامتر إلزامي من المستدعي (تاريخ الاعتماد بتوقيت الكويت kwTodayStr) —
+ * وmonthEndDate تبقى لحساب سنوات الخدمة وحسابات المخصصات فقط لا لتأريخ القيد
+ * (كان القيد يُؤرش بنهاية الشهر فيولّد قيدًا مستقبليًا زائفًا لاعتماد تم يومه).
  * يُتخطى بصمت إن كانت الفئتان صفرًا — يعيد entryId أو null (يُخزن على batch.provisionEntryId).
  * اليوميون مستثنون (تُستقلى مكافأتهم عبر 5211 عند التسوية — حدود موثقة §7).
  */
@@ -98,6 +101,8 @@ export async function postPayrollProvisions(
     employees: EmployeeForProvisions[];
     actor: string;
     batchLabel: string;
+    /** (جولة 5 — P1-2) تاريخ قيد المخصصات = تاريخ الاعتماد الفعلي بتوقيت الكويت */
+    entryDate: string;
   }
 ): Promise<number | null> {
   const monthEnd = monthEndDate(params.month);
@@ -115,7 +120,8 @@ export async function postPayrollProvisions(
   if (totals.leave <= 0 && totals.eos <= 0) return null;
 
   const acc = await ensureHrAccounts(tx);
-  const entryDate = monthEnd;
+  // (جولة 5 — P1-2) تاريخ القيد من المستدعي (تاريخ الاعتماد) — monthEnd لحساب المخصصات فقط
+  const entryDate = params.entryDate;
   const acc5210 = await accountByCode(tx, "5210", "expense");
   if (!acc5210) throw new Error("حساب «رواتب وأجور» (5210) مطلوب لقيد المخصصات وغير موجود في الدليل");
   const lines: { accountId: number; debit: number; credit: number; description: string }[] = [];

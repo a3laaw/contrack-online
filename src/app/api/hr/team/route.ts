@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** POST: إضافة موظف — الاسم إلزامي، الرقم المدني 10 أرقام عند الإدخال، رقم وظيفي آلي من 1001 */
+/** POST: إضافة موظف — الاسم إلزامي، الرقم المدني الكويتي 12 رقمًا (السجل القديم 10 مقبول)، رقم وظيفي آلي من 1001 */
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_hr");
   if ("response" in guard) return guard.response;
@@ -71,7 +71,8 @@ export async function POST(req: NextRequest) {
   if (!name) return jsonError("اسم الموظف مطلوب");
 
   const civilId = String(body.civilId || "").trim();
-  if (civilId && !/^\d{10}$/.test(civilId)) return jsonError("الرقم المدني يجب أن يكون 10 أرقام");
+  if (civilId && !/^\d{12}$|^\d{10}$/.test(civilId))
+      return jsonError("الرقم المدني الكويتي 12 رقمًا — ويُقبل 10 أرقام للسجل القديم");
 
   const employeeType = String(body.employeeType || "internal");
   if (!EMPLOYEE_TYPE_VALUES.includes(employeeType)) return jsonError("نوع الموظف غير معروف");

@@ -8,7 +8,7 @@ import { computeNetDue, validateRetentionRate } from "@/lib/phase-a-core";
 import {
   buildInvoiceItems,
   buildBoqCumulativeSnapshots,
-  computeAdvanceRecoveryForContract,
+  computeInvoiceAdvanceRecoveryForContract,
   guardInvoiceBoqAvailability,
   postInvoiceIssueEntry,
 } from "@/lib/invoice-server";
@@ -254,8 +254,11 @@ export async function POST(req: NextRequest) {
           // المرحلة (أ) — المحتجز الفعلي + لقطة استرداد الدفعة المقدمة (محسوبة خادميًا داخل المعاملة)
           // ز2 — المسودة: بلا لقطة استرداد ولا لقطات تراكمي — تُجمّد كلها لحظة الاعتماد
           const retentionAmount = contractId ? r3((built.total * retentionRate) / 100) : 0;
+          // (جولة 5 — P0-1) اللقطة تشمل تصفية المقبوضات غير المُصفّاة على 2140 مع آلية advanceAmount
           const advanceRecovered =
-            contractId && !asDraft ? await computeAdvanceRecoveryForContract(tx, contractId, built.total) : 0;
+            contractId && !asDraft
+              ? await computeInvoiceAdvanceRecoveryForContract(tx, contractId, built.total, retentionAmount)
+              : 0;
           // ز1 — حارس المتاح لحظة الحقيقة داخل المعاملة (سباق متوازي يتراجع كليًا)
           let boqTxMap = new Map<number, number>();
           if (contractId) {

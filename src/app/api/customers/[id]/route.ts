@@ -55,6 +55,10 @@ export async function PATCH(req: NextRequest, { params }: P) {
     if (body[f] !== undefined) {
       const v = String(body[f]).trim();
       if (f === "name" && !v) return jsonError("اسم العميل مطلوب");
+      // (جولة 5 — P2-10) تحقق صيغة البريد عند التعديل أيضًا
+      if (f === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+        return jsonError("صيغة البريد الإلكتروني غير صالحة");
+      }
       data[f] = v;
     }
   }

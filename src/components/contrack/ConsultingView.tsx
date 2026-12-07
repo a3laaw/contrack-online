@@ -867,7 +867,7 @@ function EngineerDialog({
           </div>
           <div className="space-y-1.5">
             <Label>الرقم المدني</Label>
-            <Input value={form.civilId} onChange={set("civilId")} placeholder="10 أرقام" dir="ltr" inputMode="numeric" />
+            <Input value={form.civilId} onChange={set("civilId")} placeholder="12 رقمًا" dir="ltr" inputMode="numeric" maxLength={12} />
           </div>
           <div className="space-y-1.5">
             <Label>الجنسية</Label>

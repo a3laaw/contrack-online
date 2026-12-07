@@ -31,7 +31,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if (body.specialty !== undefined) data.specialty = String(body.specialty || "").trim();
   if (body.civilId !== undefined) {
     const civilId = String(body.civilId || "").trim();
-    if (civilId && !/^\d{10}$/.test(civilId)) return jsonError("الرقم المدني يجب أن يكون 10 أرقام");
+    if (civilId && !/^\d{12}$|^\d{10}$/.test(civilId))
+      return jsonError("الرقم المدني الكويتي 12 رقمًا — ويُقبل 10 أرقام للسجل القديم");
     data.civilId = civilId;
   }
   if (body.nationality !== undefined) data.nationality = String(body.nationality || "").trim();

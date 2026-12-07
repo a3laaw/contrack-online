@@ -10,8 +10,10 @@ export async function GET(req: NextRequest) {
   if ("response" in guard) return guard.response;
 
   const q = (req.nextUrl.searchParams.get("q") || "").trim();
+  // (جولة 5 — P1-6) عدّاد العقود يحسب فعليًا عقود العميل بأي حالة غير ملغاة
+  // (كان العدّ الكلي بلا فلتر ويقرأه الواجهة من مفتاح خاطئ فتظهر أصفار — دليل حي mg #28)
   const customers = await db.customer.findMany({
-    include: { _count: { select: { contracts: true } } },
+    include: { _count: { select: { contracts: { where: { status: { not: "ملغى" } } } } } },
     orderBy: { id: "desc" },
   });
   const nq = normalizeArabic(q);
@@ -51,10 +53,16 @@ export async function POST(req: NextRequest) {
   const name = String(body.name || "").trim();
   if (!name) return jsonError("اسم العميل مطلوب");
 
+  // (جولة 5 — P2-10) تحقق صيغة البريد في الخادم — كان يُخزن النص كما هو (دليل حي: «not-an-email»)
+  const email = String(body.email || "").trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return jsonError("صيغة البريد الإلكتروني غير صالحة");
+  }
+
   const data = {
     name,
     phone: String(body.phone || ""),
-    email: String(body.email || ""),
+    email,
     governorate: String(body.governorate || ""),
     area: String(body.area || ""),
     block: String(body.block || ""),

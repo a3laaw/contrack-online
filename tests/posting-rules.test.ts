@@ -145,8 +145,8 @@ describe("الافتراضي المدمج — مرآة منطق Task 105 حرف�
     expect(builtinDebitName("payment", { method: "", account: "", snapshot: "", partyType: "" })).toBe("مصروفات أخرى");
   });
 
-  test("دائن القبض بعقد: إيرادات العقود، وبلا عقد: العملاء", () => {
-    expect(builtinCreditName("receipt", { method: "", account: "", snapshot: "", partyType: "", hasContractId: true })).toBe("إيرادات العقود");
+  test("دائن القبض بعقد: دفعات مقدمة من العملاء (2140 — قرار المالك جولة 4)، وبلا عقد: العملاء", () => {
+    expect(builtinCreditName("receipt", { method: "", account: "", snapshot: "", partyType: "", hasContractId: true })).toBe("دفعات مقدمة من العملاء");
     expect(builtinCreditName("receipt", { method: "", account: "", snapshot: "", partyType: "", hasContractId: false })).toBe("العملاء");
   });
 

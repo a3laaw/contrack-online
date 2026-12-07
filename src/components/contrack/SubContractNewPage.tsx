@@ -39,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPost } from "./api";
 import { errMessage } from "./contrack-types";
+import { formatKWD } from "@/lib/format";
 import type { SubContractDetailResponse, SubContractorsResponse, User } from "./contrack-types";
 import {
   AddPlanFields,
@@ -83,6 +84,9 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
   // سيناريو المالك 2026-11 — الدفعة الأولى عند التعاقد: غير مربوطة بمرحلة، مستحقة فورًا
   const [dpOn, setDpOn] = React.useState(false);
   const [dpAmount, setDpAmount] = React.useState("");
+  // (جولة 5 — P0-8) تحذير تجاوز قيمة الباطن للرئيسي — إلزامي الإظهار والمتابعة بسبب مسجل
+  const [overInfo, setOverInfo] = React.useState<{ mainValue: number; subsTotal: number; excess: number } | null>(null);
+  const [overReason, setOverReason] = React.useState("");
 
   const contractorsQuery = useQuery<SubContractorsResponse>({
     queryKey: ["subcontractors", ""],
@@ -90,7 +94,7 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (overrideReason?: string) =>
       apiPost<SubContractDetailResponse>("/api/sub-contracts", {
         contractId,
         subcontractorId: Number(form.subcontractorId),
@@ -98,6 +102,8 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
         startDate: form.startDate,
         endDate: form.endDate,
         description: form.description.trim(),
+        // (جولة 5 — P0-8) سبب التجاوز يُمرر عند المتابعة من حوار التحذير — يُسجل بالتدقيق
+        ...(overrideReason ? { overrideReason } : {}),
         ...(dpOn && Number(dpAmount) > 0
           ? { downPayment: { amount: Number(dpAmount), dueDate: form.startDate || todayStr() } }
           : {}),
@@ -108,6 +114,8 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast({ title: "تم إنشاء عقد الباطن", description: "أُنشئ عقد الباطن — أضف البنود والخطة من الأقسام أدناه" });
       setForm({ subcontractorId: "", amount: "", startDate: todayStr(), endDate: "", description: "" });
+      setOverInfo(null);
+      setOverReason("");
       // POST /api/sub-contracts يعيد { subContract: { id } } — والاحتياط item?.id لأي شكل قديم
       const resAny = res as unknown as { subContract?: { id?: number }; item?: { id?: number } };
       const newId = resAny.subContract?.id ?? resAny.item?.id;
@@ -115,6 +123,16 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
     },
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) onAuthError();
+      // (جولة 5 — P0-8) 422 overContract — حوار التحذير الإلزامي بسبب مكتوب يُسجل بالتدقيق
+      if (e instanceof ApiError && e.status === 422 && e.body?.overContract) {
+        setOverInfo({
+          mainValue: Number(e.body.mainValue || 0),
+          subsTotal: Number(e.body.subsTotal || 0),
+          excess: Number(e.body.excess || 0),
+        });
+        setOverReason("");
+        return;
+      }
       toast({ variant: "destructive", title: "تعذر إنشاء عقد الباطن", description: errMessage(e) });
     },
   });
@@ -520,7 +538,7 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
                 <Button
                   className="h-9"
                   disabled={createMutation.isPending || !form.subcontractorId || !(Number(form.amount) > 0)}
-                  onClick={() => createMutation.mutate()}
+                  onClick={() => createMutation.mutate(undefined)}
                 >
                   {createMutation.isPending ? "جارٍ الإنشاء…" : "إنشاء"}
                 </Button>
@@ -529,6 +547,41 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
           </CardContent>
         </Card>
       </div>
+
+      {/* (جولة 5 — P0-8) تحذير تجاوز قيمة الباطن للرئيسي — إلزامي الإظهار والمتابعة بسبب مسجل بالتدقيق */}
+      <Dialog open={overInfo != null} onOpenChange={(o) => { if (!o) { setOverInfo(null); setOverReason(""); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>تحذير: تجاوز قيمة العقد الرئيسي</DialogTitle>
+            <DialogDescription>
+              إجمالي عقود الباطن سيصبح {formatKWD(overInfo?.subsTotal ?? 0)} بينما قيمة العقد الرئيسي الحالية {formatKWD(overInfo?.mainValue ?? 0)} — الفائض {formatKWD(overInfo?.excess ?? 0)}.
+              يمكنك المتابعة بقرار موثق بسبب مكتوب يُسجل في سجل التدقيق، أو تعديل القيمة.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="sub-over-reason">سبب التجاوز (إلزامي)</Label>
+            <Textarea
+              id="sub-over-reason"
+              value={overReason}
+              onChange={(e) => setOverReason(e.target.value)}
+              rows={3}
+              placeholder="اكتب سبب قبول تجاوز قيمة الباطن للرئيسي…"
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="h-9" onClick={() => { setOverInfo(null); setOverReason(""); }} disabled={createMutation.isPending}>
+              تعديل القيمة
+            </Button>
+            <Button
+              className="h-9"
+              disabled={!overReason.trim() || createMutation.isPending}
+              onClick={() => createMutation.mutate(overReason.trim())}
+            >
+              {createMutation.isPending ? "جارٍ الإنشاء…" : "متابعة بالتجاوز"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* حذف بيانات المقاول بخيارات (V5.8 — نافذة الخيارات المعتمدة) على مستوى الصفحة */}
       <SubDeleteDialog

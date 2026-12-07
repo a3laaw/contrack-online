@@ -9,6 +9,7 @@ import {
   isDateInOpenPeriod,
   LEGACY_ACCOUNT_MAP,
   migrateLegacyJournalRows,
+  LEGACY_ACCOUNT_MAP_NORM,
   normalizeMatchAr,
   periodKeyOf,
   resolveLegacyAccountName,
@@ -173,7 +174,9 @@ describe("الفترات المالية", () => {
 describe("normalizeMatchAr — تطبيع المطابقة", () => {
   test("يُوحد الهمزات والتاء المربوطة والألف المقصورة", () => {
     expect(normalizeMatchAr("مصروفات أخرى")).toBe("مصروفات اخري");
-    expect(normalizeMatchAr("العُهدة")).toBe("العهده");
+    // (جولة 5 — P0-3-ب) التطبيع يزيل «ال» التعريف من كل كلمة
+    expect(normalizeMatchAr("العُهدة")).toBe("عهده");
+    expect(normalizeMatchAr("سلف الموظفين")).toBe("سلف موظفين");
     expect(normalizeMatchAr("إيجار ى")).toBe("ايجار ي");
   });
 });
@@ -190,7 +193,9 @@ describe("resolveLegacyAccountName — حسم الأسماء القديمة", ()
     expect(resolveLegacyAccountName("العهد", CHART)).toBe(4);
     expect(resolveLegacyAccountName("رواتب", CHART)).toBe(6);
     expect(resolveLegacyAccountName("مصروفات أخرى", CHART)).toBe(8);
-    expect(LEGACY_ACCOUNT_MAP[normalizeMatchAr("إيرادات العقود")]).toBe("4100");
+    expect(LEGACY_ACCOUNT_MAP_NORM[normalizeMatchAr("إيرادات العقود")]).toBe("4100");
+    // (جولة 5 — P0-3-ب) المفاتيح تطبيع يزيل «ال» — «سلف الموظفين» و«سلف موظفين» ذات مفتاح
+    expect(LEGACY_ACCOUNT_MAP_NORM["سلف موظفين"]).toBe("1140");
   });
 
   test("أسماء مسارية قديمة تُحسم بمقاطعها الأعمق", () => {

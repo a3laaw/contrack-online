@@ -625,6 +625,12 @@ function VoucherJournalsSection({
               {j.sourceType === "voucher_cancel" && (
                 <Badge className="bg-status-danger-bg text-status-danger text-[10px]">عكس الإلغاء</Badge>
               )}
+              {/* (جولة 5 — P3-14) شارة الربط بالقيد الأصلي للعكسي المرتبط */}
+              {j.reversalOfId ? (
+                <Badge className="bg-muted text-muted-foreground text-[10px]" title={`القيد الأصلي رقم داخلي ${j.reversalOfId}`}>
+                  عكسي مرتبط
+                </Badge>
+              ) : null}
               {j.sourceType === "bank_fee_alloc" && (
                 <Badge className="bg-status-warn-bg text-status-warn text-[10px]">توزيع رسوم</Badge>
               )}

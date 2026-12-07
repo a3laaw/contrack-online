@@ -245,6 +245,26 @@ export async function PATCH(req: NextRequest, { params }: P) {
 
   if (Object.keys(data).length === 0) return jsonError("لا توجد بيانات للتعديل");
 
+  // (جولة 5 — P0-7) فرض ترتيب المسار الإجباري من الخادم: لا إنهاء ولا تخطي مرحلة
+  // من المستوى الأول قبل إتمام أو تخطي كل ما قبلها (manualPath=false) — كان الخادم
+  // يقبل endDate لأي مرحلة حتى على مسار لم تبدأ أي مرحلة منه (دليل حي CON-0003).
+  // إعادة الفتح (مسح endDate) ومسح التخطي لا يقيدان — فتح ما أُغلق ليس خرقًا للترتيب.
+  if ((finishDate || skipping) && !contract.manualPath && stage.level === 1) {
+    const l1 = await db.contractStage.findMany({
+      where: { contractId, level: 1 },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    });
+    const idx = l1.findIndex((s) => s.id === stage.id);
+    if (idx > 0) {
+      const blocker = l1.slice(0, idx).find((s) => !s.endDate && !s.isSkipped);
+      if (blocker) {
+        return jsonError(
+          `المسار إجباري — لا يمكن إنهاء أو تخطي «${stage.name}» قبل إتمام أو تخطي «${blocker.name}» السابقة`
+        );
+      }
+    }
+  }
+
   await db.$transaction(async (tx) => {
     await tx.contractStage.update({ where: { id: stageId }, data });
 

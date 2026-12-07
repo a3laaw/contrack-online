@@ -51,7 +51,8 @@ export async function POST(req: NextRequest) {
   if (!name) return jsonError("اسم المهندس مطلوب");
 
   const civilId = String(body.civilId || "").trim();
-  if (civilId && !/^\d{10}$/.test(civilId)) return jsonError("الرقم المدني يجب أن يكون 10 أرقام");
+  if (civilId && !/^\d{12}$|^\d{10}$/.test(civilId))
+      return jsonError("الرقم المدني الكويتي 12 رقمًا — ويُقبل 10 أرقام للسجل القديم");
 
   const licenseExpiry = body.licenseExpiry ? parseDay(body.licenseExpiry) : "";
   if (body.licenseExpiry && !licenseExpiry) return jsonError("تاريخ انتهاء الترخيص غير صالح");

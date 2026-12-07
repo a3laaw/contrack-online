@@ -83,6 +83,8 @@ export async function POST(req: NextRequest, { params }: P) {
         );
 
         // 2) HR-2 — قيد المخصصات المصاحب (يُتخطى بصمت إن كانت الفئات صفرًا — §7)
+        // (جولة 5 — P1-2) تاريخ القيد = تاريخ الاعتماد الفعلي (entryDate من kwTodayStr أعلاه)
+        // لا نهاية الشهر — كقيد الاعتماد نفسه وسندات SD.
         const provisionEntryId = await postPayrollProvisions(tx, {
           batchId: batch.id,
           month: batch.month,
@@ -90,6 +92,7 @@ export async function POST(req: NextRequest, { params }: P) {
           employees: employeesForProvisions,
           actor,
           batchLabel,
+          entryDate,
         });
 
         // 3) سندات SD لخصم السلف — الطرفان مثبتان صراحةً: مدين 2160 / دائن حساب السلف الفعلي

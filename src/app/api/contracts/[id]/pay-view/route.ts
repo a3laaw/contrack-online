@@ -39,6 +39,11 @@ export async function GET(req: NextRequest, { params }: P) {
   const manualDone = stages.filter((s) => s.endDate || s.isSkipped).length;
   const manualTotal = stages.length;
   const manualPct = manualTotal ? Math.round((manualDone * 100) / manualTotal) : 0;
+  // (جولة 5 — P0-7) «اكتمل المسار» فقط عندما تكون كل مراحل المستوى الأول منتهية
+  // فعلًا (نهاية أو تخطٍ) — كان اكتمال المسار يُستنتج من خلو currentStageName
+  // وهو يخلو أيضًا عندما لم تبدأ أي مرحلة (دليل حي CON-0003: «اكتمل المسار ✓»
+  // على مسار بلا حركة).
+  const pathComplete = manualTotal > 0 && manualDone === manualTotal;
 
   // ② كتلة العميل: مستحق = المبالغ المحركة فعليًا (triggered) · مسدَّد = التغطية
   const clientLines = core.computed.lines.map((l) => ({
@@ -268,6 +273,7 @@ export async function GET(req: NextRequest, { params }: P) {
     manualPath: core.contract.manualPath,
     manual: { done: manualDone, total: manualTotal, pct: manualPct },
     currentStageName,
+    pathComplete,
     client: { lines: clientLines, due: clientDue, collected: clientCollected, remaining: Math.max(0, r3(clientDue - clientCollected)) },
     blocks,
     freeClientIds,

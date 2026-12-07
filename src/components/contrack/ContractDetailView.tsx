@@ -2193,12 +2193,18 @@ function FollowupPanelCompact({
 
   const payPctOf = React.useMemo(() => new Map(stages.map((s) => [s.id, Number(s.payPct || 0)])), [stages]);
 
+  // (جولة 5 — P0-7) «اكتمل المسار» فقط عندما كل مراحل المسار منتهية/مخطاة —
+  // خلو cur يخلو أيضًا على مسار لم تبدأ أي مرحلة منه (دليل حي CON-0003)
+  const pathAllEnded = path.length > 0 && path.every((p) => p.state === "done" || p.state === "skip");
+
   const counterText = manualPath
     ? `🔧 العقد على المسار اليدوي: علّم أي مرحلة من أي تصنيف — المنجز ${manual?.done ?? 0} من ${manual?.total ?? 0}.`
     : cur === null
       ? path.length === 0
         ? "لا مسار مراحل لهذا العقد."
-        : "اكتمل مسار المراحل لهذه المعاملة."
+        : pathAllEnded
+          ? "اكتمل مسار المراحل لهذه المعاملة."
+          : "لم تبدأ المراحل بعد — ابدأ أول مرحلة من المسار."
       : state === "over"
         ? `🔴 متأخر: مر عليها ${cur.daysIn} يومًا (المتوقع ${cur.expectedDays}) — تجاوز ${cur.daysIn - cur.expectedDays} يوم`
         : state === "near"
@@ -2400,7 +2406,11 @@ function FollowupPanelCompact({
                 </span>
               )}
               <span className="text-sm font-bold">
-                {cur ? `${pathPrefix(manualPath)}${cur.name}` : "اكتمل المسار ✓"}
+                {cur
+                  ? `${pathPrefix(manualPath)}${cur.name}`
+                  : path.length > 0 && path.every((p) => p.state === "done" || p.state === "skip")
+                    ? "اكتمل المسار ✓"
+                    : "لم تبدأ المراحل بعد"}
               </span>
             </span>
           </CardTitle>
@@ -2857,10 +2867,16 @@ function PayPage({
   onNewSub: () => void;
 }) {
   const m = payView;
+  // (جولة 5 — P0-7) «اكتمل المسار ✓» بشرط الاكتمال الحقيقي (pathComplete من الخادم) —
+  // لا عرضه على مسار لم تبدأ أي مرحلة منه (كان يُستنتج من خلو currentStageName)
   const modeText = m
     ? m.manualPath
       ? `🔧 مسار يدوي — المنجز ${m.manual.done} من ${m.manual.total} · ${m.manual.pct}٪`
-      : `📏 مسار إجباري — الحالية: ${m.currentStageName || "اكتمل المسار ✓"}`
+      : m.pathComplete
+        ? "📏 مسار إجباري — اكتمل المسار ✓"
+        : m.currentStageName
+          ? `📏 مسار إجباري — الحالية: ${m.currentStageName}`
+          : "📏 مسار إجباري — لم تبدأ المراحل بعد"
     : "";
   // النوت الصغير — آخر ملاحظة على المعاملة (V5.9)
   const lastNote = (m?.client.lines ?? []).filter((l) => (l.notes || "").trim()).slice(-1)[0]?.notes || "";

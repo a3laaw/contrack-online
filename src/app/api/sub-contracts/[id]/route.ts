@@ -1,8 +1,8 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
-import { r3 } from "@/lib/contrack-core";
+import { contractCurrentValue, EPS, r3 } from "@/lib/contrack-core";
 import {
   CLAIM_BLOCK_STATUSES,
   cancelVoucherTx,
@@ -125,10 +125,49 @@ export async function PATCH(req: NextRequest, { params }: P) {
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const data: Prisma.SubContractUpdateInput = {};
+  let newAmount: number | null = null;
   if (body.amount !== undefined) {
     const amount = Number(body.amount);
     if (!Number.isFinite(amount) || !(amount > 0)) return jsonError("قيمة عقد الباطن يجب أن تكون أكبر من صفر");
+    newAmount = amount;
     data.amount = amount;
+  }
+
+  // (جولة 5 — P0-8) تحذير التجاوز عند تعديل القيمة — نفس منطق الإنشاء: رفض 422
+  // بلا «سبب التجاوز»، وتمر مع تسجيل السبب بالتدقيق.
+  let subOverReason = "";
+  if (newAmount != null) {
+    const contract = await db.contract.findUnique({ where: { id: sc.contractId }, select: { amount: true } });
+    if (contract) {
+      const mainAddendums = await db.addendum.findMany({
+        where: { contractId: sc.contractId, status: "معتمد" },
+        select: { amountAdd: true, amountDeduct: true },
+      });
+      const mainValue = contractCurrentValue(
+        r3(Number(contract.amount)),
+        mainAddendums.map((a) => ({ status: "معتمد", amountAdd: Number(a.amountAdd), amountDeduct: Number(a.amountDeduct) }))
+      );
+      const othersAgg = await db.subContract.aggregate({
+        where: { contractId: sc.contractId, status: { notIn: ["ملغى", "ملغي"] }, id: { not: id } },
+        _sum: { amount: true },
+      });
+      const subsTotalWithNew = r3(Number(othersAgg._sum.amount || 0) + newAmount);
+      if (subsTotalWithNew > r3(mainValue + EPS)) {
+        subOverReason = String(body.overrideReason || "").trim();
+        if (!subOverReason) {
+          return NextResponse.json(
+            {
+              error: `إجمالي عقود الباطن (${subsTotalWithNew} د.ك) يتجاوز قيمة العقد الرئيسي الحالية (${r3(mainValue)} د.ك) — أكمل «سبب التجاوز» للمتابعة`,
+              overContract: true,
+              mainValue: r3(mainValue),
+              subsTotal: subsTotalWithNew,
+              excess: r3(subsTotalWithNew - mainValue),
+            },
+            { status: 422 }
+          );
+        }
+      }
+    }
   }
   if (body.startDate !== undefined) data.startDate = parseDay(body.startDate);
   if (body.endDate !== undefined) data.endDate = parseDay(body.endDate);
@@ -182,6 +221,17 @@ export async function PATCH(req: NextRequest, { params }: P) {
         entityId: id,
         entityName: `باطن ${id}`,
       });
+      // (جولة 5 — P0-8) تجاوز قيمة الباطن للرئيسي بعد التعديل — سبب مسجل بالتدقيق
+      if (subOverReason) {
+        await audit(tx, {
+          username: guard.user.username,
+          action: "تجاوز قيمة العقد",
+          entityType: "sub_contract",
+          entityId: id,
+          entityName: `باطن ${id}`,
+          reason: subOverReason,
+        });
+      }
     }
   });
   return ok({ updated: true });

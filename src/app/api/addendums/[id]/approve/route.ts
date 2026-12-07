@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { AddendumError, approveAddendumTx } from "@/lib/addendum-server";
+import { contractCurrentValue, r3 } from "@/lib/contrack-core";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -49,8 +50,29 @@ export async function POST(req: NextRequest, { params }: P) {
         oldStatus: "مسودة",
         newStatus: "معتمد",
       });
-      return { ...res, hadSignedSignature: Boolean(signedSig) };
+      return { ...res, hadSignedSignature: Boolean(signedSig), contractId: add?.contractId ?? null };
     });
+    // (جولة 5 — P1-9) حساب فرق خطة الدفعات بعد الاعتماد — خارج المعاملة (قراءة فقط):
+    // القيمة الحالية بعد الاعتماد (الملحق أصبح معتمدًا فيدخل في الحساب) مقابل مجموع الخطة
+    let planGapInfo = { gap: 0, planTotal: 0, newValueAfter: 0 };
+    if (result.clientNet > 0) {
+      const cid = result.contractId ?? 0;
+      if (cid) {
+        const [contractRow, addRows, planAgg] = await Promise.all([
+          db.contract.findUnique({ where: { id: cid }, select: { amount: true } }),
+          db.addendum.findMany({ where: { contractId: cid, status: "معتمد" }, select: { amountAdd: true, amountDeduct: true } }),
+          db.paymentPlanItem.aggregate({ where: { contractId: cid }, _sum: { amount: true } }),
+        ]);
+        if (contractRow) {
+          const valueAfter = contractCurrentValue(
+            r3(Number(contractRow.amount)),
+            addRows.map((a) => ({ status: "معتمد", amountAdd: Number(a.amountAdd), amountDeduct: Number(a.amountDeduct) }))
+          );
+          const planTotal = r3(Number(planAgg._sum.amount || 0));
+          planGapInfo = { gap: r3(Math.max(0, valueAfter - planTotal)), planTotal, newValueAfter: valueAfter };
+        }
+      }
+    }
     return ok({
       approved: true,
       hadSignedSignature: result.hadSignedSignature === true,
@@ -63,6 +85,12 @@ export async function POST(req: NextRequest, { params }: P) {
         clientDeduct: result.clientDeduct,
         net: result.clientNet,
       },
+      // (جولة 5 — P1-9) فرق خطة الدفعات بعد أمر تغييري يرفع القيمة: خطة العميل
+      // بقيت على القديم (دليل حي CON-0003: قيمة 25,500 وخطة 25,000 بلا تنبيه) —
+      // الفرق يعود للواجهة للتنبيه الإلزامي وإتاحة توزيعه على دفعة قائمة أو جديدة.
+      planGap: planGapInfo.gap,
+      planTotal: planGapInfo.planTotal,
+      newValueAfter: planGapInfo.newValueAfter,
     });
   } catch (e) {
     if (e instanceof AddendumError) return jsonError(e.message, e.status);

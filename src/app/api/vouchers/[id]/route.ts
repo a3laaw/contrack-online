@@ -143,6 +143,8 @@ export async function GET(req: NextRequest, { params }: P) {
         description: j.description,
         status: j.status,
         sourceType: j.sourceType,
+        // (جولة 5 — P3-14) ربط العكسي بأصلها متاح في واجهة السند أيضًا
+        reversalOfId: j.reversalOfId,
         amount: Number(j.lines.reduce((s, l) => s + Number(l.debit), 0)),
         lines: j.lines.map((l) => ({
           accountCode: l.account.code,

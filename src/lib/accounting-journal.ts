@@ -150,14 +150,24 @@ export function isDateInOpenPeriod(periodStatuses: Map<string, string>, date: st
 
 // ==================== تطبيع أسماء الحسابات ====================
 
-/** تطبيع المطابقة العربية — أخف من normalizeArabic الرسمي ويكفي لحسم الأسماء */
+/**
+ * تطبيع المطابقة العربية — أخف من normalizeArabic الرسمي ويكفي لحسم الأسماء.
+ * (جولة 5 — P0-3-ب): إزالة «ال» التعريف من بداية كل كلمة — تُطبق على طرفَي
+ * المطابقة (المدخل وأسماء الدليل ومفاتيح الخريطة الثابتة) فلا تفوتها الألف واللام:
+ * «سلف الموظفين» و«سلف موظفين» يطبّعان إلى ذات المصطلح.
+ */
 export function normalizeMatchAr(s: string): string {
-  return (s || "")
+  const base = (s || "")
     .replace(/[\u064B-\u065F\u0670]/g, "")
     .replace(/[أإآ]/g, "ا")
     .replace(/ى/g, "ي")
     .replace(/ة/g, "ه")
     .replace(/\s+/g, " ")
+    .trim();
+  return base
+    .split(" ")
+    .map((w) => (w.length > 2 && w.startsWith("ال") ? w.slice(2) : w))
+    .join(" ")
     .trim();
 }
 
@@ -208,6 +218,28 @@ export const LEGACY_ACCOUNT_MAP: Record<string, string> = {
   "محتجزات الباطن": "2122",
 };
 
+/**
+ * الخريطة الثابتة بمفاتيح مطبّعة بنفس normalizeMatchAr (جولة 5 — P0-3-ب):
+ * البحث عنها يمر بالمطبّع نفسه فلا يفوتها «ال» التعريف ولا تطبيع آخر.
+ * المفاتيح المكررة بعد التطبيع تحمل الكود ذاته («صندوق/الصندوق» ⇒ 1111) فلا تعارض.
+ */
+export const LEGACY_ACCOUNT_MAP_NORM: Record<string, string> = (() => {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(LEGACY_ACCOUNT_MAP)) {
+    out[normalizeMatchAr(k)] = v;
+  }
+  return out;
+})();
+
+/**
+ * مصطلح سلف الموظفين (جولة 5 — P0-3-أ): يُحسم بالكود عبر ورقة أصل تحت 1140 حصرًا —
+ * مطابقته الجزئية محرّمة لأن الحساب المصروفي القديم 530001 «سلف موظفين / قرض راتب»
+ * يحوي المصطلح وقد يُختار وحيدًا فيسقط الدائن على مصروف بدل الأصل.
+ */
+export function isEmployeeAdvanceTerm(term: string): boolean {
+  return term.startsWith("سلف") && term.includes("موظف");
+}
+
 export interface AccountResolveCandidate {
   id: number;
   code: string;
@@ -234,11 +266,15 @@ export function resolveLegacyAccountName(
     if (!term) return null;
     const exact = pool.find((a) => normalizeMatchAr(a.name) === term);
     if (exact) return exact.id;
-    const byMap = LEGACY_ACCOUNT_MAP[term];
+    // (جولة 5 — P0-3-أ) مصطلح سلف الموظفين: التام/الخريطة فقط — لا تضمين جزئي
+    // (يحمي من 530001 «سلف موظفين / قرض راتب» ومن أي ابن عهدة مشابه الاسم)
+    const employeeAdvance = isEmployeeAdvanceTerm(term);
+    const byMap = LEGACY_ACCOUNT_MAP_NORM[term];
     if (byMap) {
       const byCode = pool.find((a) => a.code === byMap);
       if (byCode) return byCode.id;
     }
+    if (employeeAdvance) return null; // الباقي لضمان الورقة بالكود (ensureStandardAccountForName)
     const partials = pool.filter((a) => {
       const an = normalizeMatchAr(a.name);
       return an.length >= 3 && (an.includes(term) || term.includes(an));

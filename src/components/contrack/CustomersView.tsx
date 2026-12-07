@@ -209,7 +209,8 @@ export function CustomersView({
                       {c.phone || "—"}
                     </TableCell>
                     <TableCell className="text-center tabular-nums">
-                      {c._count?.contracts ?? 0}
+                      {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية (كانت من _count غير المرسل فتظهر 0) */}
+                      {c.contractsCount ?? 0}
                     </TableCell>
                     {manager && (
                       <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
@@ -248,7 +249,8 @@ export function CustomersView({
                   </div>
                   <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink tabular-nums">
-                      {c._count?.contracts ?? 0} عقد
+                      {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية */}
+                      {c.contractsCount ?? 0} عقد
                     </span>
                     {manager && (
                       <>

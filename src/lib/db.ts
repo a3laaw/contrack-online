@@ -54,6 +54,9 @@ const TENANT_MODELS = new Set<string>([
   "stageNote", "txMessage",
   // Task 102 — المحاسبة الكاملة: دليل الحسابات لكل شركة
   "account",
+  // جولة 5 — P0-3: قواعد الترحيل لكل شركة (كانت خارج الحجب فتقرأ ensurePostingRules
+  // صفوف كل الشركات وتُصلح صفوف شركة أخرى — درس T111 بنفس القاعدة)
+  "postingRule",
   // Task 104 — نواة القيد المزدوج: الأستاذ العام والفترات المالية
   "journalLine", "fiscalYear", "fiscalPeriod",
   // Task 109 — سجل الإقفالات السنوية الموثق

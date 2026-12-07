@@ -86,13 +86,15 @@ describe("planItemAlert — دفعات الخطة (main_window.py:287-292)", () 
   });
   test("المستحقة خلال أيام كهرمانية بلا عقد بين قوسين", () => {
     const a = planItemAlert({ title: "دفعة أولى", customerName: "عميل", contractNumber: "CON-0003", remaining: 1250.5, daysDiff: 3 });
-    expect(a.text).toBe("📆 دفعة تستحق خلال 3 يوم: «دفعة أولى» · عميل (1,250.500)");
+    // (م6-ب) الصياغة المعتمدة: «مستحق خلال N يوم» بدل «تستحق خلال»
+    expect(a.text).toBe("📆 دفعة مستحق خلال 3 يوم: «دفعة أولى» · عميل (1,250.500)");
     expect(a.color).toBe("warn");
     expect(a.age).toBe(0);
   });
   test("اليوم نفسه (days_diff=0) يدخل فرع «تستحق خلال 0 يوم»", () => {
     const a = planItemAlert({ title: "ت", customerName: "ع", contractNumber: "C", remaining: 1, daysDiff: 0 });
-    expect(a.text).toContain("تستحق خلال 0 يوم");
+    // (م6-ب) اليوم نفسه = «مستحق اليوم» لا «تستحق خلال 0 يوم»
+    expect(a.text).toContain("مستحق اليوم");
   });
 });
 

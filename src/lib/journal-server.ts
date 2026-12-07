@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import {
   buildReversalLines,
   isDateInOpenPeriod,
-  LEGACY_ACCOUNT_MAP,
+  isEmployeeAdvanceTerm,
+  LEGACY_ACCOUNT_MAP_NORM,
   migrateLegacyJournalRows,
   normalizeMatchAr,
   resolveLegacyAccountName,
@@ -267,22 +268,155 @@ export async function ensureAccountByCode(
 }
 
 /**
+ * ضمان ورقة أصل السلف «سلف الموظفين» تحت العقدة 1140 (جولة 5 — P0-3-أ):
+ * نمط «صندوق» معمم — الاسم المدمج للسلف يُحسم بالكود لا بالمطابقة النصية
+ * (كانت تسقط نصيًا على المصروف القديم 530001 «سلف موظفين / قرض راتب»).
+ * idempotent: الورقة النشطة القابلة للنشر تُعاد كما هي، وإلا تُنشأ تحت 1140
+ * (والأب يتحول لفرع غير قابل للنشر) بنفس مواصفة ensureEmployeeAdvanceAccount —
+ * مكتملة هنا ذاتيًا لتفادي دورة الاستيراد مع custody-server.
+ * أي فشل يُسجل بالتدقيق ويعيد null — لا يكسر مسار الترحيل (جولة 5 — P1-4).
+ */
+export async function ensureEmployeeAdvanceLeafAccount(
+  tx: DbClient
+): Promise<{ id: number; name: string } | null> {
+  try {
+    const leafName = "سلف الموظفين";
+    const parent = await tx.account.findFirst({
+      where: { code: "1140" },
+      select: { id: true, name: true, type: true, isLeaf: true, allowPosting: true },
+    });
+    if (!parent) {
+      // دليل بلا عقدة 1140 — أنشئ العقدة والورقة معًا
+      const createdParent = await tx.account.create({
+        data: {
+          code: "1140",
+          name: "عُهد وسلف الموظفين",
+          type: "asset",
+          nature: "debit",
+          isLeaf: false,
+          allowPosting: false,
+          isActive: true,
+          isSystem: true,
+          notes: "عقدة العُهد وسلف الموظفين — أُنشئت آليًا عند الحسم (جولة 5 — P0-3)",
+        },
+      });
+      const createdLeaf = await tx.account.create({
+        data: {
+          code: "114001",
+          name: leafName,
+          type: "asset",
+          nature: "debit",
+          parentId: createdParent.id,
+          isLeaf: true,
+          allowPosting: true,
+          isActive: true,
+          isSystem: false,
+          includeInProfitability: false,
+          notes: "أصل سلف الموظفين — يُضمن آليًا عند الحسم بالاسم (جولة 5 — P0-3)",
+        },
+      });
+      return { id: createdLeaf.id, name: createdLeaf.name };
+    }
+    // ابن أصل سلف موجود ونشط وقابل للنشر — الأولوية له
+    const child = await tx.account.findFirst({
+      where: { parentId: parent.id, isActive: true, type: "asset", name: { contains: "سلف" } },
+      orderBy: { id: "asc" },
+      select: { id: true, name: true, allowPosting: true },
+    });
+    if (child && child.allowPosting) return { id: child.id, name: child.name };
+    const exact = await tx.account.findFirst({
+      where: { parentId: parent.id, name: leafName, isActive: true },
+      select: { id: true, name: true, allowPosting: true },
+    });
+    if (exact && exact.allowPosting) return { id: exact.id, name: exact.name };
+    if (parent.isLeaf || parent.allowPosting) {
+      await tx.account.update({ where: { id: parent.id }, data: { isLeaf: false, allowPosting: false } });
+    }
+    const children = await tx.account.findMany({ where: { parentId: parent.id }, select: { code: true } });
+    const taken = new Set(children.map((c) => c.code));
+    let i = 1;
+    let childCode = "114001";
+    while (taken.has(childCode)) {
+      i += 1;
+      childCode = `1140${String(i).padStart(2, "0")}`;
+    }
+    const createdLeaf = await tx.account.create({
+      data: {
+        code: childCode,
+        name: leafName,
+        type: "asset",
+        nature: "debit",
+        parentId: parent.id,
+        isLeaf: true,
+        allowPosting: true,
+        isActive: true,
+        isSystem: false,
+        includeInProfitability: false,
+        notes: "أصل سلف الموظفين — يُضمن آليًا عند الحسم بالاسم (جولة 5 — P0-3)",
+      },
+    });
+    return { id: createdLeaf.id, name: createdLeaf.name };
+  } catch (e) {
+    // (جولة 5 — P1-4): فشل الضمان لا يمر صامتًا — استثناء مسجل بسبب واضح
+    await tx.auditLog
+      .create({
+        data: {
+          username: "النظام (آلي)",
+          action: "فشل ضمان حساب أصل السلف",
+          entityType: "journal_seed",
+          entityId: 0,
+          entityName: "سلف الموظفين (1140)",
+          reason: e instanceof Error ? e.message : String(e),
+        },
+      })
+      .catch(() => undefined);
+    return null;
+  }
+}
+
+/**
  * ضمان الحساب القياسي لاسم مدمج فشل حسمه النصي (جولة 4 — P0-1):
  * أسماء النقد العامة توحَّد أولًا («الصندوق TEST» ⇒ 1111) ثم الخريطة الثابتة بالكود.
+ * (جولة 5 — P0-3-أ): أسماء سلف الموظفين تُحسم بالكود عبر ورقة أصل تحت 1140 —
+ * مثل معالجة «صندوق» — لا بالمطابقة النصية التي قد تجد المصروف القديم 530001.
  * يعيد null إن لم يكن الاسم من الأسماء القياسية — والمستدعي يسجل استثناء التسوية.
+ * (جولة 5 — P1-4): أي فشل في الضمان يُسجل بالتدقيق — لا فشل صامت.
  */
 async function ensureStandardAccountForName(tx: DbClient, rawName: string): Promise<number | null> {
   const norm = normalizeMatchAr(rawName);
   if (!norm) return null;
+  // (جولة 5 — P0-3-أ) سلف الموظفين بالكود: ورقة أصل تحت 1140 حصرًا
+  if (isEmployeeAdvanceTerm(norm)) {
+    const leaf = await ensureEmployeeAdvanceLeafAccount(tx);
+    if (leaf) return leaf.id;
+  }
   // توحيد حساب النقدية الافتراضي (م11): أي اسم يحوي صندوق/نقد ⇒ 1111، وبنك ⇒ 1112
   const term = norm.includes("صندوق") || norm.includes("نقد")
     ? "صندوق"
     : norm.includes("بنك")
       ? "بنك"
       : norm;
-  const code = LEGACY_ACCOUNT_MAP[term];
+  const code = LEGACY_ACCOUNT_MAP_NORM[term];
   if (!code) return null;
-  return ensureAccountByCode(tx, code, term);
+  try {
+    return await ensureAccountByCode(tx, code, term);
+  } catch (ensureErr) {
+    // (جولة 5 — P1-4): فشل ضمان الحساب القياسي يُسجل بالتدقيق ولا يكسر الترحيل —
+    // يعيد null فيسقط الحسم على استثناء التسوية المسجل في resolveNamedSide
+    await tx.auditLog
+      .create({
+        data: {
+          username: "النظام (آلي)",
+          action: "فشل ضمان الحساب القياسي بالكود",
+          entityType: "journal_seed",
+          entityId: 0,
+          entityName: `${term} → ${code}`,
+          reason: ensureErr instanceof Error ? ensureErr.message : String(ensureErr),
+        },
+      })
+      .catch(() => undefined);
+    return null;
+  }
 }
 
 /**

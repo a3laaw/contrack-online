@@ -342,8 +342,13 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
   const [cancelReason, setCancelReason] = React.useState("");
   const [approveError, setApproveError] = React.useState("");
 
+  // (جولة 5 — P1-9) فرق خطة الدفعات بعد اعتماد أمر تغييري يرفع القيمة — تنبيه إلزامي + توزيع
+  const [planGapInfo, setPlanGapInfo] = React.useState<{ gap: number; planTotal: number; newValueAfter: number; addendumNumber: string } | null>(null);
+  const [gapLineId, setGapLineId] = React.useState("");
+
   const approveMutation = useMutation({
-    mutationFn: (id: number) => apiPost<{ item: AddendumRow; hadSignedSignature?: boolean }>(`/api/addendums/${id}/approve`),
+    mutationFn: (id: number) =>
+      apiPost<{ item: AddendumRow; hadSignedSignature?: boolean; planGap?: number; planTotal?: number; newValueAfter?: number; addendum?: { addendumNumber?: string } }>(`/api/addendums/${id}/approve`),
     onSuccess: (_res, id) => {
       invalidate();
       qc.invalidateQueries({ queryKey: ["addendum", id] });
@@ -357,6 +362,17 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
           ? "طُبقت أجزاؤه وتغيّرت القيمة الحالية — والتوقيع الإلكتروني السابق أصبح غير سارٍ (يتطلب إعادة توقيع)"
           : "طُبقت أجزاؤه وتغيّرت القيمة الحالية للعقد",
       });
+      // (جولة 5 — P1-9) تنبيه إلزامي: خطة الدفعات لا تغطي القيمة الجديدة — مع فرق المبلغ
+      const gap = Number(_res?.planGap ?? 0);
+      if (gap > 0.001) {
+        setPlanGapInfo({
+          gap,
+          planTotal: Number(_res?.planTotal ?? 0),
+          newValueAfter: Number(_res?.newValueAfter ?? 0),
+          addendumNumber: String(_res?.addendum?.addendumNumber ?? ""),
+        });
+        setGapLineId("");
+      }
     },
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) onAuthError();
@@ -386,6 +402,44 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) onAuthError();
       toast({ variant: "destructive", title: "تعذر إلغاء الملحق", description: errMessage(e) });
+    },
+  });
+
+  // (جولة 5 — P1-9) توزيع فرق خطة الدفعات: دفعة جديدة بالفرق أو إضافة الفرق لدفعة قائمة
+  const addGapPaymentMutation = useMutation({
+    mutationFn: () =>
+      apiPost<{ item?: unknown }>(`/api/contracts/${contractId}/plan`, {
+        title: `فرق ${planGapInfo?.addendumNumber || "أمر تغييري"}`,
+        amount: planGapInfo?.gap ?? 0,
+        dueDate: todayStr(),
+      }),
+    onSuccess: () => {
+      invalidate();
+      setPlanGapInfo(null);
+      toast({ title: "أُضيفت دفعة بالفرق", description: `أُضيف ${formatKWD(planGapInfo?.gap ?? 0)} إلى خطة الدفعات` });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) onAuthError();
+      toast({ variant: "destructive", title: "تعذر إضافة الدفعة", description: errMessage(e) });
+    },
+  });
+
+  const patchGapLineMutation = useMutation({
+    mutationFn: () => {
+      const line = (contract.plan ?? []).find((p) => String(p.id) === gapLineId);
+      const lineAmount = Number(line?.amount ?? 0);
+      return apiPatch<{ updated?: boolean }>(`/api/contracts/${contractId}/plan/${gapLineId}`, {
+        amount: round3(lineAmount + (planGapInfo?.gap ?? 0)),
+      });
+    },
+    onSuccess: () => {
+      invalidate();
+      setPlanGapInfo(null);
+      toast({ title: "وُزّع الفرق على الدفعة", description: `أُضيف ${formatKWD(planGapInfo?.gap ?? 0)} إلى الدفعة المختارة` });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) onAuthError();
+      toast({ variant: "destructive", title: "تعذر توزيع الفرق", description: errMessage(e) });
     },
   });
 
@@ -1064,6 +1118,57 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ===== (جولة 5 — P1-9) تنبيه خطة الدفعات بعد أمر تغييري يرفع القيمة — توزيع الفرق ===== */}
+      <Dialog open={planGapInfo !== null} onOpenChange={(o) => !o && setPlanGapInfo(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>خطة الدفعات لا تغطي القيمة الجديدة</DialogTitle>
+            <DialogDescription>
+              بعد اعتماد {planGapInfo?.addendumNumber || "الأمر التغييري"} أصبحت قيمة العقد {formatKWD(planGapInfo?.newValueAfter ?? 0)}
+              {" "}بينما مجموع خطة الدفعات {formatKWD(planGapInfo?.planTotal ?? 0)} — فرق غير مغطى:{" "}
+              <span className="font-bold text-status-warn">{formatKWD(planGapInfo?.gap ?? 0)}</span>. وّزّع الفرق على دفعة قائمة أو أضف دفعة جديدة، أو تابع الآن وقرر لاحقًا.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label>توزيع على دفعة قائمة</Label>
+            <Select value={gapLineId} onValueChange={setGapLineId}>
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder="اختر دفعة من الخطة" />
+              </SelectTrigger>
+              <SelectContent>
+                {(contract.plan ?? []).map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>
+                    {p.title} — {formatKWD(Number(p.amount || 0))}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="h-9" onClick={() => setPlanGapInfo(null)}>
+              لاحقًا
+            </Button>
+            <Button
+              variant="outline"
+              className="h-9"
+              disabled={!gapLineId || patchGapLineMutation.isPending}
+              onClick={() => patchGapLineMutation.mutate()}
+            >
+              {patchGapLineMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+              أضف الفرق للدفعة المختارة
+            </Button>
+            <Button
+              className="h-9"
+              disabled={addGapPaymentMutation.isPending}
+              onClick={() => addGapPaymentMutation.mutate()}
+            >
+              {addGapPaymentMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+              دفعة جديدة بالفرق
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
