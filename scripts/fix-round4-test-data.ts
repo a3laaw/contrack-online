@@ -11,6 +11,7 @@
 // التشغيل: bun --preload .zscripts/stub-server-only.ts scripts/fix-round4-test-data.ts --company 27 [--apply]
 import { PrismaClient } from "@prisma/client";
 import { postJournalEntry, ensureAccountByCode } from "../src/lib/journal-server";
+import { forCompany } from "../src/lib/db";
 
 const db = new PrismaClient();
 const args = process.argv.slice(2);
@@ -27,6 +28,9 @@ if (!Number.isFinite(companyId) || !TEST_COMPANIES.includes(companyId)) {
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const kwToday = (): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(new Date());
 const actor = "سكربت جولة 4 — شركة اختبار";
+// (درس الجولة 4): كل كتابة عبر المحرك داخل سياق الشركة المقفول — بلا forCompany
+// يسقط companyId على الافتراضي 1. القراءات الخام بـWHERE صريح تبقى آمنة.
+const scoped = forCompany(companyId);
 
 const company = await db.company.findUnique({ where: { id: companyId }, select: { name: true } });
 console.log(`شركة الاختبار #${companyId} «${company?.name ?? "?"}» — الوضع: ${apply ? "تنفيذ فعلي" : "dry-run"}`);
@@ -96,7 +100,7 @@ if (!apply) {
 const today = kwToday();
 let doneEntries = 0;
 for (const t of entriesToFix) {
-  await db.$transaction(
+  await scoped.$transaction(
     async (tx) => {
       const original = await tx.journalEntry.findUniqueOrThrow({
         where: { id: t.entryId },

@@ -10,6 +10,7 @@
 // التشغيل: bun --preload .zscripts/stub-server-only.ts scripts/fix-self-balanced-journals.ts --company <id> [--apply]
 import { PrismaClient } from "@prisma/client";
 import { postJournalEntry } from "../src/lib/journal-server";
+import { forCompany } from "../src/lib/db";
 import { builtinCashAccountForMethod } from "../src/lib/posting-rules-core";
 import { resolveLegacyAccountName, type AccountResolveCandidate } from "../src/lib/accounting-journal";
 
@@ -147,9 +148,12 @@ if (!apply) {
 }
 
 const actor = "سكربت إصلاح جولة 4";
+// (درس الجولة 4): الكتابة عبر المحرك تتطلب سياق الشركة المقفول (forCompany) —
+// بلا سياق يسقط companyId على الافتراضي 1. القراءات الخام بـWHERE صريح آمنة.
+const scoped = forCompany(companyId);
 let done = 0;
 for (const p of plan) {
-  await db.$transaction(
+  await scoped.$transaction(
     async (tx) => {
       // 1) القيد العكسي المرتبط — تبديل الأسطر حرفيًا (فترة مفتوحة يفحصها المحرك)
       const original = await tx.journalEntry.findUniqueOrThrow({
