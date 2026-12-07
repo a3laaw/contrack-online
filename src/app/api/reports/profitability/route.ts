@@ -114,7 +114,8 @@ export async function GET(req: NextRequest) {
     const comprehensiveProfit = round3(actualProfit - laborCost - materialsCost)
     const margin = collected > 0.001 ? round3((actualProfit / collected) * 100) : 0
     calc.set(c.id, { value, collected, cost: paid, expectedCost, expectedProfit, actualProfit, margin, subcontracts: subs, otherExpenses: otherPaid, laborCost, materialsCost, comprehensiveProfit })
-    const name = (c.description || '').trim() || (c.contractName || '').trim() || c.contractNumber
+    // (جولة 4 — P3-13): اسم العرض = اسم العقد الحالي دائمًا — الوصف حقل منفصل
+    const name = (c.contractName || '').trim() || c.contractNumber
     contractRows.push({
       id: c.id, customerId: c.customer.id, customerName: c.customer.name,
       contractNumber: c.contractNumber, contractName: name,

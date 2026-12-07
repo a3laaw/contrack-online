@@ -155,3 +155,10 @@ export function fmtKwDateTime(iso: string | null | undefined): string {
     .format(d)
     .replace(",", "");
 }
+
+/** (جولة 4 — P1-4) تاريخ اليوم بتوقيت آسيا/الكويت بصيغة YYYY-MM-DD —
+ *  تواريخ القيود الآلية (اعتماد المسير ونظيره) لا تقرأ ساعة الخادم UTC
+ *  فتخطئ التاريخ بعد منتصف الليل بالكويت (فارق 3 ساعات). */
+export function kwTodayStr(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(new Date());
+}

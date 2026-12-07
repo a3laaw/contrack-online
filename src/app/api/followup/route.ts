@@ -64,6 +64,16 @@ export async function GET(req: NextRequest) {
   }
   dueNowRows.sort((a, b) => a.daysDiff - b.daysDiff || b.remaining - a.remaining);
 
+  // (جولة 4 — P1-6): عقود بلا خطة دفعات — حالة واضحة بلا مبلغ زائف في «المستحق الآن»
+  const noPlanRows = finances
+    .filter((f) => !STATUS_CLOSED.includes(f.status) && !f.hasPlan && vf(f.id) && r3(f.current - f.collected) > EPS)
+    .map((f) => ({
+      contractId: f.id,
+      contractNumber: f.contractNumber,
+      customerName: f.customerName,
+      remaining: r3(f.current - f.collected),
+    }));
+
   // 2) تعثر التحصيل + 3) عقود تنتهي قريبًا + 4) إشراف قريب من نهاية الأساس — النواة المشتركة
   const overdueCollections = overdueCollectionsRows(finances, today, alertDays);
   const expiring = expiringContractsRows(finances, today, expiryWindow, settings.expiryAlerts);
@@ -116,6 +126,7 @@ export async function GET(req: NextRequest) {
     settings: { collectionAlertDays: alertDays, expiryWindow },
     dueNowTotal: r3(dueNowRows.filter((x) => vf(x.contractId)).reduce((s, x) => s + x.remaining, 0)),
     dueNow: dueNowRows.filter((x) => vf(x.contractId)),
+    noPlan: noPlanRows,
     overdueCollections: overdueCollections.filter((x) => vf(x.contractId)),
     expiring: expiring.filter((x) => vf(x.contractId)),
     nearBaseEnd: nearBaseEnd.filter((x) => vf(x.contractId)),

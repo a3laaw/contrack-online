@@ -27,6 +27,12 @@ export async function GET(req: NextRequest, { params }: P) {
     ? (await db.journalEntry.findUnique({ where: { id: b.journalEntryId }, select: { entryNo: true } }))?.entryNo ?? null
     : null;
 
+  // (جولة 4 — P2-10) رقم سند الدفع الظاهر PV-xxxx بدل المعرّف الداخلي —
+  // الشاشة كانت تعرض «سند الدفع #23» بلا مقابل يراه المستخدم.
+  const paymentVoucherNumber = b.paymentVoucherId
+    ? (await db.voucher.findUnique({ where: { id: b.paymentVoucherId }, select: { voucherNumber: true } }))?.voucherNumber ?? null
+    : null;
+
   return ok({
     batch: {
       id: b.id,
@@ -42,6 +48,7 @@ export async function GET(req: NextRequest, { params }: P) {
       journalEntryId: b.journalEntryId,
       journalEntryNo,
       paymentVoucherId: b.paymentVoucherId,
+      paymentVoucherNumber,
       generatedBy: b.generatedBy,
       approvedBy: b.approvedBy,
       paidAt: b.paidAt,

@@ -262,7 +262,11 @@ export function builtinDebitName(vtype: string, ctx: BuiltinSideContext): string
 export function builtinCreditName(vtype: string, ctx: BuiltinSideContext): string {
   switch (vtype) {
     case "receipt":
-      return ctx.hasContractId ? "إيرادات العقود" : "العملاء";
+      // (جولة 4 — قرار المالك المحسوم): قبض على عقد = سلفة عميل — التزام 2140
+      // «دفعات مقدمة من العملاء» وليست إيرادًا ولا تسوية. الإيراد يُقاس بالفوترة
+      // (قيد invoice_issue دائن 4100)، واسترداد الدفعة المقدمة سطر مدين 2140
+      // داخل قيد الفاتورة نفسه. القبض بلا عقد يبقى دائن «العملاء» كما كان.
+      return ctx.hasContractId ? "دفعات مقدمة من العملاء" : "العملاء";
     case "payment":
       // (إصلاح م1-الجولة الثانية — سند صرف مصروف يرحّل مدين=دائن على المصروف نفسه):
       // الدائن في الصرف = حساب الصندوق/البنك حصرًا من طريقة الدفع — يُمنع استعمال

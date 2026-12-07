@@ -73,21 +73,33 @@ export function buildInvoiceIssueLines(args: {
   receivableName: string;
   retentionName: string;
   revenueName: string;
+  /** (جولة 4 — قرار المالك): استرداد الدفعة المقدمة حركة حساب — سطر مدين 2140 داخل قيد الفاتورة */
+  advanceRecovered?: number;
+  advanceAccountId?: number | null;
+  advanceAccountName?: string;
 }): RetentionEntryLineInput[] {
   const { total, retentionAmount, dims } = args;
   const retention = retentionAmount > EPS ? r3(retentionAmount) : 0;
-  const net = r3(total - retention);
+  const adv = r3(Math.max(0, Number(args.advanceRecovered ?? 0)));
+  const hasAdv = adv > EPS && args.advanceAccountId != null;
   const base = { customerId: dims?.customerId ?? null, contractId: dims?.contractId ?? null };
+  const advLine = hasAdv
+    ? [{ accountId: args.advanceAccountId as number, debit: adv, credit: 0, description: args.advanceAccountName || "دفعات مقدمة من العملاء", ...base }]
+    : [];
   if (retention <= EPS || !args.retentionAccountId) {
-    // المسار القائم حرفيًا — سطران
+    // المسار القائم — سطران + سطر الاسترداد عند وجود دفعة مقدمة مستردة
+    const arDebit = r3(total - adv);
     return [
-      { accountId: args.receivableAccountId, debit: total, credit: 0, description: args.receivableName, ...base },
+      ...(arDebit > EPS ? [{ accountId: args.receivableAccountId, debit: arDebit, credit: 0, description: args.receivableName, ...base }] : []),
+      ...advLine,
       { accountId: args.revenueAccountId, debit: 0, credit: total, description: args.revenueName, ...base },
     ];
   }
+  const net = r3(total - retention - adv);
   return [
-    { accountId: args.receivableAccountId, debit: net, credit: 0, description: args.receivableName, ...base },
+    ...(net > EPS ? [{ accountId: args.receivableAccountId, debit: net, credit: 0, description: args.receivableName, ...base }] : []),
     { accountId: args.retentionAccountId, debit: retention, credit: 0, description: args.retentionName, ...base },
+    ...advLine,
     { accountId: args.revenueAccountId, debit: 0, credit: total, description: args.revenueName, ...base },
   ];
 }
@@ -97,7 +109,9 @@ export function buildInvoiceIssueLines(args: {
 /**
  * لقطة الاسترداد المحسوبة خادميًا عند الإصدار (§2.1):
  *   advanceRecovered = min(round3(total × pct/100), advanceAmount − Σ المسترد سابقًا)
- * قرار معلن (§2.2): الاسترداد جدولة تحصيل لا حركة حساب — لا يدخل القيد.
+ * قرار معلن (§2.2 — مُحدَّث بقرار المالك جولة 4): الاسترداد أصبح حركة حساب —
+ * سطر مدين 2140 داخل قيد الفاتورة نفسه (يُعكس آليًا مع إلغاء الفاتورة)،
+ * والقبض على العقد قبل الفوترة دائن 2140 لا إيرادًا.
  */
 export function computeAdvanceRecovery(
   total: number,

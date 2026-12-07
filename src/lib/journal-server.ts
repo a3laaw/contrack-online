@@ -4,7 +4,9 @@ import { db } from "@/lib/db";
 import {
   buildReversalLines,
   isDateInOpenPeriod,
+  LEGACY_ACCOUNT_MAP,
   migrateLegacyJournalRows,
+  normalizeMatchAr,
   resolveLegacyAccountName,
   r3,
   SUSPENSE_ACCOUNT,
@@ -176,20 +178,146 @@ export interface NamedEntryParams {
 }
 
 /**
+ * ضمان حساب قياسي بالكود (جولة 4 — P0-1): موجود وورقة نشطة ⇒ يعيد كما هو؛
+ * أب غير قابل للنشر ⇒ يضمن ورقة «… — عام» تحته؛ مفقود ⇒ يُنشئه بنوعه من بادئة الكود
+ * وأطول بادئة موجودة أبًا. يعيد null إن تعذر الحسم النهائي (حساب معطل مثلاً).
+ */
+export async function ensureAccountByCode(
+  tx: DbClient,
+  code: string,
+  preferredName: string
+): Promise<number | null> {
+  const found = await tx.account.findFirst({
+    where: { code },
+    select: { id: true, name: true, type: true, isLeaf: true, allowPosting: true, isActive: true },
+  });
+  if (found && found.isActive && found.allowPosting) return found.id;
+  if (found && found.isActive && !found.allowPosting) {
+    // أب غير قابل للنشر — ورقة «… — عام» باسم الأب المطبّع (حتمية بلا غموض الأبناء)
+    const leafName = `${found.name} — عام`;
+    const leaf = await tx.account.findFirst({
+      where: { parentId: found.id, isActive: true, allowPosting: true, name: leafName },
+      select: { id: true },
+    });
+    if (leaf) return leaf.id;
+    if (found.isLeaf || found.allowPosting) {
+      await tx.account.update({ where: { id: found.id }, data: { isLeaf: false, allowPosting: false } });
+    }
+    const children = await tx.account.findMany({ where: { parentId: found.id }, select: { code: true } });
+    const taken = new Set(children.map((c) => c.code));
+    let i = 1;
+    let childCode = `${code}01`;
+    while (taken.has(childCode)) {
+      i += 1;
+      childCode = `${code}${String(i).padStart(2, "0")}`;
+    }
+    const created = await tx.account.create({
+      data: {
+        code: childCode,
+        name: leafName,
+        type: found.type,
+        nature: found.type === "asset" || found.type === "expense" ? "debit" : "credit",
+        parentId: found.id,
+        isLeaf: true,
+        allowPosting: true,
+        isActive: true,
+        isSystem: false,
+        notes: "ورقة آلية تحت أب غير قابل للنشر (جولة 4 — P0-1)",
+      },
+    });
+    return created.id;
+  }
+  if (found && !found.isActive) return null; // معطل يدويًا — لا نلمسه
+  // مفقود — إنشاء قياسي: النوع من بادئة الكود والأب أطول بادئة موجودة
+  const type = code.startsWith("1")
+    ? "asset"
+    : code.startsWith("2")
+      ? "liability"
+      : code.startsWith("3")
+        ? "equity"
+        : code.startsWith("4")
+          ? "revenue"
+          : "expense";
+  let parentId: number | null = null;
+  for (let len = code.length - 1; len >= 1 && parentId == null; len -= 1) {
+    const anc = await tx.account.findFirst({ where: { code: code.slice(0, len) }, select: { id: true } });
+    if (anc) {
+      parentId = anc.id;
+      const ancFull = await tx.account.findUnique({ where: { id: anc.id }, select: { isLeaf: true, allowPosting: true } });
+      if (ancFull && (ancFull.isLeaf || ancFull.allowPosting)) {
+        await tx.account.update({ where: { id: anc.id }, data: { isLeaf: false, allowPosting: false } });
+      }
+    }
+  }
+  const created = await tx.account.create({
+    data: {
+      code,
+      name: preferredName,
+      type,
+      nature: type === "asset" || type === "expense" ? "debit" : "credit",
+      parentId,
+      isLeaf: true,
+      allowPosting: true,
+      isActive: true,
+      isSystem: false,
+      notes: `حساب قياسي أُضمن آليًا عند الترحيل (جولة 4 — P0-1): ${preferredName}`,
+    },
+  });
+  return created.id;
+}
+
+/**
+ * ضمان الحساب القياسي لاسم مدمج فشل حسمه النصي (جولة 4 — P0-1):
+ * أسماء النقد العامة توحَّد أولًا («الصندوق TEST» ⇒ 1111) ثم الخريطة الثابتة بالكود.
+ * يعيد null إن لم يكن الاسم من الأسماء القياسية — والمستدعي يسجل استثناء التسوية.
+ */
+async function ensureStandardAccountForName(tx: DbClient, rawName: string): Promise<number | null> {
+  const norm = normalizeMatchAr(rawName);
+  if (!norm) return null;
+  // توحيد حساب النقدية الافتراضي (م11): أي اسم يحوي صندوق/نقد ⇒ 1111، وبنك ⇒ 1112
+  const term = norm.includes("صندوق") || norm.includes("نقد")
+    ? "صندوق"
+    : norm.includes("بنك")
+      ? "بنك"
+      : norm;
+  const code = LEGACY_ACCOUNT_MAP[term];
+  if (!code) return null;
+  return ensureAccountByCode(tx, code, term);
+}
+
+/**
  * حسم طرف مسمّى إلى حساب فعلي (معرّض للوحدات التي تبني أسطرًا متعددة خارج postNamedEntry —
- * قيد السند بتخصيص الفواتير Task 107): الحساب المباشر → الحاسم النصي → التسوية.
+ * قيد السند بتخصيص الفواتير Task 107): الحساب المباشر → الحاسم النصي → ضمان القياسي →
+ * التسوية (استثناء مسجّل بالتدقيق — جولة 4: لا سقوط صامت على 2999).
  */
 export async function resolveNamedSide(
   tx: DbClient,
   side: NamedEntrySide,
-  resolver: AccountResolver
+  resolver: AccountResolver,
+  context?: string
 ): Promise<number> {
-  // الحساب المحسوم مباشرة من الدليل (Task 105) — يُقبل إن كان حسابًا فعليًا نشطًا في سياق الشركة
-  if (side.accountId != null && resolver.accountsById.has(side.accountId)) {
-    return side.accountId;
+  // الحساب المحسوم مباشرة من الدليل (Task 105) — يُقبل إن كان حسابًا فعليًا نشطًا فقط
+  // (جولة 4: الحساب المعطل يُرفض — لا ترحيل على حساب متقاعد بالمعرّف)
+  if (side.accountId != null) {
+    const st = resolver.accountsById.get(side.accountId);
+    if (st && st.isActive) return side.accountId;
   }
   const resolved = resolver.resolve(side.name);
-  return resolved ?? resolver.suspenseId;
+  if (resolved != null) return resolved;
+  const ensured = await ensureStandardAccountForName(tx, side.name);
+  if (ensured != null) return ensured;
+  // آخر ملجأ: حساب التسوية المؤقت — استثناء مسجّل بسبب واضح (ممنوع الصمت — P0-1)
+  await tx.auditLog.create({
+    data: {
+      username: "النظام (آلي)",
+      action: "ترحيل لحساب التسوية",
+      entityType: "journal_suspense",
+      entityId: 0,
+      entityName: side.name || "—",
+      reason: `تعذر حسم الحساب «${side.name || "بلا اسم"}»${context ? ` في «${context}»` : ""} — أُرسل إلى 2999 للمراجعة`,
+    },
+  }).catch(() => undefined);
+  return resolver.suspenseId;
 }
 
 /**
@@ -200,8 +328,8 @@ export async function resolveNamedSide(
 export async function postNamedEntry(tx: Tx, params: NamedEntryParams): Promise<PostEntryResult> {
   const resolver = await buildAccountResolver(tx);
   const amount = r3(params.amount);
-  const debitId = await resolveNamedSide(tx, params.debit, resolver);
-  const creditId = await resolveNamedSide(tx, params.credit, resolver);
+  const debitId = await resolveNamedSide(tx, params.debit, resolver, params.description);
+  const creditId = await resolveNamedSide(tx, params.credit, resolver, params.description);
   // (إصلاح م1-الجولة الثانية — الحارس النهائي): ممنوع قيد طرفاه على الحساب نفسه —
   // متوازن شكلًا وأباطل محاسبيًا (الصندوق لا ينقص والمصروف لا يظهر أثره).
   // المسار الوحيد المتعمد لمطابقة الأطراف هو عكس قيد قديم معطوب (إلغاء/تراجع)

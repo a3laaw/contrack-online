@@ -3520,6 +3520,9 @@ interface EosCalcResult {
   gratuity: number;
   leaveEncashment: number;
   total: number;
+  /** (جولة 4 — P1-9) السلف القائمة على الموظف — تُخصم من الإجمالي */
+  advancesOutstanding?: number;
+  netTotal?: number;
   leaveBalance: number;
 }
 
@@ -3625,7 +3628,10 @@ function EosDialog({
               <div className="flex justify-between"><span className="text-muted-foreground">النسبة المطبقة حسب السيناريو</span><span className="tabular-nums">{fmtNum(Math.round(calc.fractionApplied * 1000) / 10)}%</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">مكافأة مستحقة</span><span className="font-bold tabular-nums">{fmtMoney(calc.gratuity)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">بدل الإجازات (رصيد {fmtNum(calc.leaveBalance)} يوم ÷ 26)</span><span className="tabular-nums">{fmtMoney(calc.leaveEncashment)}</span></div>
-              <div className="flex justify-between border-t pt-1 text-sm"><span className="font-bold">الإجمالي</span><span className="font-extrabold tabular-nums">{fmtMoney(calc.total)}</span></div>
+              {(calc.advancesOutstanding ?? 0) > 0 && (
+                <div className="flex justify-between text-status-warn"><span>خصم سلف قائمة على الموظف</span><span className="tabular-nums">−{fmtMoney(calc.advancesOutstanding ?? 0)}</span></div>
+              )}
+              <div className="flex justify-between border-t pt-1 text-sm"><span className="font-bold">{(calc.advancesOutstanding ?? 0) > 0 ? "الصافي المستحق" : "الإجمالي"}</span><span className="font-extrabold tabular-nums">{fmtMoney(calc.netTotal ?? calc.total)}</span></div>
             </Card>
           )}
         </div>

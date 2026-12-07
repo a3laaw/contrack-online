@@ -1,14 +1,15 @@
-// fix-self-balanced-journals.ts — إصلاح القيود متطابقة الأطراف (م1-الجولة الثانية، البند 6):
-// كل قيد فيه حساب واحد مدينًا ودائنًا معًا (مثل القيد #7 القديم: مدين 5220 / دائن 5220)
-// يُعاد ترحيله: الطرف النقدي يُحوَّل إلى حساب الصندوق/البنك المحسوم من طريقة الدفع
-// بنفس منطق الترحيل الحي حرفيًا (builtinCashAccountForMethod + resolveLegacyAccountName)،
-// والطرف الآخر (المصروف/الذمم) يبقى كما هو — ووصف السطر يُحدَّث باسم الحساب الجديد.
-// Idempotent: بعد الإصلاح يعيد كاشفُ detect-self-balanced-journals.ts صفرًا.
-// الوضعان: dry-run (افتراضي — يعرض الخطة بلا تعديل أي صف) و --apply (تنفيذ داخل معاملة).
-// يُشغَّل على شركة واحدة بإلزام --company — ولا يُطبَّق على الشركتين الحقيقيتين
-// إلا بموافقة صريحة من المالك وبنسخة Supabase الاحتياطية أولًا.
-// التشغيل: bun run scripts/fix-self-balanced-journals.ts --company <id> [--apply]
+// fix-self-balanced-journals.ts — إصلاح القيود متطابقة الأطراف (م1-الجولة الثانية، البند 6)
+// — مُعاد كتابته بجولة 4 (P2-14) وفق قرار المالك:
+//   أي تصحيح قيد منشور يتم بقيد عكسي مرتبط (reversalOfId) داخل فترة مفتوحة + قيد صحيح
+//   جديد، مع سجل تدقيق لكل خطوة — ممنوع التعديل المباشر على أسطر قيد منشور.
+// الطرف النقدي يُحسم بنفس منطق الترحيل الحي (builtinCashAccountForMethod + الحاسم النصي)،
+// والطرف الآخر (المصروف/الذمم) يبقى كما هو.
+// الوضعان: dry-run (افتراضي — يعرض الخطة بلا كتابة) و --apply (تنفيذ داخل معاملة).
+// يُشغَّل على شركة واحدة بإلزام --company — ولا يُطبَّق على الشركات الحقيقية
+// إلا بموافقة صريحة من المالك وبنسخة Supabase الاحتياطية أولًا (قاعدة المالك 3).
+// التشغيل: bun --preload .zscripts/stub-server-only.ts scripts/fix-self-balanced-journals.ts --company <id> [--apply]
 import { PrismaClient } from "@prisma/client";
+import { postJournalEntry } from "../src/lib/journal-server";
 import { builtinCashAccountForMethod } from "../src/lib/posting-rules-core";
 import { resolveLegacyAccountName, type AccountResolveCandidate } from "../src/lib/accounting-journal";
 
@@ -23,36 +24,31 @@ if (!Number.isFinite(companyId)) {
   process.exit(1);
 }
 
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const kwToday = (): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(new Date());
+
 interface Row {
   entry_id: number;
   entry_no: number;
   entry_date: string;
   source_type: string;
   source_id: number | null;
+  description: string;
   account_id: number;
-  d: string;
-  c: string;
+  d: number;
+  c: number;
 }
 
-interface Plan {
-  entryNo: number;
-  lineId: number;
-  fromAccount: string;
-  toAccount: string;
-  toAccountId: number;
-  side: "debit" | "credit";
-  voucherNumber: string;
-  vtype: string;
-}
-
+// القيود متطابقة الأطراف — منشورة، غير الملغاة، وغير المعكوسة سابقًا
 const rows = (await db.$queryRawUnsafe(`
-  SELECT je.id AS entry_id, je.entry_no, je.entry_date,
-         je.source_type, je.source_id,
-         jl.account_id, SUM(jl.debit)::text AS d, SUM(jl.credit)::text AS c
+  SELECT je.id AS entry_id, je.entry_no, je.entry_date, je.source_type, je.source_id, je.description,
+         jl.account_id, SUM(jl.debit)::float8 AS d, SUM(jl.credit)::float8 AS c
   FROM journal_lines jl
   JOIN journal_entries je ON je.id = jl.entry_id
   WHERE je.company_id = ${companyId}
-  GROUP BY je.id, je.entry_no, je.entry_date, je.source_type, je.source_id, jl.account_id
+    AND je.status = 'posted'
+    AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reversal_of_id = je.id AND r.status = 'posted')
+  GROUP BY je.id, je.entry_no, je.entry_date, je.source_type, je.source_id, je.description, jl.account_id
   HAVING SUM(jl.debit) > 0 AND SUM(jl.credit) > 0
   ORDER BY je.entry_no
 `)) as Row[];
@@ -64,9 +60,9 @@ if (rows.length === 0) {
 }
 
 const company = await db.company.findUnique({ where: { id: companyId }, select: { name: true } });
-console.log(`شركة #${companyId} «${company?.name ?? "?"}» — ${rows.length} قيدًا متطابق الأطراف — الوضع: ${apply ? "تنفيذ فعلي" : "dry-run (لا تعديل)"}`);
+console.log(`شركة #${companyId} «${company?.name ?? "?"}» — ${rows.length} سطرًا متطابق الأطراف — الوضع: ${apply ? "تنفيذ فعلي (قيد عكسي + تصحيحي)" : "dry-run (لا كتابة)"}`);
 
-// مرآة buildAccountResolver — بلا server-only: مرشّحوا الحسم من دليل الشركة
+// مرشّحو الحسم من دليل الشركة (نشط + قابل للنشر حصرًا)
 const accounts = await db.account.findMany({
   where: { companyId, isActive: true },
   select: { id: true, code: true, name: true, allowPosting: true, isActive: true },
@@ -78,89 +74,156 @@ const resolveCash = (method: string): { id: number; name: string } | null => {
   const name = builtinCashAccountForMethod(method); // «صندوق» أو «بنك»
   const id = resolveLegacyAccountName(name, candidates);
   if (id == null) return null;
-  const acc = candidates.find((c) => c.id === id);
-  return acc ? { id, name: acc.name } : null;
+  const acc = accounts.find((a) => a.id === id);
+  return acc ? { id: acc.id, name: acc.name } : null;
 };
+const accountById = new Map(accounts.map((a) => [a.id, a]));
 
-const plans: Plan[] = [];
-const skipped: string[] = [];
-
+// تجميع الأسطر لكل قيد
+const byEntry = new Map<number, Row[]>();
 for (const r of rows) {
-  if (r.source_type !== "voucher" || !r.source_id) {
-    skipped.push(`قيد #${r.entry_no} — المصدر ${r.source_type} (يدوي — يُراجع يدويًا)`);
-    continue;
-  }
-  const v = await db.voucher.findUnique({
-    where: { id: r.source_id },
-    select: { voucherNumber: true, vtype: true, method: true, accountId: true },
-  });
-  if (!v) { skipped.push(`قيد #${r.entry_no} — سند المصدر مفقود`); continue; }
-  const cash = resolveCash(v.method || "");
-  if (!cash) { skipped.push(`قيد #${r.entry_no} — لا حساب صندوق/بنك في الدليل للحسم`); continue; }
-  // الطرف الذي يُصلَّح هو الطرف النقدي (المعطوب): الصرف دائنه يصير نقدًا، والقبض مدينه
-  const isPayment = v.vtype === "payment";
-  const isReceipt = v.vtype === "receipt";
-  if (!isPayment && !isReceipt) {
-    skipped.push(`قيد #${r.entry_no} — سند ${v.vtype} (خارج نطاق payment/receipt — يُراجع يدويًا)`);
-    continue;
-  }
-  const entry = await db.journalEntry.findUnique({
-    where: { id: r.entry_id },
-    include: { lines: true },
-  });
-  if (!entry) { skipped.push(`قيد #${r.entry_no} — الأسطر مفقودة`); continue; }
-  for (const line of entry.lines) {
-    if (line.accountId !== r.account_id) continue;
-    const d = Number(line.debit), c = Number(line.credit);
-    const offending = (isPayment && c > 0) || (isReceipt && d > 0);
-    if (!offending) continue; // الطرف الصحيح (المصروف) يبقى كما هو
-    if (line.accountId === cash.id) continue; // محسوم مسبقًا — idempotent
-    plans.push({
-      entryNo: entry.entryNo,
-      lineId: line.id,
-      fromAccount: candidates.find((x) => x.id === line.accountId)?.name ?? String(line.accountId),
-      toAccount: cash.name,
-      toAccountId: cash.id,
-      side: isPayment ? "credit" : "debit",
-      voucherNumber: v.voucherNumber,
-      vtype: v.vtype,
-    });
-  }
+  const list = byEntry.get(r.entry_id) ?? [];
+  list.push(r);
+  byEntry.set(r.entry_id, list);
 }
 
-if (plans.length === 0) {
-  console.log("لا خطط إصلاح قابلة للتطبيق آليًا:");
-  for (const s of skipped) console.log("  · " + s);
-  await db.$disconnect();
-  process.exit(0);
+// سندات المصدر (لطريقة الدفع)
+const sourceIds = [...new Set([...byEntry.keys()].flatMap((eid) => {
+  const rs = byEntry.get(eid)!;
+  return rs[0]?.source_type === "voucher" && rs[0]?.source_id ? [rs[0].source_id] : [];
+}))];
+const vouchers = sourceIds.length
+  ? await db.voucher.findMany({ where: { id: { in: sourceIds } }, select: { id: true, voucherNumber: true, method: true, vtype: true } })
+  : [];
+const voucherById = new Map(vouchers.map((v) => [v.id, v]));
+
+interface PlanStep {
+  entryId: number;
+  entryNo: number;
+  voucherNumber: string;
+  amount: number;
+  cashSide: { id: number; name: string } | null;
+  otherSide: { id: number; name: string; wasDebit: boolean };
+  reversalDate: string;
 }
 
-for (const p of plans) {
-  console.log(
-    `قيد #${p.entryNo} · سند ${p.voucherNumber} (${p.vtype}) · سطر ${p.side === "credit" ? "الدائن" : "المدين"}: ` +
-      `«${p.fromAccount}» ← «${p.toAccount}» (id=${p.toAccountId})`
-  );
+const today = kwToday();
+const todayPeriod = `${today.slice(0, 7)}`;
+const plan: PlanStep[] = [];
+
+for (const [entryId, rs] of byEntry) {
+  const head = rs[0];
+  const amount = r3(Math.max(rs[0].d, rs[0].c));
+  const v = head.source_type === "voucher" && head.source_id ? voucherById.get(head.source_id) : undefined;
+  const cash = resolveCash(v?.method ?? "");
+  // الطرف الآخر: السطر الذي ليس حساب النقد المحسوم
+  const other = rs.find((r) => r.account_id !== cash?.id) ?? rs[0];
+  const otherAcc = accountById.get(other.account_id);
+  if (!cash || !otherAcc) {
+    console.log(`  ⚠ قيد #${head.entry_no}: تعذر حسم طرف النقد/الطرف الآخر — يُتخطى (يحتاج تدخلًا يدويًا)`);
+    continue;
+  }
+  plan.push({
+    entryId,
+    entryNo: head.entry_no,
+    voucherNumber: v?.voucherNumber ?? "—",
+    amount,
+    cashSide: cash,
+    otherSide: { id: other.account_id, name: otherAcc.name, wasDebit: other.d > 0 },
+    reversalDate: today,
+  });
+  void todayPeriod;
 }
-if (skipped.length) {
-  console.log("مستثناة (بلا تعديل آلي):");
-  for (const s of skipped) console.log("  · " + s);
+
+console.log("\n== خطة الإصلاح (قيد عكسي مرتبط + قيد صحيح لكل قيد) ==");
+for (const p of plan) {
+  console.log(`  قيد #${p.entryNo} (${p.voucherNumber}) مبلغ ${p.amount}: عكس بتاريخ ${p.reversalDate} ثم إعادة ترحيل — مدين ${p.otherSide.wasDebit ? p.otherSide.name : p.cashSide.name} / دائن ${p.otherSide.wasDebit ? p.cashSide.name : p.otherSide.name}`);
 }
 
 if (!apply) {
-  console.log(`dry-run — ${plans.length} سطرًا سيُعدَّل عند التشغيل بـ --apply`);
+  console.log("\ndry-run — لم يُكتب أي صف. أضف --apply للتنفيذ.");
   await db.$disconnect();
   process.exit(0);
 }
 
-let changed = 0;
-for (const p of plans) {
-  await db.$transaction(async (tx) => {
-    await tx.journalLine.update({
-      where: { id: p.lineId },
-      data: { accountId: p.toAccountId, description: p.toAccount },
-    });
-  });
-  changed++;
+const actor = "سكربت إصلاح جولة 4";
+let done = 0;
+for (const p of plan) {
+  await db.$transaction(
+    async (tx) => {
+      // 1) القيد العكسي المرتبط — تبديل الأسطر حرفيًا (فترة مفتوحة يفحصها المحرك)
+      const original = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: p.entryId },
+        include: { lines: { orderBy: { id: "asc" } } },
+      });
+      const rev = await postJournalEntry(
+        tx,
+        {
+          entryDate: p.reversalDate,
+          description: `عكس قيد #${p.entryNo} (${p.voucherNumber}) — إصلاح قيد متطابق الأطراف (جولة 4 — P2-14)`,
+          sourceType: "reversal",
+          sourceId: original.sourceId,
+          reversalOfId: original.id,
+          lines: original.lines.map((l) => ({
+            accountId: l.accountId,
+            debit: Number(l.credit),
+            credit: Number(l.debit),
+            description: `عكس: ${l.description}`,
+            customerId: l.customerId,
+            contractId: l.contractId,
+            subContractId: l.subContractId,
+            boqItemId: l.boqItemId,
+            projectId: l.projectId,
+            employeeId: l.employeeId,
+            costCenter: l.costCenter,
+          })),
+        },
+        actor
+      );
+      // 2) القيد الصحيح — الطرف المصروف/الذمم كما كان والنقد على الحساب المحسوم
+      const dims = original.lines[0];
+      const corrected = await postJournalEntry(
+        tx,
+        {
+          entryDate: p.reversalDate,
+          description: `إعادة ترحيل قيد #${p.entryNo} (${p.voucherNumber}) — تصحيح الطرف النقدي (جولة 4)`,
+          sourceType: original.sourceType,
+          sourceId: original.sourceId,
+          lines: [
+            {
+              accountId: p.otherSide.wasDebit ? p.otherSide.id : p.cashSide.id,
+              debit: p.amount, credit: 0,
+              description: p.otherSide.wasDebit ? p.otherSide.name : p.cashSide.name,
+              customerId: dims.customerId, contractId: dims.contractId, subContractId: dims.subContractId,
+              boqItemId: dims.boqItemId, projectId: dims.projectId, employeeId: dims.employeeId, costCenter: dims.costCenter,
+            },
+            {
+              accountId: p.otherSide.wasDebit ? p.cashSide.id : p.otherSide.id,
+              debit: 0, credit: p.amount,
+              description: p.otherSide.wasDebit ? p.cashSide.name : p.otherSide.name,
+              customerId: dims.customerId, contractId: dims.contractId, subContractId: dims.subContractId,
+              boqItemId: dims.boqItemId, projectId: dims.projectId, employeeId: dims.employeeId, costCenter: dims.costCenter,
+            },
+          ],
+        },
+        actor
+      );
+      if (corrected.id === rev.id) throw new Error("خطأ غير متوقع في الترقيم");
+      await tx.auditLog.create({
+        data: {
+          username: actor,
+          action: "إصلاح قيد متطابق الأطراف",
+          entityType: "journal_entry",
+          entityId: p.entryId,
+          entityName: `قيد #${p.entryNo} (${p.voucherNumber})`,
+          reason: `عكس بالقيد #${rev.entryNo} وإعادة ترحيل بالقيد #${corrected.entryNo} — النقد على «${p.cashSide.name}»`,
+        },
+      });
+      done += 1;
+      console.log(`  ✔ قيد #${p.entryNo}: عكس #${rev.entryNo} + تصحيح #${corrected.entryNo}`);
+    },
+    { timeout: 60_000, maxWait: 20_000 }
+  );
 }
-console.log(`انتهى — عُدّل ${changed} سطرًا. أعد تشغيل detect-self-balanced-journals.ts --company ${companyId} للتحقق (المتوقع: صفر).`);
+console.log(`\nتم إصلاح ${done}/${plan.length} قيدًا. أعد تشغيل detect-self-balanced-journals.ts للتحقق (المتوقع: صفر).`);
 await db.$disconnect();

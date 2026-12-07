@@ -49,7 +49,9 @@ export async function GET(req: NextRequest) {
     rows.push({
       contractId: c.id,
       contractNumber: c.contractNumber,
-      contractName: (c.description || '').trim() || (c.contractName || '').trim() || c.contractNumber,
+      // (جولة 4 — P3-13): اسم العرض في التقارير = اسم العقد الحالي دائمًا —
+      // الوصف المخزن حقل منفصل لا يغيّر الاسم (كان الاسم القديم يظهر عند وجود وصف)
+      contractName: (c.contractName || '').trim() || c.contractNumber,
       customerName: c.customer.name,
       contractType: c.contractType,
       status: c.status,

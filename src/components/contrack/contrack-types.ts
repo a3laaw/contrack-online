@@ -1851,12 +1851,22 @@ export interface FollowupSettings {
 }
 
 /** GET /api/followup */
+export interface FollowupNoPlanRow {
+  contractId: number;
+  contractNumber: string;
+  customerName: string;
+  remaining: number;
+}
+
+/** GET /api/followup */
 export interface FollowupResponse {
   generatedAt: string;
   today: string;
   settings: FollowupSettings;
   dueNowTotal: number;
   dueNow: FollowupDueRow[];
+  /** (جولة 4 — P1-6) عقود بلا خطة دفعات — حالة واضحة بلا مبلغ زائف في المستحق الآن */
+  noPlan: FollowupNoPlanRow[];
   overdueCollections: FollowupOverdueRow[];
   expiring: FollowupExpiringRow[];
   nearBaseEnd: FollowupBaseEndRow[];
@@ -2136,6 +2146,10 @@ export interface InvoiceRow {
   total: number;
   paidAmount: number;
   remaining: number;
+  /** (جولة 4 — P1-7) المحتجز المعلق = retentionAmount − المفرج عنه */
+  pendingRetention?: number;
+  /** (جولة 4 — P1-7) المتبقي المستحق الآن = total − المسدد − المحتجز المعلق */
+  remainingNow?: number;
   /** المرحلة (أ) — المحتجزات والدفعة المقدمة (docs/retention-subipc-advance-design.md §1/§2) */
   retentionRate?: number;
   retentionAmount?: number;

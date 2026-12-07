@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { ACCOUNT_SEED, type AccountSeedNode } from "@/lib/accounting-core";
 import { SUSPENSE_ACCOUNT } from "@/lib/accounting-journal";
 
@@ -20,7 +20,7 @@ import { SUSPENSE_ACCOUNT } from "@/lib/accounting-journal";
  * قواعد الترحيل في ensureSeedData — فتُحسم أكواد البذرة على دليل موجود.
  */
 
-type DbClient = PrismaClient;
+type DbClient = PrismaClient | Prisma.TransactionClient;
 
 /** ترقيم الترتيب تعاقبي على مستوى الشجرة كاملة */
 function nextSort(): { next: () => number } {

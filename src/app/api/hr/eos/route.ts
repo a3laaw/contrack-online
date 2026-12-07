@@ -4,6 +4,7 @@ import { audit, authGuard, jsonError, moduleGuard, ok, parseDay, todayStr } from
 import { EOS_SCENARIOS, computeEos, eosScenarioByValue } from "@/lib/hr-eos-core";
 import { leaveBalanceAtEnd } from "@/lib/hr-server";
 import { monthLabelAr } from "@/lib/hr-constants";
+import { employeeAdvanceOutstanding } from "@/lib/custody-server";
 
 /** GET: قائمة توثيقات نهاية الخدمة (الأحدث أولًا — 200) */
 export async function GET(req: NextRequest) {
@@ -96,6 +97,12 @@ export async function POST(req: NextRequest) {
   });
 
   const notes = String(body.notes || "").trim();
+  // (جولة 4 — P1-9): خصم السلف القائمة من الإجمالي الموثق — بنفس مصدر المعاينة
+  const advancesOutstanding = await employeeAdvanceOutstanding(db, employeeId);
+  const netTotal = Math.max(0, Math.round((calc.total - advancesOutstanding) * 1000) / 1000);
+  const advanceNote = advancesOutstanding > 0
+    ? `${notes ? notes + " — " : ""}خصم سلف قائمة: ${advancesOutstanding} د.ك (الصافي ${netTotal})`
+    : notes;
   const created = await db.employeeTermination.create({
     data: {
       employeeId,
@@ -105,11 +112,11 @@ export async function POST(req: NextRequest) {
       wageAtEnd: Number(employee.salary),
       eosAmount: calc.gratuity,
       leaveEncashment: calc.leaveEncashment,
-      total: calc.total,
+      total: netTotal,
       status: "محسوبة",
       decidedBy: guard.user.username,
       decidedAt: new Date().toISOString(),
-      notes,
+      notes: advanceNote,
     },
   });
   await audit(db, {
@@ -117,7 +124,7 @@ export async function POST(req: NextRequest) {
     action: "توثيق نهاية خدمة",
     entityType: "employee_termination",
     entityId: created.id,
-    entityName: `${employee.name} — ${scenario} · ${calc.years} سنة · الإجمالي ${calc.total} د.ك`,
+    entityName: `${employee.name} — ${scenario} · ${calc.years} سنة · الإجمالي ${netTotal} د.ك${advancesOutstanding > 0 ? ` (بعد خصم سلف ${advancesOutstanding})` : ""}`,
   });
   return ok(
     {
@@ -130,6 +137,8 @@ export async function POST(req: NextRequest) {
         gratuity: calc.gratuity,
         leaveEncashment: calc.leaveEncashment,
         total: calc.total,
+        advancesOutstanding,
+        netTotal,
         leaveBalance: balance.balance,
       },
       monthLabel: monthLabelAr(endDate.slice(0, 7)),

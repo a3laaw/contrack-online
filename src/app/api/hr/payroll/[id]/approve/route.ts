@@ -5,7 +5,8 @@ import { TX_OPTS, postJournalEntry, postNamedEntry } from "@/lib/journal-server"
 import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { ensureEmployeeAdvanceAccount } from "@/lib/custody-server";
 import { postPayrollProvisions } from "@/lib/hr-server";
-import { monthEndDate, monthLabelAr } from "@/lib/hr-constants";
+import { monthLabelAr } from "@/lib/hr-constants";
+import { kwTodayStr } from "@/lib/format";
 import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
@@ -54,7 +55,11 @@ export async function POST(req: NextRequest, { params }: P) {
 
   const earnedGross = Math.round((Number(batch.grossTotal) - Number(batch.deductionTotal)) * 1000) / 1000;
   if (earnedGross <= 0) return jsonError("مستحقات المسير صفر — لا شيء للاعتماد");
-  const entryDate = monthEndDate(batch.month);
+  // (جولة 4 — P1-4): تاريخ قيد الاعتماد = تاريخ الاعتماد الفعلي بتوقيت الكويت،
+  // لا نهاية الشهر من monthEndDate (كان القيدان #5/#6 مؤرخين 2026-12-31
+  // لاعتماد صار يوم 2026-12-05 — قيد مستقبلي زائف في الفترة). monthEndDate
+  // تبقى لتسمية المسير وحسابات المخصصات فقط.
+  const entryDate = kwTodayStr();
   const batchLabel = `مسير رواتب ${monthLabelAr(batch.month)} — PR-${batch.batchNo}`;
   const actor = guard.user.username;
 

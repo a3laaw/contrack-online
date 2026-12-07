@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { authGuard, jsonError, moduleGuard, ok, parseDay, todayStr } from "@/lib/api-utils";
 import { computeEos, eosScenarioByValue } from "@/lib/hr-eos-core";
 import { leaveBalanceAtEnd } from "@/lib/hr-server";
+import { employeeAdvanceOutstanding } from "@/lib/custody-server";
 
 /**
  * POST: معاينة حسبة نهاية الخدمة بلا توثيق — نفس النواة المعتمدة في التوثيق.
@@ -45,6 +46,10 @@ export async function POST(req: NextRequest) {
     agreementAmount,
   });
 
+  // (جولة 4 — P1-9): خصم السلف القائمة على الموظف من الحسبة — معاينة وتوثيق بنفس المصدر
+  const advancesOutstanding = await employeeAdvanceOutstanding(db, employeeId);
+  const netTotal = Math.max(0, Math.round((calc.total - advancesOutstanding) * 1000) / 1000);
+
   return ok({
     calc: {
       years: calc.years,
@@ -54,6 +59,8 @@ export async function POST(req: NextRequest) {
       gratuity: calc.gratuity,
       leaveEncashment: calc.leaveEncashment,
       total: calc.total,
+      advancesOutstanding,
+      netTotal,
       leaveBalance: balance.balance,
     },
     employee: { id: employee.id, name: employee.name, salary: Number(employee.salary), hireDate: employee.hireDate },

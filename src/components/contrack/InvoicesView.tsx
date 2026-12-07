@@ -218,7 +218,9 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
   // ===== KPI (على نتائج الفلتر — الملغاة خارج الإجماليات) =====
   const totalInvoiced = round3(items.reduce((s, i) => s + i.total, 0));
   const totalPaid = round3(items.reduce((s, i) => s + i.paidAmount, 0));
-  const totalOutstanding = round3(items.reduce((s, i) => s + i.remaining, 0));
+  // (جولة 4 — P1-7): المؤشر والمتبقي المعروض = المستحق الآن بعد استبعاد المحتجز المعلق
+  const totalOutstanding = round3(items.reduce((s, i) => s + Math.max(0, i.remainingNow ?? i.remaining), 0));
+  const totalPendingRetention = round3(items.reduce((s, i) => s + Math.max(0, i.pendingRetention ?? 0), 0));
   const lastInvoice = [...items].sort((a, b) =>
     (b.invoiceDate + String(b.invoiceNo)).localeCompare(a.invoiceDate + String(a.invoiceNo))
   )[0] ?? null;
@@ -399,9 +401,9 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
         <KpiCard icon={Wallet} label="المحصّل من الفواتير" value={formatKWD(totalPaid)} sub="من سندات القبض المرتبطة" />
         <KpiCard
           icon={ReceiptText}
-          label="المتبقي على العملاء"
+          label="المتبقي المستحق الآن"
           value={formatKWD(totalOutstanding)}
-          sub="صافي غير المسدد"
+          sub={totalPendingRetention > 0 ? `بعد استبعاد محتجز معلق ${formatKWD(totalPendingRetention)}` : "صافي غير المسدد القابل للتحصيل"}
           tone={totalOutstanding > 0 ? "text-status-warn" : ""}
         />
         <KpiCard
@@ -550,7 +552,14 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
                         {formatKWD(inv.paidAmount)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                        {formatKWD(inv.remaining)}
+                        {(inv.pendingRetention ?? 0) > 0 ? (
+                          <div>
+                            <div className="text-sm font-bold tabular-nums" dir="ltr">{formatKWD(inv.remainingNow ?? inv.remaining)}</div>
+                            <div className="text-[10px] text-muted-foreground" dir="ltr">محتجز معلق {formatKWD(inv.pendingRetention ?? 0)}</div>
+                          </div>
+                        ) : (
+                          formatKWD(inv.remainingNow ?? inv.remaining)
+                        )}
                       </TableCell>
                       <TableCell>
                         {(inv.retentionAmount ?? 0) > 0 ? (

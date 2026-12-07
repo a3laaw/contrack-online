@@ -98,6 +98,10 @@ export async function GET(req: NextRequest) {
         total: r3(total),
         paidAmount: r3(paid),
         remaining: r3(r.status === "void" ? 0 : total - paid),
+        // (جولة 4 — P1-7): المحتجز المعلق والمتبقي المستحق الآن —
+        // المتبقي المعروض كان يبالغ في القابل للتحصيل لأنه يشمل المحتجز المعلق
+        pendingRetention: r.status === "void" ? 0 : r3(Math.max(0, retentionAmount - (r.retentionReleased ? retentionAmount : 0))),
+        remainingNow: r.status === "void" ? 0 : r3(Math.max(0, total - paid - Math.max(0, retentionAmount - (r.retentionReleased ? retentionAmount : 0)))),
         // المرحلة (أ) — المحتجزات والدفعة المقدمة (docs/retention-subipc-advance-design.md §1/§2)
         retentionRate: r3(Number(r.retentionRate)),
         retentionAmount,
@@ -309,6 +313,7 @@ export async function POST(req: NextRequest) {
               customerId,
               contractId,
               retentionAmount,
+              advanceRecovered,
             },
             customer.name,
             guard.user.username

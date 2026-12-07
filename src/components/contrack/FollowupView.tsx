@@ -114,34 +114,57 @@ export function FollowupView({ user: _user, onAuthError, onOpenContract }: Follo
       title: "المستحق الآن",
       desc: "دفعات استحقاقها اليوم أو قبله (صارم: بلا تخطٍ أو انتظار مرحلة)",
       icon: HandCoins,
-      count: data?.dueNow?.length ?? 0,
+      count: (data?.dueNow?.length ?? 0) + (data?.noPlan?.length ?? 0),
       badgeClass: "bg-status-danger-bg text-status-danger",
       cardClass: "bg-danger/10 text-status-danger",
       empty: "لا مستحقات سارية اليوم — أحسنت",
-      content: (data?.dueNow ?? []).map((r, i) => (
-        <Row
-          key={`d-${i}`}
-          onClick={r.contractId != null ? () => onOpenContract(r.contractId as number) : undefined}
-          title={r.contractNumber}
-          subtitle={
-            <>
-              <span>{r.customerName}</span>
-              {r.title && <span>· {r.title}</span>}
-              {r.daysDiff != null && Number(r.daysDiff) !== 0 && <span>· متأخر {daysLabel(Math.abs(Number(r.daysDiff)))}</span>}
-            </>
-          }
-          badge={r.daysDiff != null && Number(r.daysDiff) > 0 ? `متأخر ${daysLabel(Number(r.daysDiff))}` : "مستحق اليوم"}
-          badgeClass="bg-status-danger-bg text-status-danger"
-          trailing={
-            <div>
-              <div className="text-sm font-bold tabular-nums text-status-danger" dir="ltr">
-                {formatKWD(r.remaining)}
+      content: [
+        ...(data?.dueNow ?? []).map((r, i) => (
+          <Row
+            key={`d-${i}`}
+            onClick={r.contractId != null ? () => onOpenContract(r.contractId as number) : undefined}
+            title={r.contractNumber}
+            subtitle={
+              <>
+                <span>{r.customerName}</span>
+                {r.title && <span>· {r.title}</span>}
+                {r.daysDiff != null && Number(r.daysDiff) !== 0 && <span>· متأخر {daysLabel(Math.abs(Number(r.daysDiff)))}</span>}
+              </>
+            }
+            // (جولة 4 — P2-12) الفرع الميت: سالب الأيام = متأخر — لا «مستحق اليوم» للجميع
+            badge={
+              r.daysDiff != null && Number(r.daysDiff) < 0
+                ? `متأخر منذ ${daysLabel(Math.abs(Number(r.daysDiff)))}`
+                : "مستحق اليوم"
+            }
+            badgeClass="bg-status-danger-bg text-status-danger"
+            trailing={
+              <div>
+                <div className="text-sm font-bold tabular-nums text-status-danger" dir="ltr">
+                  {formatKWD(r.remaining)}
+                </div>
+                <div className="text-[10px] text-muted-foreground">المتبقي</div>
               </div>
-              <div className="text-[10px] text-muted-foreground">المتبقي</div>
-            </div>
-          }
-        />
-      )),
+            }
+          />
+        )),
+        // (جولة 4 — P1-6) عقود بلا خطة دفعات — حالة واضحة بدل المبلغ الكامل الزائف
+        ...(data?.noPlan ?? []).map((r, i) => (
+          <Row
+            key={`np-${i}`}
+            onClick={() => onOpenContract(r.contractId)}
+            title={r.contractNumber}
+            subtitle={<span>{r.customerName}</span>}
+            badge="بلا خطة دفعات — حدّد الاستحقاق"
+            badgeClass="bg-status-warn-bg text-status-warn"
+            trailing={
+              <div className="text-[10px] text-muted-foreground">
+                قيمة العقد المتبقية: <span dir="ltr">{formatKWD(r.remaining)}</span>
+              </div>
+            }
+          />
+        )),
+      ],
     },
     {
       key: "overdueCollections",

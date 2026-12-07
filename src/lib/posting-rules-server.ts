@@ -23,6 +23,7 @@ import {
 import { r3 } from "@/lib/contrack-core";
 import { routeAllocations } from "@/lib/subsidiary-core";
 import { resolveContractSubsidiaryId } from "@/lib/subsidiary-server";
+import { ensureChartOfAccounts } from "@/lib/accounting-server";
 
 /**
  * تسميات أنواع السندات لوصف القيد — نسخة محلية لكسر دورة الاستيراد
@@ -221,6 +222,14 @@ export async function insertVoucherJournal(
   const ruleKey = resolveRuleKeyForVoucher(ruleCtx);
   if (!ruleKey) return; // نوع غير معروف — بلا قيد (كما كان)
 
+  // (جولة 4 — P0-1) ضمان الدليل القياسي قبل الترحيل: أي حساب قياسي ناقص يُبذر
+  // idempotent قبل الحسم — فلا يسقط اسم مدمج على التسوية لغياب الدليل (درس RV/PV على TEST).
+  try {
+    await ensureChartOfAccounts(tx);
+  } catch {
+    // البذر احتياط لا شرط — فشلها لا يمنع الحسم بالدليل الموجود
+  }
+
   const [chart, rulesMap] = await Promise.all([loadChartCandidates(tx), loadActiveRuleCodes(tx)]);
   const rule = ruleKey ? rulesMap.get(ruleKey) : undefined;
   const def = POSTING_RULE_BY_KEY.get(ruleKey);
@@ -238,7 +247,7 @@ export async function insertVoucherJournal(
   // وهنا احتياط المسار العام بنفس الدلالة).
   const isCustodySettlement = ruleKey === "custody_settlement";
 
-  const debitRes = resolvePostingSide(
+  let debitRes = resolvePostingSide(
     {
       explicitAccountId: v.accountId ?? null,
       ruleCode: def?.debitAdjustable ? rule?.debitCode || "" : "",
@@ -246,6 +255,16 @@ export async function insertVoucherJournal(
     },
     chart
   );
+  // (جولة 4 — P0-2) طرف المدين لسند الصرف بجهة محددة يثبّت على ذمتها حصرًا:
+  //  • المورد ⇒ 2111 الموردون (سداد الذمة — لا مصروف ولا تجاوز للنقد)
+  //  • مقاول الباطن ⇒ 2121 مستحقات الباطن (كما في الخريطة القياسية)
+  if (v.vtype === "payment" && v.partyType === "supplier") {
+    const sup = chart.find((c) => c.code === "2111");
+    debitRes = sup ? { accountId: sup.id, source: "builtin", name: sup.name } : { accountId: null, source: "builtin", name: "الموردون" };
+  } else if (v.vtype === "payment" && v.partyType === "subcontractor") {
+    const subAcc = chart.find((c) => c.code === "2121");
+    debitRes = subAcc ? { accountId: subAcc.id, source: "builtin", name: subAcc.name } : { accountId: null, source: "builtin", name: "مستحقات الباطن" };
+  }
   const creditRes = resolvePostingSide(
     {
       explicitAccountId: isCustodySettlement

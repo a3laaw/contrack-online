@@ -274,6 +274,8 @@ export async function postInvoiceIssueEntry(
     customerId: number;
     contractId: number | null;
     retentionAmount?: number;
+    /** (جولة 4 — قرار المالك): لقطة الاسترداد تصبح سطر مدين 2140 داخل القيد */
+    advanceRecovered?: number;
   },
   customerName: string,
   actor = "النظام (آلي)"
@@ -313,6 +315,24 @@ export async function postInvoiceIssueEntry(
 
   // المرحلة (أ) — المحتجزات على مستخلص العقد فقط (§6 حدود التصميم)
   const retention = r3(Math.max(0, Number(invoice.retentionAmount ?? 0)));
+  // (جولة 4 — قرار المالك): استرداد الدفعة المقدمة حركة حساب — سطر مدين 2140 داخل القيد
+  const adv = r3(Math.max(0, Number(invoice.advanceRecovered ?? 0)));
+  let advanceSide: { accountId: number | null; name: string } | null = null;
+  if (adv > EPS && invoice.contractId) {
+    const acc2140 = await tx.account.findFirst({
+      where: { code: "2140", isActive: true },
+      select: { id: true, name: true },
+    });
+    const advanceId = await resolveNamedSide(
+      tx,
+      { name: acc2140?.name || "دفعات مقدمة من العملاء", accountId: acc2140?.id ?? null },
+      resolver,
+      `فاتورة ${invoice.invoiceNumber}`
+    );
+    if (advanceId !== resolver.suspenseId) {
+      advanceSide = { accountId: advanceId, name: acc2140?.name || "دفعات مقدمة من العملاء" };
+    }
+  }
   if (retention > EPS && invoice.contractId && amount - retention > EPS) {
     const retentionSide = await resolveRetentionSide(tx);
     const retentionId = await resolveNamedSide(tx, { name: retentionSide.name, accountId: retentionSide.accountId }, resolver);
@@ -331,6 +351,9 @@ export async function postInvoiceIssueEntry(
       receivableName: debitSide.name,
       retentionName: retentionSide.name,
       revenueName: sides.credit.name,
+      advanceRecovered: adv,
+      advanceAccountId: advanceSide?.accountId ?? null,
+      advanceAccountName: advanceSide?.name || "",
     });
     const result = await postJournalEntry(
       tx,
@@ -354,6 +377,14 @@ export async function postInvoiceIssueEntry(
     return { id: result.id, entryNo: result.entryNo };
   }
 
+  const arDebit = r3(amount - (advanceSide ? adv : 0));
+  const simpleLines = [
+    ...(arDebit > EPS ? [{ accountId: debitId, debit: arDebit, credit: 0, description: debitSide.name, ...dims }] : []),
+    ...(advanceSide && advanceSide.accountId != null
+      ? [{ accountId: advanceSide.accountId, debit: adv, credit: 0, description: advanceSide.name, ...dims }]
+      : []),
+    { accountId: creditId, debit: 0, credit: amount, description: sides.credit.name, ...dims },
+  ];
   const result = await postJournalEntry(
     tx,
     {
@@ -361,10 +392,7 @@ export async function postInvoiceIssueEntry(
       description: `فاتورة ${invoice.invoiceNumber} — ${customerName}`,
       sourceType: "invoice",
       sourceId: invoice.id,
-      lines: [
-        { accountId: debitId, debit: amount, credit: 0, description: debitSide.name, ...dims },
-        { accountId: creditId, debit: 0, credit: amount, description: sides.credit.name, ...dims },
-      ],
+      lines: simpleLines,
     },
     actor
   );
@@ -676,6 +704,7 @@ export async function approveInvoiceTx(
       customerId: inv.customerId,
       contractId: inv.contractId,
       retentionAmount: r3(Number(inv.retentionAmount)),
+      advanceRecovered,
     },
     inv.customer.name,
     actor

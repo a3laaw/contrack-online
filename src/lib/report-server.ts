@@ -24,6 +24,7 @@ import {
   type CashItem,
   type TransferItem,
 } from "@/lib/cashflow-modes-core";
+import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
 import { classifyStageExecution } from "@/lib/followup-alerts";
 
 // ===================================================================
@@ -676,12 +677,10 @@ export async function loadContractsFinance(
     });
     const computed = computeContractPaymentPlan(plan, receipts, links);
     const hasPlan = c.plan.length > 0;
-    // المستحق الآن: له خطة ⇒ strict؛ بلا خطة ⇒ كامل المتبقي (مطابق dashboard)
-    const dueNow = hasPlan
-      ? dueNowStrict(computed.lines)
-      : Math.max(0, r3(current - collected)) > EPS
-        ? r3(current - collected)
-        : 0;
+    // (جولة 4 — P1-6): المستحق الآن له خطة ⇒ strict؛ بلا خطة ⇒ صفر —
+    // كان يقحم كامل متبقي العقد في «المستحق الآن» بشارة «مستحق اليوم» — إشارة غلط.
+    // حالة «بلا خطة دفعات» تُعرض في واجهة المتابعة كتنبيه بلا مبلغ.
+    const dueNow = hasPlan ? dueNowStrict(computed.lines) : 0;
 
     let lastReceiptDate = "";
     for (const v of c.vouchers) if (v.vdate && (!lastReceiptDate || v.vdate > lastReceiptDate)) lastReceiptDate = v.vdate;
@@ -1035,16 +1034,35 @@ export async function reportVouchers(opts: { from?: string; to?: string; option?
 export async function reportExpenses(opts: { from?: string; to?: string }): Promise<ReportTable> {
   const from = opts.from || "";
   const to = opts.to || "";
-  const where: Prisma.VoucherWhereInput = {
-    cancelled: false,
-    vtype: { in: ["payment", "custody_return", "salary_deduction"] },
-  };
-  if (from || to) where.vdate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
-  const rows0 = await db.voucher.findMany({
-    where,
-    include: { accountRef: { select: { id: true, name: true, code: true, includeInProfitability: true } } },
-    orderBy: [{ vdate: "asc" }, { id: "asc" }],
+  // (جولة 4 — P2-8): التقرير يجمع الجانب المدين لحسابات المصروفات (شجرة 5xxx)
+  // من قيود السندات حصرًا — يستبعد حسابات النقدية والالتزامات (كانت «صندوق» و
+  // «رواتب مستحقة» تظهران كمصروفات لأن التجميع كان على accountSnapshot للسند).
+  const entryDateFilter = from || to
+    ? { entryDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
+    : {};
+  const expenseLines = await db.journalLine.findMany({
+    where: {
+      debit: { gt: 0 },
+      entry: { status: { not: "cancelled" }, sourceType: { in: VOUCHER_JOURNAL_SOURCES }, ...entryDateFilter },
+      account: { type: "expense", isActive: true },
+    },
+    include: {
+      entry: { select: { entryNo: true, entryDate: true, sourceId: true, sourceType: true } },
+      account: { select: { code: true, name: true, includeInProfitability: true } },
+    },
+    orderBy: { id: "asc" },
   });
+  const VOUCHER_SOURCES = new Set(VOUCHER_JOURNAL_SOURCES);
+  const voucherIds = [...new Set(expenseLines.map((l) => (VOUCHER_SOURCES.has(l.entry.sourceType) ? l.entry.sourceId : null)).filter((x): x is number => x != null))];
+  const payVouchers = voucherIds.length
+    ? await db.voucher.findMany({
+        where: { id: { in: voucherIds }, vtype: "payment", cancelled: false },
+        select: { id: true, custodyAccountId: true, expenseGroupRef: true, partyType: true },
+      })
+    : [];
+  const skipVoucher = new Set(
+    payVouchers.filter((v) => (v.custodyAccountId && v.expenseGroupRef) || v.partyType === "partner").map((v) => v.id)
+  );
 
   interface Acc { label: string; count: number; total: number; profitability: boolean | null }
   const byAccount = new Map<string, Acc>();
@@ -1057,25 +1075,34 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     return a;
   };
 
-  for (const v of rows0) {
-    const amount = Number(v.amount);
-    if (v.vtype === "payment") {
-      // استبعاد صرف العهد المجمّع (تصفية العهدة لا تصرف نقدًا جديدًا)
-      if (v.custodyAccountId && v.expenseGroupRef) continue;
-      if (v.partyType === "partner") continue;
-      const label = v.accountSnapshot || (v.accountRef ? `${v.accountRef.code} — ${v.accountRef.name}` : v.account || "غير محدد");
-      const acc = ensureAcc(label, v.accountRef ? v.accountRef.includeInProfitability : true);
-      acc.count += 1;
-      acc.total = r3(acc.total + amount);
-    } else if (v.vtype === "custody_return" && v.advanceEmployeeId) {
-      const acc = ensureAcc("سلف الموظفين", false);
-      acc.count += 1;
-      acc.total = r3(acc.total - amount);
-    } else if (v.vtype === "salary_deduction") {
-      const acc = ensureAcc("سلف الموظفين", false);
-      acc.count += 1;
-      acc.total = r3(acc.total + (v.advanceEmployeeId ? amount : -amount));
-    }
+  for (const l of expenseLines) {
+    if (l.entry.sourceId != null && skipVoucher.has(l.entry.sourceId)) continue;
+    const acc = ensureAcc(
+      `${l.account.code} — ${l.account.name}`,
+      l.account.includeInProfitability
+    );
+    acc.count += 1;
+    acc.total = r3(acc.total + Number(l.debit));
+  }
+
+  // ملاحظات السلف (رد/خصم) تبقى أسطر مذكرة خارج المصروفات — سلف الموظفين الآن أصل 1140 (P0-3)
+  const advWhere: Prisma.VoucherWhereInput = {
+    cancelled: false,
+    advanceEmployeeId: { not: null },
+    vtype: { in: ["custody_return", "salary_deduction"] },
+  };
+  if (from || to) advWhere.vdate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+  const advRows = await db.voucher.findMany({ where: advWhere, select: { vtype: true, amount: true } });
+  let advAdjust = 0;
+  for (const v of advRows) {
+    const amt = Number(v.amount);
+    if (v.vtype === "custody_return") advAdjust -= amt;
+    else advAdjust += amt;
+  }
+  if (advRows.length > 0) {
+    const acc = ensureAcc("سلف الموظفين (مذكرة — أصل 1140)", false);
+    acc.count += advRows.length;
+    acc.total = r3(acc.total + advAdjust);
   }
 
   const heads = ["الحساب", "عدد السندات", "الإجمالي", "ضمن الربحية"];
@@ -1095,7 +1122,7 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     numberCols: [1, 2],
     accentRows: [],
     totals: { count: tCount, total: tTotal },
-    note: "المبالغ السالبة تخفيض للسلفة (رد/خصم)، وحسابات العُهد غير محتسبة في الربحية الفعلية",
+    note: "الجوانب المدينة لحسابات المصروفات (شجرة 5xxx) من قيود السندات حصرًا — النقدية والالتزامات مستبعدة · المبالغ السالبة مذكرة سلف (أصل 1140)",
   };
 }
 
@@ -1370,9 +1397,26 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       else if (d.kind === "entry" && d.entrySource === "return")
         materialsByContract.set(d.contractId, r3((materialsByContract.get(d.contractId) ?? 0) - amt));
     }
-    const heads = ["العميل", "العقد", "نوع العقد", "قيمة العقد", "المحصّل", "المنصرف الفعلي", "الربح الفعلي", "تكلفة العمالة", "تكلفة المواد", "الربح الشامل", "تكلفة متوقعة", "ربح متوقع", "الهامش %"];
+    // (جولة 4 — P1-5 — قرار المالك): الاستحقاق هو الأساسي — الإيراد المفوتر من الفواتير
+    // المعتمدة غير الملغاة، والتكاليف المستحقة = الباطن + منصرف آخر + العمالة + المواد.
+    // الأعمدة النقدية (المحصّل/المنصرف/الربح النقدي) تبقى ثانوية موسومة توضيحية.
+    const invRows = ids.length
+      ? await db.invoice.groupBy({
+          by: ["contractId"],
+          where: { contractId: { in: ids }, status: { not: "void" }, state: "معتمد" },
+          _sum: { total: true },
+        })
+      : [];
+    const invoicedByContract = new Map<number, number>();
+    for (const g of invRows) {
+      if (g.contractId != null) invoicedByContract.set(g.contractId, r3(Number(g._sum.total ?? 0)));
+    }
+    const heads = ["العميل", "العقد", "نوع العقد", "قيمة العقد", "إيراد مفوتر (استحقاق)", "تكاليف مستحقة", "الربح الاستحقاقي", "هامش الاستحقاق %", "المحصّل (نقدي توضيحي)", "المنصرف (نقدي توضيحي)", "الربح النقدي (توضيحي)"];
     const rows: (string | number)[][] = [];
     const accentRows: number[] = [];
+    let tAccruedProfit = 0;
+    let tInvoiced = 0;
+    let tAccruedCost = 0;
     let tActualProfit = 0;
     let tExpectedProfit = 0;
     let tLaborCost = 0;
@@ -1388,27 +1432,33 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       const actualProfit = r3(f.collected - paid);
       const laborCost = laborByContract.get(f.id) ?? 0;
       const materialsCost = materialsByContract.get(f.id) ?? 0;
-      const comprehensiveProfit = r3(actualProfit - laborCost - materialsCost);
-      const margin = f.collected > EPS ? r3((actualProfit / f.collected) * 100) : 0;
-      if (actualProfit < -EPS) accentRows.push(rows.length);
+      // الاستحقاق: الإيراد المفوتر − التكاليف المستحقة (الباطن + منصرف آخر + عمالة + مواد)
+      const invoiced = invoicedByContract.get(f.id) ?? 0;
+      const accruedCost = r3(subsTotal + otherPaid + laborCost + materialsCost);
+      const accruedProfit = r3(invoiced - accruedCost);
+      const accruedMargin = invoiced > EPS ? r3((accruedProfit / invoiced) * 100) : 0;
+      if (accruedProfit < -EPS) accentRows.push(rows.length);
       rows.push([
         f.customerName,
         `${f.contractNumber}${f.contractName ? ` — ${f.contractName}` : ""}`,
-        f.contractType, value, f.collected, paid, actualProfit, laborCost, materialsCost, comprehensiveProfit, expectedCost, expectedProfit, margin,
+        f.contractType, value, invoiced, accruedCost, accruedProfit, accruedMargin, f.collected, paid, actualProfit,
       ]);
+      tAccruedProfit = r3(tAccruedProfit + accruedProfit);
+      tInvoiced = r3(tInvoiced + invoiced);
+      tAccruedCost = r3(tAccruedCost + accruedCost);
       tActualProfit = r3(tActualProfit + actualProfit);
       tExpectedProfit = r3(tExpectedProfit + expectedProfit);
       tLaborCost = r3(tLaborCost + laborCost);
       tMaterialsCost = r3(tMaterialsCost + materialsCost);
     }
     return {
-      title: "تقرير ربحية العقود",
+      title: "تقرير ربحية العقود — الاستحقاق أساسًا والنقدي توضيحًا",
       heads,
       rows,
-      numberCols: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      numberCols: [3, 4, 5, 6, 7, 8, 9, 10],
       accentRows,
-      totals: { actualProfit: tActualProfit, laborCost: tLaborCost, materialsCost: tMaterialsCost, comprehensiveProfit: r3(tActualProfit - tLaborCost - tMaterialsCost), expectedProfit: tExpectedProfit },
-      note: "الربح الفعلي = المحصّل − المنصرف (بحسابات ضمن الربحية فقط)؛ الشامل يخصم تكلفة العمالة المخصصة وتكلفة المواد المصروفة من المخازن (تحليلي بلا قيد)؛ المتوقعة = القيمة − (الباطن + منصرف آخر)",
+      totals: { accruedProfit: tAccruedProfit, invoiced: tInvoiced, accruedCost: tAccruedCost, actualProfit: tActualProfit, laborCost: tLaborCost, materialsCost: tMaterialsCost, expectedProfit: tExpectedProfit },
+      note: "الأساس (استحقاق): الإيراد المفوتر = Σ فواتير معتمدة غير ملغاة · التكاليف المستحقة = الباطن + منصرف آخر + العمالة المخصصة + المواد المصروفة · الربح الاستحقاقي = المفوتر − المستحق · الأعمدة النقدية توضيحية حصرًا (المحصّل − المنصرف) ولا تمثل الربح",
     };
   }
 

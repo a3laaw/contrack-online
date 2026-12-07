@@ -704,42 +704,108 @@ export async function custodyOverview(): Promise<{ accounts: CustodyOverviewAcco
 
 // ==================== سلف الموظفين ====================
 
-/** حساب مصروف السلف «سلف موظفين / قرض راتب» — يُضمن بالاسم في الدليل الموحد تحت 5300 (spec B) */
-export async function ensureEmployeeAdvanceAccount(tx: Tx): Promise<{ id: number; name: string }> {
-  const found = await tx.account.findFirst({
-    where: { name: { in: ["سلف موظفين / قرض راتب", "سلف موظفين"] }, type: "expense" },
-    orderBy: { id: "asc" },
+/** أرصدة السلف القائمة على موظف (جولة 4 — P1-9): المنح − الردود − الخصومات من المساير */
+export async function employeeAdvanceOutstanding(
+  client: DbClient,
+  employeeId: number
+): Promise<number> {
+  const vouchers = await client.voucher.findMany({
+    where: { advanceEmployeeId: employeeId, cancelled: false },
+    select: { vtype: true, amount: true },
   });
-  if (found) return { id: found.id, name: found.name };
-  const name = "سلف موظفين / قرض راتب";
-  const parent = await tx.account.findFirst({ where: { code: "5300" }, select: { id: true } });
-  if (parent) {
-    await tx.account.update({ where: { id: parent.id }, data: { isLeaf: false, allowPosting: false } });
+  let balance = 0;
+  for (const v of vouchers) {
+    const amt = Number(v.amount);
+    if (v.vtype === "payment") balance += amt;
+    else if (v.vtype === "custody_return") balance -= amt;
+    else if (v.vtype === "salary_deduction") balance -= amt;
   }
-  // كود تسلسلي فريد تحت 5300 (530001+)
-  const existing = await tx.account.findMany({ where: { parentId: parent?.id ?? -1 }, select: { code: true } });
-  const taken = new Set(existing.map((e) => e.code));
+  return Math.max(0, Math.round(balance * 1000) / 1000);
+}
+
+/**
+ * حساب أصل السلف «سلف الموظفين» — ورقة آمنة تحت 1140 (جولة 4 — قرار المالك P0-3):
+ * السلفة أصل مسترد لا مصروف — تُقيد مدينًا على 1140xxxx ولا تلمسها الإقفالات السنوية.
+ * ضمان idempotent: ابن تحت 1140 باسم «سلف الموظفين» (والأب يتحول لفرع غير قابل للنشر
+ * بنمط شجرة العهد)، والقديم 530001 يبقى بلا حركة جديدة.
+ */
+export async function ensureEmployeeAdvanceAccount(tx: Tx): Promise<{ id: number; name: string }> {
+  const leafName = "سلف الموظفين";
+  let parent = await tx.account.findFirst({
+    where: { code: "1140" },
+    select: { id: true, name: true, type: true, isLeaf: true, allowPosting: true },
+  });
+  if (!parent) {
+    // دليل بلا عقدة 1140 — أنشئ العقدة والورقة معًا
+    const createdParent = await tx.account.create({
+      data: {
+        code: "1140",
+        name: "عُهد وسلف الموظفين",
+        type: "asset",
+        nature: "debit",
+        isLeaf: false,
+        allowPosting: false,
+        isActive: true,
+        isSystem: false,
+        notes: "عقدة السلف/العهد — أُنشئت آليًا لضمان حساب السلف (جولة 4)",
+      },
+    });
+    const createdLeaf = await tx.account.create({
+      data: {
+        code: "114001",
+        name: leafName,
+        type: "asset",
+        nature: "debit",
+        parentId: createdParent.id,
+        isLeaf: true,
+        allowPosting: true,
+        isActive: true,
+        isSystem: false,
+        includeInProfitability: false,
+        notes: "أصل سلف الموظفين — يُضمن آليًا (قرار المالك جولة 4 — P0-3)",
+        xbrlElement: "kw:EmployeeAdvancesReceivable",
+      },
+    });
+    return { id: createdLeaf.id, name: createdLeaf.name };
+  }
+  // ابن سلف موجود ونشط وقابل للنشر — الأولوية له
+  const child = await tx.account.findFirst({
+    where: { parentId: parent.id, isActive: true, type: "asset", name: { contains: "سلف" } },
+    orderBy: { id: "asc" },
+    select: { id: true, name: true, allowPosting: true },
+  });
+  if (child && child.allowPosting) return { id: child.id, name: child.name };
+  const exact = await tx.account.findFirst({
+    where: { parentId: parent.id, name: leafName, isActive: true },
+    select: { id: true, name: true, allowPosting: true },
+  });
+  if (exact && exact.allowPosting) return { id: exact.id, name: exact.name };
+  if (parent.isLeaf || parent.allowPosting) {
+    await tx.account.update({ where: { id: parent.id }, data: { isLeaf: false, allowPosting: false } });
+    parent = { ...parent, isLeaf: false, allowPosting: false };
+  }
+  const children = await tx.account.findMany({ where: { parentId: parent.id }, select: { code: true } });
+  const taken = new Set(children.map((c) => c.code));
   let i = 1;
-  let code = "530001";
+  let code = "114001";
   while (taken.has(code)) {
     i += 1;
-    code = `5300${String(i).padStart(2, "0")}`;
+    code = `1140${String(i).padStart(2, "0")}`;
   }
   const created = await tx.account.create({
     data: {
       code,
-      name,
-      type: "expense",
+      name: leafName,
+      type: "asset",
       nature: "debit",
-      parentId: parent?.id ?? null,
+      parentId: parent.id,
       isLeaf: true,
       allowPosting: true,
       isActive: true,
       isSystem: false,
-      // السلفة أصل مسترد لا مصروف نهائي (تُخصم عند الرد/الخصم) — خارج الربحية الفعلية
       includeInProfitability: false,
-      notes: "حساب السلف — يُضمن تلقائيًا (spec B)",
-      xbrlElement: "kw:OtherExpenses",
+      notes: "أصل سلف الموظفين — يُضمن آليًا (قرار المالك جولة 4 — P0-3)",
+      xbrlElement: "kw:EmployeeAdvancesReceivable",
     },
   });
   return { id: created.id, name: created.name };
