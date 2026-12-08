@@ -149,10 +149,11 @@ function StepCircle({ state }: { state: StageRow["state"] }) {
   if (state === "current") {
     return (
       <span
-        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-gold text-text-on-brand ring-2 ring-brand-orange/60"
+        /* (جولة 9 — R9-c) الأساسي صار أحمر برتقالي داكن — النص والأيقونة أبيض (4.74:1) */
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-gold text-primary-foreground ring-2 ring-brand-orange/60"
         aria-hidden
       >
-        <span className="size-2 rounded-full bg-text-on-brand" />
+        <span className="size-2 rounded-full bg-primary-foreground" />
       </span>
     );
   }

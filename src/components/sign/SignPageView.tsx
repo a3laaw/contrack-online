@@ -88,7 +88,9 @@ export default function SignPageView({ token }: { token: string }) {
     drawingRef.current = true;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    ctx.strokeStyle = "#1f2937";
+    // (جولة 9 — R9-c) لون الحبر من رمز الثيم — الكانفس لا يفهم var() مباشرة فنقرأ القيمة المحسوبة
+    ctx.strokeStyle =
+      getComputedStyle(document.documentElement).getPropertyValue("--text-primary").trim() || "#3C4043";
     ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";

@@ -300,7 +300,7 @@ describe("صفوف النشاط (main_window.py:521-556)", () => {
   });
   test("الألوان: وارد أخضر النجاح · منصرف أحمر الخطر · حدث أزرق معلوماتي (الهوية الجديدة)", () => {
     expect(activityColor(row)).toBe("#14804A");
-    expect(activityColor({ ...row, sign: -1 })).toBe("#C93B1E");
+    expect(activityColor({ ...row, sign: -1 })).toBe("#B3261E"); // جولة 9 R9-c — قيمة --danger الجديدة
     expect(activityColor({ ...row, sign: 0 })).toBe("#0678B4");
   });
   test("المبلغ الموقع {:+.3f}", () => {

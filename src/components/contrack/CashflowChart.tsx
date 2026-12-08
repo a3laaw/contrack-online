@@ -8,10 +8,11 @@
 
 import { chartValueLabel, type ChartDatum } from "@/lib/cashflow-modes-core";
 
-const GREEN = "#14804A"; // --success (الهوية الجديدة)
-const RED = "#C93B1E";   // --danger
-const TEXT = "#1F2937";  // --text-primary
-const MUTED = "#4B5563"; // --text-secondary
+/* (جولة 9 — R9-c) الألوان من رموز الثيم حصرًا — SVG يستهلك var() مباشرة */
+const GREEN = "var(--success)"; // --success
+const RED = "var(--danger)";    // --danger
+const TEXT = "var(--text-primary)";  // --text-primary
+const MUTED = "var(--text-secondary)"; // --text-secondary
 
 const W = 640;
 const H = 220;

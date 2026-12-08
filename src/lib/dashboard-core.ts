@@ -42,17 +42,17 @@ export type AlertColor = "danger" | "warn" | "info" | "purple" | "amber";
  * قيمتهما الآن من العائلة البرتقالية/الكهرمانية للهوية.
  */
 export const ALERT_HEX: Record<AlertColor, string> = {
-  danger: "#C93B1E", // --danger
+  danger: "#B3261E", // --danger (جولة 9 R9-c)
   warn: "#B45309",   // --warn-ink (نص تحذير مقروء)
   info: "#0678B4",   // --info-blue-text
-  purple: "#F5800E", // تمييز العلامة --brand-orange (بديل البنفسجي الخارج)
+  purple: "#DD2C00", // تمييز العلامة --brand-orange (جولة 9 R9-c — بديل البنفسجي الخارج)
   amber: "#B45309",  // --warn-ink
 };
 
 /** ألوان صفوف النشاط: وارد أخضر النجاح · منصرف أحمر الخطر · غير ذلك أزرق معلوماتي */
 export const ACTIVITY_HEX = {
   in: "#14804A",  // --success
-  out: "#C93B1E", // --danger
+  out: "#B3261E", // --danger (جولة 9 R9-c)
   neutral: "#0678B4", // --info-blue-text
 };
 
