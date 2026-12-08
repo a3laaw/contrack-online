@@ -259,6 +259,8 @@ model Contract {
   groupItems          ContractGroupItem[]
   // ر4 — أوامر الشراء: ربط معرفي اختياري للعرض والتقارير حصرًا (docs/purchase-design.md د5 — لا قيد يتأثر)
   purchaseOrders      PurchaseOrder[]      @relation("PoContract")
+  // جولة 10 R10-1 — طلبات الشراء: ربط معرفي اختياري (نمط PO حرفيًا)
+  purchaseRequests    PurchaseRequest[]    @relation("PrContract")
   // ر6-أ — التوقيع الإلكتروني: سجل الإرسالات والقرارات (docs/e-signature-design.md §1)
   signatures          ContractSignature[]  @relation("ContractSignature")
   createdAt           DateTime             @default(now())
@@ -775,6 +777,55 @@ model PurchaseOrderItem {
   @@index([itemId])
   @@map("purchase_order_items")
 }
+
+// ==================== جولة 10 — سلسلة المشتريات: طلب الشراء (R10-1) ====================
+// طلب شراء داخلي يسبق أوامر الشراء: مسودة ← مقدّم ← معتمد/مرفوض (برفض بسبب إلزامي) ← تمت الترسية/ملغى.
+// الاعتماد الصريح هو الحدث (قرار المالك: «الزر أو الحدث يعمل الشغل، لا اجتهاد الموظف»).
+// contractId معرفي للعرض والتقارير حصرًا (نمط PO.contractId — لا قيد محاسبي يتأثر).
+model PurchaseRequest {
+  companyId     Int                   @default(1) @map("company_id")
+  id            Int                   @id @default(autoincrement())
+  requestNumber String                @map("request_number") // PR-#### ذري عبر nextNumberByKey (نمط PO د7)
+  requestDate   String                @map("request_date") // YYYY-MM-DD
+  status        String                @default("مسودة") // PR_STATUSES — قائمة مغلقة (purchase-constants)
+  requesterName String                @default("") @map("requester_name") // مقدّم الطلب (نص حر)
+  contractId    Int?                  @map("contract_id") // عقد/مشروع اختياري — معرفي للعرض حصرًا
+  contract      Contract?             @relation("PrContract", fields: [contractId], references: [id], onDelete: SetNull)
+  notes         String                @default("")
+  rejectReason  String                @default("") @map("reject_reason") // سبب الرفض — إلزامي عند الرفض
+  cancelReason  String                @default("") @map("cancel_reason") // سبب الإلغاء — إلزامي عند الإلغاء
+  submittedAt   DateTime?             @map("submitted_at")
+  decidedAt     DateTime?             @map("decided_at") // لحظة الاعتماد/الرفض
+  decidedBy     Int?                  @map("decided_by") // معرف من اعتمد/رفض (users.id)
+  createdBy     Int?                  @map("created_by")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+  items         PurchaseRequestItem[]
+
+  @@unique([companyId, requestNumber])
+  @@index([companyId, status])
+  @@index([contractId])
+  @@map("purchase_requests")
+}
+
+// سطر طلب الشراء: صنف مخزني إلزامي + كمية موجبة + تاريخ حاجة اختياري (نمط بنود PO حرفيًا)
+model PurchaseRequestItem {
+  companyId Int             @default(1) @map("company_id")
+  id        Int             @id @default(autoincrement())
+  requestId Int             @map("request_id")
+  request   PurchaseRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  itemId    Int             @map("item_id")
+  item      StockItem       @relation("PrItemItem", fields: [itemId], references: [id], onDelete: Restrict)
+  qty       Decimal         @db.Decimal(18, 3)
+  needDate  String          @default("") @map("need_date") // تاريخ الحاجة YYYY-MM-DD — فراغ مسموح
+  notes     String          @default("")
+  sortOrder Int             @default(0) @map("sort_order")
+
+  @@index([requestId])
+  @@index([itemId])
+  @@map("purchase_request_items")
+}
+
 
 model VoucherPaymentLink {
   companyId Int      @default(1) @map("company_id")
@@ -2890,6 +2941,8 @@ model StockItem {
   invoiceItems InvoiceItem[] // بنود الفواتير المخزنية (المبيعات — علاقة عكسية)
   // ر4 — أوامر الشراء: بنود الأوامر على الصنف (د2 — صنف إلزامي)
   poItems      PurchaseOrderItem[] @relation("PoItemItem")
+  // جولة 10 R10-1 — بنود طلبات الشراء على الصنف (نمط PO حرفيًا)
+  prItems      PurchaseRequestItem[] @relation("PrItemItem")
 
   @@unique([companyId, name])
   @@map("stock_items")

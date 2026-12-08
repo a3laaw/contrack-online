@@ -1,0 +1,677 @@
+"use client";
+
+/**
+ * PurchaseRequestsView.tsx — جولة 10 R10-1 «طلبات الشراء» (docs/purchase-design.md ر10-1):
+ * • سلسلة المشتريات تبدأ هنا: طلب شراء داخلي بأسطر أصناف مخزنية إلزامية
+ * • الحالات المغلقة: مسودة ← مقدّم ← معتمد/مرفوض (بسبب إلزامي) ← تمت الترسية/ملغى
+ * • الاعتماد الصريح هو الحدث (قرار المالك: «الزر أو الحدث يعمل الشغل، لا اجتهاد الموظف»)
+ * • R10-2/3/4 تُضاف على هذا الملف: RFQ من طلب معتمد ← المقارنة ← الترسية المجزأة
+ */
+
+import * as React from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle, Ban, CheckCircle2, ClipboardList, FileText, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2, XCircle,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Dropdown } from "./dropdown";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
+import { SearchableSelect } from "./SearchableSelect";
+import { errMessage, type User } from "./contrack-types";
+import {
+  prAllowedTargets,
+  prStatusBadgeClass,
+  PR_STATUSES,
+} from "@/lib/purchase-constants";
+
+// ===== أنواع الصفوف =====
+
+interface RequestItemRow {
+  id: number;
+  itemId: number;
+  qty: number;
+  needDate: string;
+  notes: string;
+  sortOrder: number;
+  item: { id: number; name: string; unit: string } | null;
+}
+
+interface RequestRow {
+  id: number;
+  requestNumber: string;
+  requestDate: string;
+  status: string;
+  requesterName: string;
+  contractId: number | null;
+  notes: string;
+  rejectReason: string;
+  cancelReason: string;
+  createdAt: string;
+  contract: { id: number; contractNumber: string } | null;
+  items: RequestItemRow[];
+}
+
+interface ContractLite {
+  id: number;
+  contractNumber: string;
+  status: string;
+  customer?: { id: number; name: string } | null;
+}
+
+interface ItemLite {
+  id: number;
+  name: string;
+  unit: string;
+  active: boolean;
+}
+
+// ===== بنود حوار الطلب =====
+
+interface RequestItemFormRow {
+  itemId: string;
+  qty: string;
+  needDate: string;
+  notes: string;
+}
+
+interface RequestFormState {
+  id?: number;
+  number?: string;
+  requestDate: string;
+  requesterName: string;
+  contractId: string;
+  items: RequestItemFormRow[];
+  notes: string;
+}
+
+const EMPTY_REQUEST_FORM: RequestFormState = {
+  requestDate: new Date().toISOString().slice(0, 10),
+  requesterName: "",
+  contractId: "",
+  items: [{ itemId: "", qty: "1", needDate: "", notes: "" }],
+  notes: "",
+};
+
+export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onAuthError: () => void }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = React.useState("الكل");
+  const [q, setQ] = React.useState("");
+  const [searchInput, setSearchInput] = React.useState("");
+
+  // ===== حوار الإنشاء/التعديل =====
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [form, setForm] = React.useState<RequestFormState>(EMPTY_REQUEST_FORM);
+
+  // ===== حوار السبب (رفض/إلغاء) =====
+  const [reasonTarget, setReasonTarget] = React.useState<{ row: RequestRow; kind: "reject" | "cancel" } | null>(null);
+  const [reasonText, setReasonText] = React.useState("");
+
+  const listQuery = useQuery<{ requests: RequestRow[] }>({
+    queryKey: ["purchase-requests", statusFilter, q],
+    queryFn: () =>
+      apiGet<{ requests: RequestRow[] }>(
+        `/api/purchase/requests?status=${encodeURIComponent(statusFilter)}&q=${encodeURIComponent(q)}`
+      ),
+  });
+
+  const itemsQuery = useQuery<{ items: ItemLite[] }>({
+    queryKey: ["purchase-items-lite"],
+    queryFn: () => apiGet<{ items: ItemLite[] }>("/api/warehouses/items"),
+  });
+
+  // عقد اختياري — معرفي للعرض حصرًا (د5). يحتاج صلاحية الشاشة؛ إن لم تتوفر يُخفى الحقل بلا فشل
+  const contractsQuery = useQuery<{ contracts: ContractLite[] }>({
+    queryKey: ["purchase-requests-contracts"],
+    queryFn: () => apiGet<{ contracts: ContractLite[] }>("/api/contracts?status=نشط"),
+    retry: false,
+  });
+
+  const resetForm = React.useCallback(() => {
+    setForm(EMPTY_REQUEST_FORM);
+    setFormOpen(false);
+  }, []);
+
+  const saveMutation = useMutation({
+    mutationFn: async (f: RequestFormState) => {
+      const shared = {
+        requestDate: f.requestDate,
+        requesterName: f.requesterName,
+        contractId: f.contractId ? Number(f.contractId) : 0,
+        items: f.items.map((it) => ({
+          itemId: Number(it.itemId) || 0,
+          qty: Number(it.qty) || 0,
+          needDate: it.needDate,
+          notes: it.notes,
+        })),
+        notes: f.notes,
+      };
+      if (f.id) return apiPatch(`/api/purchase/requests/${f.id}`, shared);
+      return apiPost("/api/purchase/requests", shared);
+    },
+    onSuccess: () => {
+      toast({ title: "تم حفظ طلب الشراء" });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+      resetForm();
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر الحفظ", description: errMessage(e) });
+    },
+  });
+
+  // الانتقالات الصريحة — الاعتماد الصريح هو الحدث (R10-1)
+  const transitionMutation = useMutation({
+    mutationFn: (v: { id: number; action: "submit" | "approve" | "reject" | "cancel"; reason?: string }) =>
+      apiPatch(`/api/purchase/requests/${v.id}`, { action: v.action, reason: v.reason ?? "" }),
+    onSuccess: (_d, v) => {
+      toast({
+        title:
+          v.action === "submit" ? "تم تقديم الطلب"
+          : v.action === "approve" ? "تم اعتماد الطلب"
+          : v.action === "reject" ? "تم رفض الطلب"
+          : "تم إلغاء الطلب",
+      });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+      setReasonTarget(null);
+      setReasonText("");
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر تنفيذ الإجراء", description: errMessage(e) });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => apiDelete(`/api/purchase/requests/${id}`),
+    onSuccess: () => {
+      toast({ title: "تم حذف المسودة" });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر الحذف", description: errMessage(e) });
+    },
+  });
+
+  const itemsList = itemsQuery.data?.items ?? [];
+  const contractsList = contractsQuery.data?.contracts ?? [];
+
+  const openEdit = (row: RequestRow) => {
+    setForm({
+      id: row.id,
+      number: row.requestNumber,
+      requestDate: row.requestDate,
+      requesterName: row.requesterName,
+      contractId: row.contractId ? String(row.contractId) : "",
+      items: row.items.length
+        ? row.items.map((it) => ({
+            itemId: String(it.itemId),
+            qty: String(it.qty),
+            needDate: it.needDate || "",
+            notes: it.notes || "",
+          }))
+        : [{ itemId: "", qty: "1", needDate: "", notes: "" }],
+      notes: row.notes,
+    });
+    setFormOpen(true);
+  };
+
+  const formValid =
+    form.items.length > 0 &&
+    form.items.every((it) => Number(it.itemId) > 0 && Number(it.qty) > 0);
+
+  return (
+    <div className="space-y-4">
+      {/* ===== بطاقة العنوان والإجراءات ===== */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <ClipboardList className="size-5" />
+            طلبات الشراء
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            سلسلة المشتريات: طلب ← عروض أسعار ← مقارنة ← ترسية ← أمر شراء (جولة 10)
+          </p>
+        </div>
+        <Button
+          onClick={() => {
+            setForm(EMPTY_REQUEST_FORM);
+            setFormOpen(true);
+          }}
+        >
+          <Plus className="size-4" />
+          طلب شراء جديد
+        </Button>
+      </div>
+
+      {/* ===== الفلاتر ===== */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          placeholder="بحث برقم الطلب أو المقدّم أو الملاحظات…"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && setQ(searchInput.trim())}
+          className="max-w-xs"
+        />
+        <Button variant="outline" size="sm" onClick={() => setQ(searchInput.trim())}>
+          بحث
+        </Button>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="الكل">كل الحالات</SelectItem>
+            {PR_STATUSES.map((s) => (
+              <SelectItem key={s} value={s}>{s}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button variant="ghost" size="sm" onClick={() => listQuery.refetch()}>
+          <RefreshCw className="size-4" />
+          تحديث
+        </Button>
+      </div>
+
+      {/* ===== الجدول ===== */}
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>الرقم</TableHead>
+              <TableHead>التاريخ</TableHead>
+              <TableHead>الحالة</TableHead>
+              <TableHead>مقدّم الطلب</TableHead>
+              <TableHead>العقد/المشروع</TableHead>
+              <TableHead>البنود</TableHead>
+              <TableHead>الأسباب/الملاحظات</TableHead>
+              <TableHead className="w-12"></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {listQuery.isLoading ? (
+              <TableRow>
+                <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                  جارٍ التحميل…
+                </TableCell>
+              </TableRow>
+            ) : (listQuery.data?.requests ?? []).length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                  لا طلبات شراء — أنشئ أول طلب بالزر أعلاه.
+                </TableCell>
+              </TableRow>
+            ) : (
+              (listQuery.data?.requests ?? []).map((r) => {
+                const targets = prAllowedTargets(r.status);
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">{r.requestNumber}</TableCell>
+                    <TableCell>{r.requestDate}</TableCell>
+                    <TableCell>
+                      <Badge className={prStatusBadgeClass(r.status)}>{r.status}</Badge>
+                      {r.status === "مرفوض" && r.rejectReason ? (
+                        <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground" title={r.rejectReason}>
+                          السبب: {r.rejectReason}
+                        </p>
+                      ) : null}
+                      {r.status === "ملغى" && r.cancelReason ? (
+                        <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground" title={r.cancelReason}>
+                          السبب: {r.cancelReason}
+                        </p>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{r.requesterName || "—"}</TableCell>
+                    <TableCell>{r.contract?.contractNumber || "—"}</TableCell>
+                    <TableCell>
+                      <div className="max-w-56 space-y-0.5">
+                        {r.items.map((it) => (
+                          <p key={it.id} className="truncate text-xs text-muted-foreground" title={it.item?.name || ""}>
+                            {it.item?.name || `#${it.itemId}`} × {it.qty} {it.item?.unit || ""}
+                            {it.needDate ? ` (الحاجة: ${it.needDate})` : ""}
+                          </p>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-48">
+                      {r.notes ? (
+                        <p className="truncate text-xs text-muted-foreground" title={r.notes}>{r.notes}</p>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Dropdown
+                        trigger={
+                          <Button variant="ghost" size="icon" aria-label="إجراءات الطلب">
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        }
+                        items={[
+                          ...(r.status === "مسودة"
+                            ? [
+                                { label: "تعديل", icon: Pencil, onSelect: () => openEdit(r) },
+                                {
+                                  label: "تقديم",
+                                  icon: Send,
+                                  onSelect: () => transitionMutation.mutate({ id: r.id, action: "submit" }),
+                                },
+                                {
+                                  label: "إلغاء (بسبب)",
+                                  icon: Ban,
+                                  onSelect: () => {
+                                    setReasonText("");
+                                    setReasonTarget({ row: r, kind: "cancel" });
+                                  },
+                                },
+                                {
+                                  label: "حذف المسودة",
+                                  icon: Trash2,
+                                  onSelect: () => deleteMutation.mutate(r.id),
+                                },
+                              ]
+                            : []),
+                          ...(r.status === "مقدّم"
+                            ? [
+                                {
+                                  label: "اعتماد",
+                                  icon: CheckCircle2,
+                                  onSelect: () => transitionMutation.mutate({ id: r.id, action: "approve" }),
+                                },
+                                {
+                                  label: "رفض (بسبب)",
+                                  icon: XCircle,
+                                  onSelect: () => {
+                                    setReasonText("");
+                                    setReasonTarget({ row: r, kind: "reject" });
+                                  },
+                                },
+                                {
+                                  label: "إلغاء (بسبب)",
+                                  icon: Ban,
+                                  onSelect: () => {
+                                    setReasonText("");
+                                    setReasonTarget({ row: r, kind: "cancel" });
+                                  },
+                                },
+                              ]
+                            : []),
+                          ...(r.status === "معتمد"
+                            ? [
+                                {
+                                  label: "إلغاء (بسبب)",
+                                  icon: Ban,
+                                  onSelect: () => {
+                                    setReasonText("");
+                                    setReasonTarget({ row: r, kind: "cancel" });
+                                  },
+                                },
+                              ]
+                            : []),
+                          ...(targets.length === 0
+                            ? [
+                                {
+                                  label: "لا إجراءات — حالة نهائية",
+                                  icon: FileText,
+                                  onSelect: () => undefined,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* ===== حوار إنشاء/تعديل الطلب ===== */}
+      <Dialog open={formOpen} onOpenChange={(o) => !o && resetForm()}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{form.id ? `تعديل الطلب ${form.number}` : "طلب شراء جديد"}</DialogTitle>
+            <DialogDescription>
+              بنود الطلب أصناف مخزنية إلزامية — التعديل متاح على «مسودة» فقط، والتقديم يبدأ دور الاعتماد.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="pr-date">تاريخ الطلب *</Label>
+              <Input
+                id="pr-date"
+                type="date"
+                value={form.requestDate}
+                onChange={(e) => setForm({ ...form, requestDate: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="pr-requester">مقدّم الطلب</Label>
+              <Input
+                id="pr-requester"
+                value={form.requesterName}
+                onChange={(e) => setForm({ ...form, requesterName: e.target.value })}
+                placeholder="اسم الموظف الطالب"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="pr-contract">عقد/مشروع (اختياري — للعرض والتقارير)</Label>
+              {contractsQuery.isSuccess ? (
+                <Select
+                  value={form.contractId || "none"}
+                  onValueChange={(v) => setForm({ ...form, contractId: v === "none" ? "" : v })}
+                >
+                  <SelectTrigger id="pr-contract">
+                    <SelectValue placeholder="بلا عقد" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">بلا عقد</SelectItem>
+                    {contractsList.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.contractNumber}
+                        {c.customer?.name ? ` — ${c.customer.name}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : contractsQuery.isError ? (
+                <p className="text-xs text-muted-foreground">
+                  قائمة العقود غير متاحة لصلاحية حسابك — يمكن ترك الطلب بلا عقد.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">جارٍ تحميل العقود…</p>
+              )}
+            </div>
+          </div>
+
+          {/* ===== بنود الطلب ===== */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>بنود الطلب *</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setForm({ ...form, items: [...form.items, { itemId: "", qty: "1", needDate: "", notes: "" }] })
+                }
+              >
+                <Plus className="size-3.5" />
+                إضافة بند
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {form.items.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-12 items-end gap-2 rounded-md border p-2">
+                  <div className="col-span-12 sm:col-span-5">
+                    <Label className="text-[11px]">الصنف</Label>
+                    <SearchableSelect
+                      value={it.itemId}
+                      onValueChange={(v) => {
+                        const items = [...form.items];
+                        items[idx] = { ...items[idx], itemId: v };
+                        setForm({ ...form, items });
+                      }}
+                      placeholder="اختر الصنف…"
+                      options={itemsList
+                        .filter((s) => s.active || String(s.id) === it.itemId)
+                        .map((s) => ({ value: String(s.id), label: `${s.name} (${s.unit})` }))}
+                    />
+                  </div>
+                  <div className="col-span-4 sm:col-span-2">
+                    <Label className="text-[11px]">الكمية</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      value={it.qty}
+                      onChange={(e) => {
+                        const items = [...form.items];
+                        items[idx] = { ...items[idx], qty: e.target.value };
+                        setForm({ ...form, items });
+                      }}
+                    />
+                  </div>
+                  <div className="col-span-4 sm:col-span-2">
+                    <Label className="text-[11px]">تاريخ الحاجة</Label>
+                    <Input
+                      type="date"
+                      value={it.needDate}
+                      onChange={(e) => {
+                        const items = [...form.items];
+                        items[idx] = { ...items[idx], needDate: e.target.value };
+                        setForm({ ...form, items });
+                      }}
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <Label className="text-[11px]">ملاحظة السطر</Label>
+                    <Input
+                      value={it.notes}
+                      onChange={(e) => {
+                        const items = [...form.items];
+                        items[idx] = { ...items[idx], notes: e.target.value };
+                        setForm({ ...form, items });
+                      }}
+                    />
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="حذف البند"
+                      disabled={form.items.length === 1}
+                      onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })}
+                    >
+                      <Trash2 className="size-4 text-danger" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="pr-notes">ملاحظات الطلب</Label>
+            <Textarea
+              id="pr-notes"
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={resetForm}>تراجع</Button>
+            <Button
+              disabled={!formValid || saveMutation.isPending}
+              onClick={() => saveMutation.mutate(form)}
+            >
+              {form.id ? "حفظ التعديل" : "إنشاء الطلب (مسودة)"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===== حوار السبب الإلزامي (رفض/إلغاء) ===== */}
+      <Dialog
+        open={reasonTarget !== null}
+        onOpenChange={(o) => {
+          if (!o) setReasonTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {reasonTarget?.kind === "reject" ? `رفض الطلب ${reasonTarget?.row.requestNumber}` : `إلغاء الطلب ${reasonTarget?.row.requestNumber}`}
+            </DialogTitle>
+            <DialogDescription>
+              <span className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+                <span>
+                  {reasonTarget?.kind === "reject"
+                    ? "الرفض ينهي الطلب نهائيًا — السبب إلزامي ويُحفظ موثقًا."
+                    : "الإلغاء ينهي الطلب نهائيًا — السبب إلزامي ويُحفظ موثقًا."}
+                </span>
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="pr-reason">{reasonTarget?.kind === "reject" ? "سبب الرفض *" : "سبب الإلغاء *"}</Label>
+            <Textarea id="pr-reason" rows={3} value={reasonText} onChange={(e) => setReasonText(e.target.value)} />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setReasonTarget(null)}>تراجع</Button>
+            <Button
+              variant="destructive"
+              disabled={!reasonText.trim() || transitionMutation.isPending}
+              onClick={() =>
+                reasonTarget &&
+                transitionMutation.mutate({
+                  id: reasonTarget.row.id,
+                  action: reasonTarget.kind,
+                  reason: reasonText.trim(),
+                })
+              }
+            >
+              {reasonTarget?.kind === "reject" ? "تأكيد الرفض" : "تأكيد الإلغاء"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

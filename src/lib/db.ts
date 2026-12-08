@@ -91,6 +91,8 @@ const TENANT_MODELS = new Set<string>([
   "opportunity",
   // ر4 — الموردون وأوامر الشراء (docs/purchase-design.md): الرأس ثم بنوده — بنفس القاعدة بنفس الـcommit (درس T111)
   "supplier", "purchaseOrder", "purchaseOrderItem",
+  // جولة 10 R10-1 — طلبات الشراء وأسطرها: فصل الشركات من اليوم الأول (درس T111)
+  "purchaseRequest", "purchaseRequestItem",
   // ر5 — بوابة العميل (docs/customer-portal-design.md): رموز الكشف المؤقتة — فصل الشركات بنفس القاعدة (درس T111)
   "customerPortalToken",
   // تصحيح الجلسة 11: وثائق BOQ المستقلة (كوميت المرحلة أ) حملت company_id في المخطط
@@ -189,6 +191,8 @@ function notFound(modelName = "السجل", id: number | null = null): Error {
 const MODEL_AR_LABELS = new Map<string, string>([
   ["purchaseOrderItem", "بند أمر الشراء"],
   ["purchaseOrder", "أمر الشراء"],
+  ["purchaseRequestItem", "بند طلب الشراء"],
+  ["purchaseRequest", "طلب الشراء"],
   ["quotationItem", "بند عرض السعر"],
   ["quotation", "عرض السعر"],
   ["invoiceItem", "بند الفاتورة"],

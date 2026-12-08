@@ -51,7 +51,10 @@ import { errMessage, isManagerRole, type User } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { poAllowedTargets, poStatusBadgeClass, PO_STATUSES } from "@/lib/purchase-constants";
 
-export type PurchaseSection = "orders" | "suppliers";
+// جولة 10 R10-1 — قسم «طلبات الشراء» (السلسلة: طلب ← عروض ← مقارنة ← ترسية ← أمر)
+import { PurchaseRequestsSection } from "./PurchaseRequestsView";
+
+export type PurchaseSection = "orders" | "suppliers" | "requests";
 
 interface PoItemRow {
   id: number;
@@ -137,6 +140,9 @@ const EMPTY_ORDER_FORM: OrderFormState = {
 export function PurchaseView({ user, onAuthError, section }: PurchaseViewProps) {
   return section === "suppliers" ? (
     <SuppliersSection user={user} onAuthError={onAuthError} />
+  ) : section === "requests" ? (
+    // جولة 10 R10-1 — لوحة طلبات الشراء (بداية سلسلة المشتريات)
+    <PurchaseRequestsSection user={user} onAuthError={onAuthError} />
   ) : (
     <OrdersSection user={user} onAuthError={onAuthError} />
   );

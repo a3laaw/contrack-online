@@ -346,6 +346,8 @@ export const NAV_MODULES: NavModule[] = [
     label: "الشراء",
     icon: ShoppingCart,
     children: [
+      // جولة 10 R10-1 — بداية سلسلة المشتريات: طلب ← عروض أسعار ← مقارنة ← ترسية ← أمر شراء
+      { id: "pu-requests", label: "طلبات الشراء", icon: ClipboardList, view: "purchase", section: "requests", perm: "screen_purchase" },
       { id: "pu-orders", label: "أوامر الشراء", icon: ShoppingCart, view: "purchase", section: "orders", perm: "screen_purchase" },
       { id: "pu-suppliers", label: "الموردون", icon: Truck, view: "purchase", section: "suppliers", perm: "screen_purchase" },
     ],
