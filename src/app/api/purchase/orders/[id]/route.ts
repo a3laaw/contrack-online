@@ -18,6 +18,8 @@ async function loadDetail(id: number) {
     select: {
       id: true, poNumber: true, orderDate: true, expectedDate: true, status: true,
       totalAmount: true, receivedAmount: true, notes: true, supplierId: true, contractId: true, createdAt: true,
+      // جولة 10 R10-4 — الربط العكسي بأصل سلسلة المشتريات (عرض فقط)
+      requestId: true, rfqId: true,
       supplier: { select: { id: true, name: true, supplierCode: true, phone: true, crNumber: true } },
       contract: { select: { id: true, contractNumber: true } },
       items: {
