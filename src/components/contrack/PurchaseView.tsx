@@ -81,6 +81,11 @@ interface OrderRow {
   contractId: number | null;
   supplier: { id: number; name: string; supplierCode: string } | null;
   items: { id: number; qty: number; receivedQty: number }[];
+  /** جولة 11 R11-2 — الربط العكسي بأصل سلسلة المشتريات (أمر مولّد من ترسية) */
+  requestId?: number | null;
+  rfqId?: number | null;
+  request?: { id: number; requestNumber: string } | null;
+  rfq?: { id: number; rfqNumber: string } | null;
   /** (جولة 6 — P1-5) أذون الاستلام المرحّلة — لزر «عكس استلام» */
   receipts?: { id: number; docNumber: string; vdate: string; totalAmount: number }[];
 }
@@ -513,7 +518,15 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
               ) : (
                 rows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="font-mono text-xs text-muted-foreground">{row.poNumber}</TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">
+                      {row.poNumber}
+                      {/* جولة 11 R11-2 — الأمر المولّد من الترسية يعرض أصل السلسلة «من PR-#### / RFQ-####» */}
+                      {(row.request?.requestNumber || row.rfq?.rfqNumber) && (
+                        <span className="block text-[10px] mt-0.5 text-muted-foreground/80">
+                          من {row.request?.requestNumber ?? ""}{row.request?.requestNumber && row.rfq?.rfqNumber ? " / " : ""}{row.rfq?.rfqNumber ?? ""}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="max-w-[180px]"><span className="font-medium truncate block">{row.supplier?.name || "—"}</span></TableCell>
                     <TableCell>
                       <Badge variant="outline" className={`border-transparent ${poStatusBadgeClass(row.status)}`}>{row.status}</Badge>

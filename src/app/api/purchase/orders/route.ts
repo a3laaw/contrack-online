@@ -57,6 +57,10 @@ export async function GET(req: NextRequest) {
       id: true, poNumber: true, orderDate: true, expectedDate: true, status: true,
       totalAmount: true, receivedAmount: true, notes: true, supplierId: true, contractId: true,
       createdAt: true,
+      // جولة 11 R11-2 — الربط العكسي بأصل سلسلة المشتريات (عرض «من PR-#### / RFQ-####»)
+      requestId: true, rfqId: true,
+      request: { select: { id: true, requestNumber: true } },
+      rfq: { select: { id: true, rfqNumber: true } },
       supplier: { select: { id: true, name: true, supplierCode: true } },
       contract: { select: { id: true, contractNumber: true } },
       items: { select: { id: true, qty: true, receivedQty: true } },
