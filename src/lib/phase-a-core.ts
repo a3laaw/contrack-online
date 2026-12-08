@@ -202,6 +202,53 @@ export function canSubCertCancel(status: string): boolean {
   return status === SUBCERT_DRAFT || status === SUBCERT_SUBMITTED || status === SUBCERT_APPROVED;
 }
 
+// ==================== جولة 7 — F-2: حارس إلغاء مستخلص معتمد ====================
+
+/** مرجع سند صرف ساري على عقد الباطن — يُذكر رقمه في رسالة الرفض */
+export interface SubCancelPaymentRef {
+  voucherNumber: string;
+  amount: number;
+}
+
+/**
+ * F-2 — حارس إلغاء مستخلص باطن معتمد عليه سندات صرف سارية:
+ * إلغاء المعتمد يعكس قيد الاستحقاق بالكامل (دائن 2121 بصافيه) — فإن بقيت
+ * سندات صرف مرتبطة بعقد الباطن (مدين 2121) دون مستخلصات معتمدة أخرى أو
+ * دفعة مقدمة تسددها، صار رصيد 2121 للمقاول مدينة بلا استحقاق يقابله
+ * (الدليل الحي: SUBIPC-0002 إلغيت بعد PV-0011 بـ300 ← 2121 مدين 300).
+ * الحساب: Σ سندات الصرف السارية مقابل (صافي المستخلصات المعتمدة/المدفوعة
+ * الأخرى + الدفعة المقدمة المسجلة) — الفارق الموجب = المدين بعد الإلغاء.
+ * المسودة/المقدم بلا استحقاق قائم — يمر بلا فحص.
+ * التجاوز الواعي (سنداتها دفعات مقدمة فعلًا) المسار يسمح به مع
+ * allowAdvance:true وسبب وتسجيل في التدقيق — لا هنا.
+ */
+export function subCertCancelGuard(input: {
+  certStatus: string;
+  payments: SubCancelPaymentRef[];
+  otherApprovedNet: number;
+  advanceAmount: number;
+}): { ok: true } | { ok: false; error: string } {
+  if (input.certStatus !== SUBCERT_APPROVED) return { ok: true };
+  const paymentsSum = r3(input.payments.reduce((s, p) => s + Math.max(0, Number(p.amount) || 0), 0));
+  if (paymentsSum <= 0) return { ok: true };
+  const remainingCover = r3(
+    Math.max(0, Number(input.otherApprovedNet) || 0) + Math.max(0, Number(input.advanceAmount) || 0)
+  );
+  const debitAfter = r3(paymentsSum - remainingCover);
+  if (debitAfter <= EPS) return { ok: true };
+  const list = input.payments
+    .filter((p) => Number(p.amount) > 0)
+    .map((p) => `${p.voucherNumber} (${r3(p.amount)} د.ك)`)
+    .join("، ");
+  return {
+    ok: false,
+    error:
+      `لا يمكن إلغاء المستخلص المعتمد: سندات صرف سارية على عقد الباطن (${list}) ` +
+      `تترك مستحقات المقاول مدينة بـ ${debitAfter} د.ك بعد الإلغاء (لا مستخلص معتمد يقابلها) — ` +
+      `ألغِ السندات أولًا، أو أكّد الإلغاء مع اعتبار السندات دفعةً مقدمة للمقاول.`,
+  };
+}
+
 /** المتاح من بند = كميته − Σ كميات المستخلصات غير الملغاة السابقة */
 export function subItemAvailable(itemQty: number, usedQty: number): number {
   return r3(Math.max(0, r3(itemQty) - Math.max(0, usedQty)));

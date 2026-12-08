@@ -256,3 +256,39 @@ export async function computeSubAdvanceRecovery(
     Number(agg._sum.advanceRecovery || 0)
   );
 }
+
+// ==================== جولة 7 — F-2: سندات الصرف السارية على عقد الباطن ====================
+
+/**
+ * F-2 — سندات الصرف السارية (غير الملغاة) المرتبطة بعقد الباطن، بأحد المسارين:
+ *  • مرتبطة مباشرة بالعقد (subContractId) — سند صرف المستخلص والسندات اليدوية الموجهة للعقد.
+ *  • صرف لمقاول الباطن على العقد الأب نفسه بلا ربط مباشر (partyType=subcontractor
+ *    + partyId + contractId) — يرحّل مدين 2121 أيضًا.
+ * SELECT بلا كتابة — تُغذّي subCertCancelGuard قبل أي إلغاء.
+ */
+export async function loadSubActivePayments(
+  client: DbClient,
+  sub: { id: number; subcontractorId: number; contractId: number }
+): Promise<{ id: number; voucherNumber: string; amount: number }[]> {
+  const rows = await client.voucher.findMany({
+    where: {
+      vtype: "payment",
+      cancelled: false,
+      OR: [
+        { subContractId: sub.id },
+        { partyType: "subcontractor", partyId: sub.subcontractorId, contractId: sub.contractId },
+      ],
+    },
+    select: { id: true, voucherNumber: true, amount: true },
+    orderBy: [{ id: "asc" }],
+  });
+  // الشرطان قد يتقاطعان على نفس السند — إزالة التكرار بالمعرف
+  const seen = new Set<number>();
+  const out: { id: number; voucherNumber: string; amount: number }[] = [];
+  for (const v of rows) {
+    if (seen.has(v.id)) continue;
+    seen.add(v.id);
+    out.push({ id: v.id, voucherNumber: v.voucherNumber, amount: Number(v.amount) });
+  }
+  return out;
+}

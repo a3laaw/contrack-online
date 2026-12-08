@@ -6,6 +6,19 @@
  * النمط نقّي (بلا server-only) — يُستخدم من كل مسارات الكتابة المالية.
  */
 
+/**
+ * جولة 7 — F-1: نوع خطأ المجال الصريح — بدل الاعتماد على التطابق النصي فقط:
+ * المسارات ترمي DomainError للفشل المتوقع (حواجز، غير موجود، حالة غير صالحة)
+ * فيُعاد 400 برسالتها العربية الحقيقية حتمًا — حتى لو لم تطابق رسالتها أي نمط نصي.
+ * (الفشل الحقيقي غير المتوقع يبقى Error عادي ← 500 برقم تتبع.)
+ */
+export class DomainError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DomainError";
+  }
+}
+
 /** عبارات أخطاء المجال المتوقعة — مطابقة بالتضمين (msg.includes) */
 export const DOMAIN_ERROR_PATTERNS: readonly string[] = [
   // الأستاذ والفترات (journal-server)
@@ -69,6 +82,8 @@ export function newTraceId(): string {
  * مع تسجيل الفشل الحقيقي كاملًا في اللوج.
  */
 export function splitWriteError(scope: string, e: unknown): { status: number; message: string } {
+  // (جولة 7 — F-1) النوع الصريح أولًا: رسالة المجال الحقيقية حتى لو لم تطابق أي نمط نصي
+  if (e instanceof DomainError) return { status: 400, message: e.message };
   const msg = e instanceof Error ? e.message : "";
   if (isDomainError(msg)) return { status: 400, message: msg };
   const trace = newTraceId();

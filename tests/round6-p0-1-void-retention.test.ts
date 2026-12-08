@@ -8,8 +8,19 @@
  * ⇒ إصدار + إفراج + إلغاء = صفر أثر على 1122 والذمم (تعود لما قبل الإصدار بالضبط).
  */
 
-import { describe, expect, test } from "bun:test";
-import { invoiceVoidReversalPlan } from "@/lib/invoice-server";
+import { describe, expect, test, mock } from "bun:test";
+
+// (إصلاح بنية اختبار — جولة 7) الملف يستورد invoice-server (طبقة خادم بـ"server-only")
+// فكان يفشل في كل تشغيل bun test بخطأ Client Component — يُعزل الحارس وتُستورد
+// الوحدة ديناميكيًا؛ الدالة المختبرة invoiceVoidReversalPlan نقية بلا I/O.
+mock.module("server-only", () => ({}));
+mock.module("@/lib/db", () => ({
+  db: {},
+  sysDb: {},
+  forCompany: () => ({}),
+  currentCompanyId: async () => null,
+}));
+const { invoiceVoidReversalPlan } = await import("@/lib/invoice-server");
 
 /** مرآة نقية لبناء أسطر قيد الإصدار بالمحتجزات (3 أسطر) وقيد الإفراج (سطران) وعكساتهما */
 function issueLines(ar: number, retention: number, revenue: number) {

@@ -138,9 +138,14 @@ export function docLinesOf(
   }));
 }
 
-/** بناء الحركة الموحدة من أذون الشركة (المرحّلة حصرًا — الملغاة شفافة تلقائيًا في النواة) */
-export async function loadStockMovements(): Promise<MovementInput[]> {
-  const docs = await db.stockDoc.findMany({
+/**
+ * جولة 7 — F-1: العميل قابل للتمرير — النقل الافتراضي db كما كان، والمسارات
+ * داخل معاملة تمرر tx حصرًا (قراءة الحركات على اتصال المعاملة نفسه — لا اتصال
+ * ثانٍ داخل $transaction فلا انتظار تجمع مع pgbouncer connection_limit=1).
+ * بناء الحركة الموحدة من أذون الشركة (المرحّلة حصرًا — الملغاة شفافة تلقائيًا في النواة)
+ */
+export async function loadStockMovements(client: Client = db): Promise<MovementInput[]> {
+  const docs = await client.stockDoc.findMany({
     where: { status: "posted" },
     select: {
       kind: true, entrySource: true, vdate: true, warehouseId: true,
