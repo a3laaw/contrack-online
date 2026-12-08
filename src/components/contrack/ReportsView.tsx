@@ -49,6 +49,8 @@ interface ReportsViewProps {
   /** التقرير المحدد — محكوم من الأعلى ليشاركه بند القائمة الجانبية الرسمية */
   selected: string;
   onSelect: (key: string) => void;
+  /** (جولة 9 — R9-b) فتح قائمة السندات المعنية من رابط التقرير (مصروفات بلا عقد 5xxx) */
+  onOpenUnlinkedVouchers?: () => void;
 }
 
 function todayStr(): string {
@@ -104,7 +106,7 @@ async function downloadCsv(report: string, params: Record<string, string>, title
   URL.revokeObjectURL(url);
 }
 
-export function ReportsView({ user: _user, onAuthError, selected }: ReportsViewProps) {
+export function ReportsView({ user: _user, onAuthError, selected, onOpenUnlinkedVouchers }: ReportsViewProps) {
   const { toast } = useToast();
   // المرحلة 3/ب: التقارير المرئية حسب مزاياها rep_* (المنسدلة والافتراضي — والقائمة الرسمية تخفي من nav)
   const { enabled: flagOn } = useFeatureFlags();
@@ -383,6 +385,15 @@ export function ReportsView({ user: _user, onAuthError, selected }: ReportsViewP
                   </div>
                   {data.note && (
                     <p className="mt-2 text-xs leading-relaxed text-muted-foreground">📝 {data.note}</p>
+                  )}
+                  {/* (جولة 9 — R9-b) رابط قائمة السندات المعنية — من التقرير إلى الشاشة المقصودة */}
+                  {data.link?.action === "unlinked-expense-vouchers" && onOpenUnlinkedVouchers && (
+                    <div className="mt-2">
+                      <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={onOpenUnlinkedVouchers}>
+                        <ScrollText className="size-3.5" />
+                        {data.link.label}
+                      </Button>
+                    </div>
                   )}
                 </>
               )}

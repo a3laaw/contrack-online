@@ -1847,6 +1847,8 @@ export interface ReportResponse {
   accentRows?: number[];
   totals?: ReportCellValue[] | Record<string, ReportCellValue>;
   note?: string;
+  /** (جولة 9 — R9-b) رابط عرضي أسفل التقرير — يفتح شاشة مقصودة */
+  link?: { action: string; label: string };
 }
 
 // ==================== المتابعة ====================

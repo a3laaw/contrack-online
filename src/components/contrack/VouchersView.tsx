@@ -55,6 +55,9 @@ interface VouchersViewProps {
   /** فلتر بحث مسبق (من البحث الشامل) */
   presetQ?: string | null;
   onConsumePresetQ?: () => void;
+  /** (جولة 9 — R9-b) فلتر مسبق: مصروفات بلا عقد على 5xxx — من رابط تقرير الربحية */
+  presetUnlinkedExpense?: boolean;
+  onConsumePresetUnlinkedExpense?: () => void;
   /** الوضع المبدئي من القائمة الجانبية: سندات القبض / سندات الصرف */
   initialMode?: "receipt" | "payment";
   /** فتح القيد في شاشة القيود اليومية بالبحث برقمه (Task 106) */
@@ -70,7 +73,7 @@ const TYPE_FILTERS: { v: string; label: string }[] = [
   { v: "salary_deduction", label: "خصم راتب" },
 ];
 
-export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, initialMode, onOpenJournal }: VouchersViewProps) {
+export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, presetUnlinkedExpense, onConsumePresetUnlinkedExpense, initialMode, onOpenJournal }: VouchersViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
@@ -87,6 +90,16 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, ini
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [includeCancelled, setIncludeCancelled] = React.useState(false);
+  // (جولة 9 — R9-b) فلتر «مصروفات بلا عقد (5xxx)» — يُفعّل من رابط تقرير الربحية
+  const [unlinkedExpense, setUnlinkedExpense] = React.useState(false);
+
+  React.useEffect(() => {
+    if (presetUnlinkedExpense) {
+      setVtype("payment");
+      setUnlinkedExpense(true);
+      onConsumePresetUnlinkedExpense?.();
+    }
+  }, [presetUnlinkedExpense]);
 
   // فلتر بحث مسبق من البحث الشامل
   React.useEffect(() => {
@@ -107,6 +120,7 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, ini
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (includeCancelled) params.set("includeCancelled", "1");
+  if (unlinkedExpense) params.set("unlinkedExpense", "1");
 
   const listQuery = useQuery<VouchersResponse>({
     queryKey: ["vouchers", params.toString()],
@@ -245,6 +259,17 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, ini
               {f.label}
             </button>
           ))}
+          {/* (جولة 9 — R9-b) شارة الفلتر النشط «مصروفات بلا عقد (5xxx)» مع زر إزالة */}
+          {unlinkedExpense && (
+            <button
+              type="button"
+              onClick={() => setUnlinkedExpense(false)}
+              className="flex items-center gap-1 rounded-md border border-status-warn/50 bg-status-warn-bg px-2.5 py-1.5 text-xs font-medium text-status-warn hover:opacity-80"
+              title="إزالة فلتر «مصروفات بلا عقد»"
+            >
+              مصروفات بلا عقد (5xxx) ✕
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-40 flex-1 space-y-1.5">

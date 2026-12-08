@@ -227,6 +227,26 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   // حسابات العُهد: عقد/أوراق بدور custody في الدليل الموحد
   const custodyAccountsList = chartAccounts.filter((a) => a.isActive && a.accountRole === "custody");
 
+  // (جولة 9 — R9-b) حسم حساب المصروف المختار — نفس منطق الحفظ حرفيًا (ابن ← أب ورقة قابل
+  // للنشر ← نص محسوم بالدليل) — يُستخدم لتحذير «مصروف بلا عقد» على حسابات الربحية حصرًا.
+  const expResolvedAccount = (() => {
+    if (vtype !== "payment" || payKind !== "expense") return null;
+    const child = expChild !== "none" ? chartAccounts.find((a) => String(a.id) === expChild) : null;
+    const parent = expParent !== "none" ? chartAccounts.find((a) => String(a.id) === expParent) : null;
+    const parentPostable = Boolean(parent && parent.isLeaf && parent.allowPosting && parent.type === "expense");
+    const textMatch = !child && !parent && expAccountText.trim()
+      ? chartAccounts.find((a) => a.name === expAccountText.trim() || a.code === expAccountText.trim()) ?? null
+      : null;
+    return child ?? (parentPostable ? parent : null) ?? textMatch;
+  })();
+  // التحذير: مصروف على حساب يدخل الربحية (includeInProfitability ≠ false) بلا عقد مختار
+  const expUnlinkedWarn =
+    vtype === "payment" &&
+    payKind === "expense" &&
+    expContractId === "none" &&
+    !!expResolvedAccount &&
+    expResolvedAccount.includeInProfitability !== false;
+
   // (جولة 6 — P0-0) /api/employees يعيد كائنًا { employees, totals } لا مصفوفة —
   // القراءة القديمة كمصفوفة كانت تُسقط «eA.find is not a function» عند الحفظ
   // وتُخفي قائمة الموظفين، فلا يُرسل advanceEmployeeId أبدًا ولا يعمل حسم
@@ -724,19 +744,39 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                       </div>
                       <div className="space-y-1.5">
                         <Label>عقد اختياري</Label>
-                        <SearchableSelect
-                          value={expContractId}
-                          onValueChange={setExpContractId}
-                          options={[
-                            { value: "none", label: "—" },
-                            ...expContractOptions,
-                          ]}
-                          placeholder="—"
-                          searchPlaceholder="ابحث برقم العقد…"
-                          emptyText="لا نتائج مطابقة"
-                        />
+                        <div id="r9b-exp-contract-field">
+                          <SearchableSelect
+                            value={expContractId}
+                            onValueChange={setExpContractId}
+                            options={[
+                              { value: "none", label: "—" },
+                              ...expContractOptions,
+                            ]}
+                            placeholder="—"
+                            searchPlaceholder="ابحث برقم العقد…"
+                            emptyText="لا نتائج مطابقة"
+                          />
+                        </div>
                       </div>
                     </div>
+                    {/* (جولة 9 — R9-b) تحذير مصروف بلا عقد — تحذير فقط لا يمنع الحفظ (قرار المالك) */}
+                    {expUnlinkedWarn && (
+                      <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/50 bg-status-warn-bg px-3 py-2 text-xs font-medium text-status-warn"
+                      >
+                        <span>⚠ هذا المصروف غير مرتبط بعقد ولن يدخل ربحية أي عقد — الحفظ متاح والتحذير تنبيه فقط.</span>
+                        <button
+                          type="button"
+                          className="h-7 shrink-0 rounded-md border border-status-warn/60 px-2.5 text-[11px] font-bold text-status-warn hover:bg-status-warn/10"
+                          onClick={() =>
+                            document.getElementById("r9b-exp-contract-field")?.scrollIntoView({ behavior: "smooth", block: "center" })
+                          }
+                        >
+                          اختيار عقد
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 

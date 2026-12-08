@@ -129,6 +129,8 @@ function AppRoot() {
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [statementTarget, setStatementTarget] = React.useState<StatementTarget | null>(null);
   const [vouchersPresetQ, setVouchersPresetQ] = React.useState<string | null>(null);
+  // (جولة 9 — R9-b) فتح سندات الصرف بلا عقد (5xxx) من رابط تقرير الربحية
+  const [vouchersPresetUnlinked, setVouchersPresetUnlinked] = React.useState(false);
   // Task 106 — فتح قيد سند في القيود اليومية بالبحث برقمه
   const [journalPresetQ, setJournalPresetQ] = React.useState<string | null>(null);
 
@@ -342,6 +344,13 @@ function AppRoot() {
     [navigate]
   );
 
+  // (جولة 9 — R9-b) فتح سندات الصرف بلا عقد (5xxx) من رابط تقرير الربحية
+  const openVouchersUnlinked = React.useCallback(() => {
+    setVouchersMode("payment");
+    setVouchersPresetUnlinked(true);
+    navigate("vouchers");
+  }, [navigate]);
+
   // نتيجة بحث: عميل ⇒ فتح ملف العميل مباشرة (صفحة داخلية كالمكتبي)
   const openCustomerDetail = openCustomerFile;
 
@@ -546,6 +555,8 @@ function AppRoot() {
           onAuthError={onAuthError}
           presetQ={vouchersPresetQ}
           onConsumePresetQ={() => setVouchersPresetQ(null)}
+          presetUnlinkedExpense={vouchersPresetUnlinked}
+          onConsumePresetUnlinkedExpense={() => setVouchersPresetUnlinked(false)}
           initialMode={vouchersMode}
           onOpenJournal={openJournalWithQ}
         />
@@ -619,7 +630,7 @@ function AppRoot() {
         />
       )}
       {view === "reports" && (
-        <ReportsView user={user} onAuthError={onAuthError} selected={reportsKey} onSelect={setReportsKey} />
+        <ReportsView user={user} onAuthError={onAuthError} selected={reportsKey} onSelect={setReportsKey} onOpenUnlinkedVouchers={openVouchersUnlinked} />
       )}
       {view === "statement" && (
         <StatementView

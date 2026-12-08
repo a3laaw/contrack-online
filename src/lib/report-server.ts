@@ -25,7 +25,7 @@ import {
   type TransferItem,
 } from "@/lib/cashflow-modes-core";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
-import { accruedCostByContract, invoicedByContract, laborCostByContract } from "@/lib/profit-accrual-server";
+import { accruedCostByContract, invoicedByContract, laborCostByContract, unlinkedCostTotal } from "@/lib/profit-accrual-server";
 import { classifyStageExecution } from "@/lib/followup-alerts";
 
 // ===================================================================
@@ -67,6 +67,8 @@ export interface ReportTable {
   /** مصفوفة = صف إجماليات مطابق للمكتبي (أنماط *_only) · كائن = مفاتيح مسماة (الأنماط القديمة) */
   totals?: Record<string, number | string> | (string | number)[];
   note?: string;
+  /** (جولة 9 — R9-b) رابط عرضي أسفل التقرير — يفتح شاشة مقصودة (قائمة السندات المعنية) */
+  link?: { action: string; label: string };
 }
 
 // ===== أنواع صفوف كشف الحساب =====
@@ -1489,13 +1491,13 @@ export async function reportContracts(opts: { option?: string; from?: string; to
     };
     // HR-3 — تكلفة العمالة المخصصة: من دفعات مسير معتمدة/مدفوعة فقط (طبقة تحليلية — د1/د4)
     // (جولة 8 — F-3) العمالة والتكلفة والإيراد من المصدر الواحد profit-accrual-server
-    const [laborRows, invRows, accruedCostRows] = ids.length
-      ? await Promise.all([
-          laborCostByContract(db, ids),
-          invoicedByContract(db, ids),
-          accruedCostByContract(db, ids),
-        ])
-      : [new Map<number, number>(), new Map<number, number>(), new Map<number, number>()];
+    const [laborRows, invRows, accruedCostRows, unlinkedCost] = await Promise.all([
+      ids.length ? laborCostByContract(db, ids) : Promise.resolve(new Map<number, number>()),
+      ids.length ? invoicedByContract(db, ids) : Promise.resolve(new Map<number, number>()),
+      ids.length ? accruedCostByContract(db, ids) : Promise.resolve(new Map<number, number>()),
+      // (جولة 9 — R9-b) مؤشر «تكاليف غير مرتبطة بعقد» — صافي مدين 5xxx بلا بُعد عقد
+      unlinkedCostTotal(db),
+    ]);
     const laborByContract = laborRows;
     // (جولة 4 — P1-5 — قرار المالك): الاستحقاق هو الأساسي — الإيراد المفوتر من الفواتير
     // المعتمدة غير الملغاة. (جولة 8 — F-3) التكاليف المستحقة أصبحت قيديةً:
@@ -1544,6 +1546,17 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       tExpectedProfit = r3(tExpectedProfit + expectedProfit);
       tLaborCost = r3(tLaborCost + laborCost);
     }
+    // (جولة 9 — R9-b) سطر المؤشر: تكاليف غير مرتبطة بعقد = صافي مدين 5xxx بلا بُعد عقد
+    // (قيود posted) — عرضي حصرًا: لا يُضاف لربح أو خسارة أي عقد ولا يغيّر أي إجمالي فوقه.
+    if (unlinkedCost > EPS || unlinkedCost < -EPS) {
+      rows.push([
+        "تكاليف غير مرتبطة بعقد (مؤشر عرضي — لا يدخل ربح أي عقد)",
+        "", "", "", "",
+        unlinkedCost, // موضوعة في عمود «تكاليف مستحقة (5xxx + عمالة)» — لم تدخلها لأي عقد
+        "", "", "", "", "",
+      ]);
+      accentRows.push(rows.length - 1);
+    }
     return {
       title: "تقرير ربحية العقود — الاستحقاق أساسًا والنقدي توضيحًا",
       heads,
@@ -1551,7 +1564,9 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       numberCols: [3, 4, 5, 6, 7, 8, 9, 10],
       accentRows,
       totals: { accruedProfit: tAccruedProfit, invoiced: tInvoiced, accruedCost: tAccruedCost, actualProfit: tActualProfit, laborCost: tLaborCost, expectedProfit: tExpectedProfit },
-      note: "الأساس (استحقاق — جولة 8 F-3): الإيراد المفوتر = Σ فواتير معتمدة غير ملغاة · التكاليف المستحقة = صافي مدين حسابات التكاليف 5xxx بأبعاد العقد من القيود المنشورة (يشمل 5120 مستخلصات الباطن المعتمدة و5110 المواد المصروفة) + العمالة المخصصة · دفعة تسديد المستخلص تدين 2121 فلا تكلفة ثانية · الأعمدة النقدية توضيحية حصرًا (المحصّل − المنصرف) ولا تمثل الربح",
+      note: "الأساس (استحقاق — جولة 8 F-3): الإيراد المفوتر = Σ فواتير معتمدة غير ملغاة · التكاليف المستحقة = صافي مدين حسابات التكاليف 5xxx بأبعاد العقد من القيود المنشورة (يشمل 5120 مستخلصات الباطن المعتمدة و5110 المواد المصروفة) + العمالة المخصصة · دفعة تسديد المستخلص تدين 2121 فلا تكلفة ثانية · الأعمدة النقدية توضيحية حصرًا (المحصّل − المنصرف) ولا تمثل الربح · (جولة 9 R9-b) سطر «تكاليف غير مرتبطة بعقد» = صافي مدين 5xxx بلا بُعد عقد — تنبيه لحركة على حساب تكلفة بلا عقد",
+      // (جولة 9 — R9-b) رابط قائمة السندات المعنية — سندات صرف بلا عقد على حسابات 5xxx
+      link: { action: "unlinked-expense-vouchers", label: "عرض سندات الصرف غير المرتبطة بعقد (5xxx)" },
     };
   }
 

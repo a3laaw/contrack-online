@@ -4,8 +4,9 @@ import { db } from "@/lib/db";
 import { authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
 import { createVoucher, VoucherError, VOUCHER_TYPE_LABELS, CreateVoucherInput } from "@/lib/voucher-server";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
+import { directCostAccountIds } from "@/lib/profit-accrual-server";
 
-/** قائمة السندات بفلاتر: vtype / q / contractId / subContractId / partyType+partyId / from,to / includeCancelled */
+/** قائمة السندات بفلاتر: vtype / q / contractId / subContractId / partyType+partyId / from,to / includeCancelled / unlinkedExpense (جولة 9 R9-b) */
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_vouchers");
   if ("response" in guard) return guard.response;
@@ -20,6 +21,9 @@ export async function GET(req: NextRequest) {
   const from = (sp.get("from") || "").trim();
   const to = (sp.get("to") || "").trim();
   const includeCancelled = sp.get("includeCancelled") === "1";
+  // (جولة 9 — R9-b) فلتر قائمة السندات المعنية: سندات صرف سارية بلا بُعد عقد على حسابات
+  // التكاليف 5xxx — يفتحه رابط المؤشر في تقرير الربحية. قراءة حصرًا، لا مساس بالحساب.
+  const unlinkedExpense = sp.get("unlinkedExpense") === "1";
 
   const where: Prisma.VoucherWhereInput = {};
   if (vtype) where.vtype = vtype;
@@ -29,6 +33,13 @@ export async function GET(req: NextRequest) {
   if (Number.isFinite(partyId) && partyId > 0) where.partyId = partyId;
   if (from || to) where.vdate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
   if (!includeCancelled) where.cancelled = false;
+  if (unlinkedExpense) {
+    where.vtype = "payment";
+    where.cancelled = false;
+    where.contractId = null;
+    const costAccIds = await directCostAccountIds(db);
+    where.accountId = { in: costAccIds.length ? costAccIds : [0] };
+  }
   if (q) {
     where.OR = [
       { voucherNumber: { contains: q } },

@@ -105,6 +105,14 @@ interface AccountRow {
   allowPosting: boolean;
   isActive: boolean;
   type: string;
+  /** (جولة 9 — R9-b) يستهلكه تحذير «مصروف بلا عقد» — حسابات الربحية حصرًا */
+  includeInProfitability?: boolean;
+}
+
+interface ContractOptionRow {
+  id: number;
+  contractNumber: string;
+  contractName: string;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -147,9 +155,11 @@ interface DraftLine {
   debit: string;
   credit: string;
   description: string;
+  /** (جولة 9 — R9-b) بُعد العقد للسطر — اختياري (يغذّي ربحية العقود) */
+  contractId: string;
 }
 
-const emptyLine = (): DraftLine => ({ accountId: "", debit: "", credit: "", description: "" });
+const emptyLine = (): DraftLine => ({ accountId: "", debit: "", credit: "", description: "", contractId: "none" });
 
 export function JournalEntriesView({
   user,
@@ -236,6 +246,13 @@ export function JournalEntriesView({
     [accountsQ.data]
   );
 
+  // (جولة 9 — R9-b) خيارات العقود لبُعد السطر — تغذي ربحية العقود بدل الاختفاء الصامت
+  const contractsQ = useQuery({
+    queryKey: ["contracts-for-journal"],
+    queryFn: async () => apiGet<{ contracts: ContractOptionRow[] }>("/api/contracts"),
+    staleTime: 60_000,
+  });
+
   const resetPage = () => setPage(1);
 
   // ==================== إنشاء قيد يدوي ====================
@@ -249,6 +266,17 @@ export function JournalEntriesView({
     const credit = cLines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
     return { debit, credit, balanced: Math.abs(debit - credit) < 0.001 && debit > 0 };
   }, [cLines]);
+
+  // (جولة 9 — R9-b) تحذير «مصروف بلا عقد»: سطر مدين على حساب ربحية (includeInProfitability ≠ false)
+  // بلا بُعد عقد — يظهر تحذير أصفر ولا يمنع الحفظ (قرار المالك — تحذير فقط).
+  const accountById = React.useMemo(() => new Map(postingAccounts.map((a) => [a.id, a])), [postingAccounts]);
+  const unlinkedExpenseWarn = React.useMemo(() => {
+    return cLines.some((l) => {
+      if (!(Number(l.debit) > 0) || l.contractId !== "none") return false;
+      const acc = l.accountId ? accountById.get(Number(l.accountId)) : null;
+      return !!acc && acc.type === "expense" && acc.includeInProfitability !== false;
+    });
+  }, [cLines, accountById]);
 
   const openCreate = () => {
     setCDate(new Date().toISOString().slice(0, 10));
@@ -272,6 +300,8 @@ export function JournalEntriesView({
             debit: Number(l.debit) || 0,
             credit: Number(l.credit) || 0,
             description: l.description,
+            // (جولة 9 — R9-b) بُعد العقد للسطر — يُرسل فقط عند اختياره
+            contractId: l.contractId !== "none" ? Number(l.contractId) : null,
           })),
       }),
     onSuccess: (res) => {
@@ -771,6 +801,34 @@ export function JournalEntriesView({
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                    {/* (جولة 9 — R9-b) بُعد العقد للسطر — لحسابات المصروف التي تدخل الربحية حصرًا */}
+                    {(() => {
+                      const acc = l.accountId ? accountById.get(Number(l.accountId)) : null;
+                      if (!acc || acc.type !== "expense" || acc.includeInProfitability === false) return null;
+                      return (
+                        <div className="col-span-12 flex items-center gap-1.5">
+                          <span className="shrink-0 text-[11px] text-muted-foreground">عقد السطر:</span>
+                          <Select
+                            value={l.contractId}
+                            onValueChange={(v) =>
+                              setCLines((prev) => prev.map((x, i) => (i === idx ? { ...x, contractId: v } : x)))
+                            }
+                          >
+                            <SelectTrigger size="sm" className="h-7" aria-label={`عقد السطر ${idx + 1}`}>
+                              <SelectValue placeholder="— بلا عقد —" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">— بلا عقد —</SelectItem>
+                              {(contractsQ.data?.contracts ?? []).map((c) => (
+                                <SelectItem key={c.id} value={String(c.id)}>
+                                  {c.contractNumber}{c.contractName ? ` — ${c.contractName}` : ""}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -784,6 +842,16 @@ export function JournalEntriesView({
                 إضافة سطر
               </Button>
             </div>
+
+            {/* (جولة 9 — R9-b) تحذير مصروف بلا عقد — تحذير فقط لا يمنع الحفظ */}
+            {unlinkedExpenseWarn && (
+              <div
+                role="status"
+                className="rounded-md border border-status-warn/50 bg-status-warn-bg px-3 py-2 text-xs font-medium text-status-warn"
+              >
+                ⚠ هذا المصروف غير مرتبط بعقد ولن يدخل ربحية أي عقد — يمكنك اختيار عقد لسطر المصروف أو الحفظ كما هو (التحذير تنبيه فقط).
+              </div>
+            )}
 
             {/* معاينة التوازن الحية */}
             <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">

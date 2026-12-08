@@ -94,3 +94,18 @@ export async function laborCostByContract(
   }
   return out;
 }
+
+/**
+ * (جولة 9 — R9-b) تكاليف غير مرتبطة بعقد — صافي مدين 5xxx بلا بُعد عقد (contractId null)
+ * من قيود posted — مؤشر عرضي حصرًا في تقرير الربحية: يكشف ما «اختفى» من ربحية العقود
+ * بصمت (سند صرف أو قيد تكلفة 5xxx بلا عقد). لا يغيّر ربح أي عقد ولا منطق الحساب.
+ */
+export async function unlinkedCostTotal(client: DbClient): Promise<number> {
+  const accIds = await directCostAccountIds(client);
+  if (accIds.length === 0) return 0;
+  const agg = await client.journalLine.aggregate({
+    where: { contractId: null, accountId: { in: accIds }, entry: { status: "posted" } },
+    _sum: { debit: true, credit: true },
+  });
+  return r3(Number(agg._sum.debit ?? 0) - Number(agg._sum.credit ?? 0));
+}
