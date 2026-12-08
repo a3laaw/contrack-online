@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
+import { AlertTriangle } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -43,6 +44,7 @@ function Button({
   variant,
   size,
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
@@ -50,12 +52,27 @@ function Button({
   }) {
   const Comp = asChild ? Slot : "button"
 
+  /* ملاحظة المالك: أيقونة تحذير مركزية على كل زر خطر (variant="destructive")
+     — تسبق النص تلقائيًا في كل أزرار التطبيق، بلا أي تغيير منطق.
+     تُستثنى الأزرار الأيقونية (size="icon") والتركيب via asChild. */
+  const content =
+    variant === "destructive" && !asChild && size !== "icon" ? (
+      <>
+        <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+        {children}
+      </>
+    ) : (
+      children
+    )
+
   return (
     <Comp
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {content}
+    </Comp>
   )
 }
 

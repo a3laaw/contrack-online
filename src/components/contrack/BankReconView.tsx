@@ -776,7 +776,10 @@ function ImportStatementDialog({
                   </div>
                 </>
               ) : (
-                <p className="text-danger">لا سطور مفهومة — تأكد من وجود عمود تاريخ وعمود مبلغ في كل سطر.</p>
+                <p className="flex items-start gap-1.5 text-danger">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>لا سطور مفهومة — تأكد من وجود عمود تاريخ وعمود مبلغ في كل سطر.</span>
+                </p>
               )}
             </div>
           )}

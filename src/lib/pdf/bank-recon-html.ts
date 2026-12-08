@@ -36,7 +36,7 @@ export interface BankReconPdfOpts {
 const DEFAULT_PRIMARY = "#1F3A5F";
 const DEFAULT_ACCENT = "#8A6D1D";
 const GREEN = "#1B7A3D";
-const RED = "#B3261E";
+const RED = "#8C1D18"; // --danger (ملاحظة المالك: تعميق لون الخطر)
 const STRIPE_C = "#D7E1EE";
 const BORDER_C = "#C9D4E0";
 const MUTED_C = "#4A5A6A";

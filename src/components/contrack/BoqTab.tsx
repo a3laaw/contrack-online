@@ -130,8 +130,9 @@ export function BoqTab({ contract, user }: BoqTabProps) {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
-          تعذر تحميل بنود العقد: {(error as Error).message}
+        <div className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>تعذر تحميل بنود العقد: {(error as Error).message}</span>
         </div>
       )}
 

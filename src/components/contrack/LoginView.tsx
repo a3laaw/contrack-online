@@ -30,6 +30,7 @@ import {
   // ر3/ر4 — أيقونات الموديولين الجديدين
   Target,
   ShoppingCart,
+  AlertTriangle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -399,8 +400,9 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
                     </div>
 
                     {joinError && (
-                      <p role="alert" className="rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
-                        {joinError}
+                      <p role="alert" className="flex items-start gap-1.5 rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <span>{joinError}</span>
                       </p>
                     )}
 
@@ -594,8 +596,9 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
                   </section>
 
                   {joinError && (
-                    <p role="alert" className="rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
-                      {joinError}
+                    <p role="alert" className="flex items-start gap-1.5 rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>{joinError}</span>
                     </p>
                   )}
                 </div>
@@ -747,8 +750,9 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
               </div>
 
               {error && (
-                <p role="alert" className="rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
-                  {error}
+                <p role="alert" className="flex items-start gap-1.5 rounded-md bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{error}</span>
                 </p>
               )}
 

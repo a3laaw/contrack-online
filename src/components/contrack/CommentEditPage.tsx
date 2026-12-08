@@ -10,7 +10,7 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -316,8 +316,9 @@ export function CommentEditPage({ mode, target, onAuthError, onSaved, onClose }:
             </div>
 
             {formError && (
-              <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive md:col-span-2 lg:col-span-3">
-                {formError}
+              <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive md:col-span-2 lg:col-span-3">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span>{formError}</span>
               </p>
             )}
           </div>

@@ -1,5 +1,7 @@
 "use client"
 
+import { AlertTriangle } from "lucide-react"
+
 import { useToast } from "@/hooks/use-toast"
 import {
   Toast,
@@ -18,6 +20,10 @@ export function Toaster() {
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
           <Toast key={id} {...props}>
+            {/* ملاحظة المالك: أيقونة تحذير على رسائل الخطر المنبثقة — بلا تغيير منطق */}
+            {props.variant === "destructive" && (
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            )}
             <div className="grid gap-1">
               {title && <ToastTitle>{title}</ToastTitle>}
               {description && (

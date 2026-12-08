@@ -497,7 +497,10 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, pre
           <DialogHeader>
             <DialogTitle>إلغاء سند</DialogTitle>
             <DialogDescription>
-              سيُلغى السند {cancelTarget?.voucherNumber} ناعمًا ويعكس أثره المالي — الرقم لا يُعاد للاستخدام.
+              <span className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+                <span>سيُلغى السند {cancelTarget?.voucherNumber} ناعمًا ويعكس أثره المالي — الرقم لا يُعاد للاستخدام.</span>
+              </span>
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

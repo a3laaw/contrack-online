@@ -207,8 +207,9 @@ export function TypesView() {
             أنواع العقود النشطة وقوالبها (مراحل + خطة دفعات) — للتعديل استخدم تابَي «شجرة المراحل» و«قوالب الدفع»
           </p>
           {error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
-              تعذر تحميل الأنواع: {(error as Error).message}
+            <div className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>تعذر تحميل الأنواع: {(error as Error).message}</span>
             </div>
           )}
           {isLoading ? (
@@ -323,8 +324,9 @@ function PaymentTemplatesPanel({ contractTypeName }: { contractTypeName: string 
       </div>
 
       {templatesQ.error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
-          تعذر تحميل القالب: {(templatesQ.error as Error).message}
+        <div className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>تعذر تحميل القالب: {(templatesQ.error as Error).message}</span>
         </div>
       )}
 

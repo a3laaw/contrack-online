@@ -13,7 +13,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowRight, Building2, ChevronDown, ClipboardList, FileSpreadsheet, FolderKanban,
+  AlertTriangle, ArrowRight, Building2, ChevronDown, ClipboardList, FileSpreadsheet, FolderKanban,
   Layers, Loader2, Pencil, Plus, Trash2, Upload, UserCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -128,8 +128,9 @@ function DocsList({ onOpen }: { onOpen: (id: number) => void }) {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
-          تعذر تحميل الوثائق: {(error as Error).message}
+        <div className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>تعذر تحميل الوثائق: {(error as Error).message}</span>
         </div>
       )}
 
@@ -454,8 +455,9 @@ function DocDetail({ docId, onBack }: { docId: number; onBack: () => void }) {
           <ArrowRight className="size-4" aria-hidden />
           كل الوثائق
         </Button>
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
-          تعذر تحميل الوثيقة: {(error as Error)?.message ?? 'غير موجودة'}
+        <div className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>تعذر تحميل الوثيقة: {(error as Error)?.message ?? 'غير موجودة'}</span>
         </div>
       </div>
     )

@@ -15,6 +15,7 @@ import {
   UserCheck,
   UserX,
   Users,
+  AlertTriangle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -280,8 +281,9 @@ function SlotDialog({ open, onOpenChange, context, existing, onAuthError, onSave
             />
           </div>
           {formError && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-              {formError}
+            <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>{formError}</span>
             </p>
           )}
         </div>
