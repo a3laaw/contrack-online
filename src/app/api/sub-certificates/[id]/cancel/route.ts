@@ -35,6 +35,10 @@ export async function POST(req: NextRequest, { params }: P) {
   const reason = String(body.reason || "").trim();
   if (!reason) return jsonError("سبب الإلغاء مطلوب");
   const allowAdvance = body.allowAdvance === true;
+  // (جولة 8 — F-2b) التجاوز الواعي للأدمن/المطور حصرًا — الحارس نفسه لا يتغير
+  if (allowAdvance && guard.user.role !== "admin" && guard.user.role !== "developer") {
+    return jsonError("تجاوز حارس المستحقات (اعتبار السندات دفعةً مقدمة) للأدمن حصرًا", 403);
+  }
 
   const cert = await db.subCertificate.findUnique({ where: { id } });
   if (!cert) return jsonError("المستخلص غير موجود", 404);

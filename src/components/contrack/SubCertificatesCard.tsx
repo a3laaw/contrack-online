@@ -17,6 +17,7 @@ import { Banknote, CheckCheck, Loader2, PiggyBank, Plus, Send, Trash2, X } from 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -48,7 +49,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { apiDelete, apiGet, apiPost } from "./api";
+import { ApiError, apiDelete, apiGet, apiPost } from "./api";
 import type { User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
@@ -267,15 +268,39 @@ export function SubCertificatesCard({
   });
   const [cancelTarget, setCancelTarget] = React.useState<SubCertificateRow | null>(null);
   const [cancelReason, setCancelReason] = React.useState("");
+  // (جولة 8 — F-2b) عند رفض حارس المستحقات: خيار التجاوز الواعي للأدمن حصرًا
+  const [guardBlocked, setGuardBlocked] = React.useState(false);
+  const [guardMessage, setGuardMessage] = React.useState("");
+  const [allowAdvance, setAllowAdvance] = React.useState(false);
   const cancelMutation = useMutation({
-    mutationFn: () => apiPost(`/api/sub-certificates/${cancelTarget?.id}/cancel`, { reason: cancelReason.trim() }),
-    onSuccess: () => {
+    mutationFn: () =>
+      apiPost<{ status: string; allowAdvance?: boolean }>(
+        `/api/sub-certificates/${cancelTarget?.id}/cancel`,
+        { reason: cancelReason.trim(), ...(allowAdvance ? { allowAdvance: true } : {}) }
+      ),
+    onSuccess: (res) => {
       invalidate();
       setCancelTarget(null);
       setCancelReason("");
-      toast({ title: "أُلغي المستخلص" });
+      setGuardBlocked(false);
+      setGuardMessage("");
+      setAllowAdvance(false);
+      toast({
+        title: "أُلغي المستخلص",
+        description: res.allowAdvance
+          ? "التجاوز الواعي: اعتُبرت سندات الصرف دفعةً مقدمة للمقاول — مُوثّق في سجل التدقيق"
+          : undefined,
+      });
     },
-    onError: (e) => toast({ variant: "destructive", title: "تعذر الإلغاء", description: errMessage(e) }),
+    onError: (e) => {
+      const msg = errMessage(e);
+      // (جولة 8 — F-2b) رفض حارس المستحقات (400 يذكر «دفعةً مقدمة») ← يظهر خيار التجاوز للأدمن
+      if (e instanceof ApiError && e.status === 400 && msg.includes("دفعةً مقدمة")) {
+        setGuardBlocked(true);
+        setGuardMessage(msg);
+      }
+      toast({ variant: "destructive", title: "تعذر الإلغاء", description: msg });
+    },
   });
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/sub-certificates/${id}`),
@@ -413,6 +438,10 @@ export function SubCertificatesCard({
                             onClick={() => {
                               setCancelTarget(c);
                               setCancelReason("");
+                              // (جولة 8 — F-2b) تصفير حالة الحارس عند كل فتح
+                              setGuardBlocked(false);
+                              setGuardMessage("");
+                              setAllowAdvance(false);
                             }}
                           >
                             <X className="size-3" /> إلغاء
@@ -624,6 +653,32 @@ export function SubCertificatesCard({
             <Label className="text-xs">سبب الإلغاء *</Label>
             <Textarea rows={2} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
           </div>
+          {/* (جولة 8 — F-2b) رفض حارس المستحقات ← عرض رسالته وخيار التجاوز الواعي للأدمن حصرًا */}
+          {guardBlocked && (
+            <div className="space-y-2 rounded-md border border-status-danger/40 bg-status-danger/5 p-3">
+              <p className="text-xs font-bold text-status-danger" dir="auto">{guardMessage}</p>
+              {manager ? (
+                <label className="flex cursor-pointer items-start gap-2">
+                  <Checkbox
+                    checked={allowAdvance}
+                    onCheckedChange={(v) => setAllowAdvance(v === true)}
+                    aria-label="إلغاء مع اعتبار السندات دفعةً مقدمة للمقاول"
+                  />
+                  <span className="text-xs leading-5">
+                    <span className="font-bold">إلغاء مع اعتبار السندات دفعةً مقدمة للمقاول</span>
+                    <span className="block text-muted-foreground">
+                      خيار الأدمن حصرًا — يمر فوق الحارس ويُوثّق في سجل التدقيق بأرقام السندات.
+                      سبب الإلغاء أعلاه إلزامي ويُسجَّل معه.
+                    </span>
+                  </span>
+                </label>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  خيار اعتبار السندات دفعةً مقدمة متاح للأدمن حصرًا — تواصل مع مدير النظام إن كان الإلغاء مقصودًا.
+                </p>
+              )}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>تراجع</AlertDialogCancel>
             <AlertDialogAction
@@ -635,7 +690,7 @@ export function SubCertificatesCard({
               }}
             >
               {cancelMutation.isPending && <Loader2 className="me-1 size-4 animate-spin" />}
-              إلغاء المستخلص
+              {allowAdvance ? "إلغاء مع التجاوز" : "إلغاء المستخلص"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
