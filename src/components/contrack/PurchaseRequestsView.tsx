@@ -47,6 +47,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { SearchableSelect } from "./SearchableSelect";
 import { errMessage, type User } from "./contrack-types";
+import { defaultAwardPicks, groupAwardBySupplier, validateAwardPicks, type AwardPick } from "@/lib/purchase-rfq-core";
 import { rfqComparison } from "@/lib/purchase-rfq-core";
 import {
   prAllowedTargets,
@@ -131,6 +132,12 @@ interface SupplierLite {
   active: boolean;
 }
 
+/** استجابة اعتماد الترسية — الأوامر المسودة المولّدة (R10-4) */
+interface AwardResponse {
+  awarded: boolean;
+  orders: { poNumber: string; supplierName?: string; total: number }[];
+}
+
 interface ContractLite {
   id: number;
   contractNumber: string;
@@ -193,6 +200,9 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
   const [rfqDetailId, setRfqDetailId] = React.useState<number | null>(null);
   const [quoteDraft, setQuoteDraft] = React.useState<Record<number, { unitPrice: string; supplyDays: string; note: string }>>({});
   const [rfqCancelReason, setRfqCancelReason] = React.useState("");
+  // جولة 10 R10-4 — الترسية المجزأة: فائز لكل صنف + سبب التجاوز الإلزامي
+  const [awardPicks, setAwardPicks] = React.useState<Record<number, { supplierId: string; reason: string }>>({});
+  const [generatedOrders, setGeneratedOrders] = React.useState<{ poNumber: string; supplierName?: string; total: number }[]>([]);
 
   const listQuery = useQuery<{ requests: RequestRow[] }>({
     queryKey: ["purchase-requests", statusFilter, q],
@@ -321,6 +331,21 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
       }
       setQuoteDraft(draft);
       setRfqCancelReason("");
+      setGeneratedOrders([]);
+      // جولة 10 R10-4 — الافتراضي: أقل سعر لكل صنف (الخلية الفارغة لا تُنافس)
+      const rfq = rfqDetailQuery.data.rfq;
+      const cells = rfq.quotes.map((q) => ({
+        supplierId: q.supplierId,
+        itemId: q.itemId,
+        qty: Number(q.qty),
+        unitPrice: q.unitPrice == null ? null : Number(q.unitPrice),
+        supplierName: q.supplier?.name,
+      }));
+      const defaults: Record<number, { supplierId: string; reason: string }> = {};
+      for (const pick of defaultAwardPicks(cells)) {
+        defaults[pick.itemId] = { supplierId: String(pick.supplierId), reason: "" };
+      }
+      setAwardPicks(defaults);
     }
   }, [rfqDetailQuery.data]);
 
@@ -358,6 +383,22 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) return onAuthError();
       toast({ variant: "destructive", title: "تعذر الإلغاء", description: errMessage(e) });
+    },
+  });
+
+  // جولة 10 R10-4 — اعتماد الترسية: أمر مسودة لكل مورد فائز بأسعار لقطة
+  const awardMutation = useMutation({
+    mutationFn: (v: { rfqId: number; picks: AwardPick[] }) =>
+      apiPost<AwardResponse>(`/api/purchase/rfqs/${v.rfqId}/award`, { picks: v.picks }),
+    onSuccess: (data) => {
+      toast({ title: `تمت الترسية — تولّد ${data.orders.length} أمر شراء مسودة` });
+      setGeneratedOrders(data.orders);
+      qc.invalidateQueries({ queryKey: ["purchase-rfq-detail"] });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر اعتماد الترسية", description: errMessage(e) });
     },
   });
 
@@ -1096,6 +1137,33 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                 </div>
               )}
 
+              {/* جولة 10 R10-4 — لوحة الترسية المجزأة: فائز لكل صنف + سبب التجاوز الإلزامي */}
+              {comparison && comparison.rows.length > 0 && (
+                <AwardPanel
+                  rfqStatus={rfqDetailQuery.data.rfq.status}
+                  rows={comparison.rows.map((r) => ({ itemId: r.itemId, itemName: r.itemName, qty: r.qty, cells: r.cells }))}
+                  picks={awardPicks}
+                  onPick={(itemId, supplierId, reason) =>
+                    setAwardPicks((prev) => ({
+                      ...prev,
+                      [itemId]: { supplierId: supplierId ?? prev[itemId]?.supplierId ?? "", reason: reason ?? prev[itemId]?.reason ?? "" },
+                    }))
+                  }
+                  onAward={() =>
+                    awardMutation.mutate({
+                      rfqId: rfqDetailQuery.data!.rfq.id,
+                      picks: Object.entries(awardPicks).map(([itemId, p]) => ({
+                        itemId: Number(itemId),
+                        supplierId: Number(p.supplierId),
+                        reason: p.reason,
+                      })),
+                    })
+                  }
+                  awardPending={awardMutation.isPending}
+                  generatedOrders={generatedOrders}
+                />
+              )}
+
               {/* الملاحظة العامة + الإجراءات */}
               {rfqDetailQuery.data.rfq.notes ? (
                 <p className="text-xs text-muted-foreground">ملاحظات: {rfqDetailQuery.data.rfq.notes}</p>
@@ -1143,6 +1211,180 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+// ============================================================
+// جولة 10 R10-4 — لوحة الترسية المجزأة (نمط قسم مستقل داخل الملف)
+// فائز لكل صنف بشكل مستقل — الافتراضي أقل سعر — والتجاوز بسبب نصي إلزامي.
+// زر «اعتماد الترسية» هو الحدث: يولّد أمر شراء مسودة لكل مورد فائز (بلا إرسال/استلام تلقائي).
+// ============================================================
+
+interface AwardPanelProps {
+  rfqStatus: string;
+  rows: {
+    itemId: number;
+    itemName: string;
+    qty: number;
+    cells: { supplierId: number; unitPrice: number | null; isLowest: boolean; supplierName: string }[];
+  }[];
+  picks: Record<number, { supplierId: string; reason: string }>;
+  onPick: (itemId: number, supplierId?: string, reason?: string) => void;
+  onAward: () => void;
+  awardPending: boolean;
+  generatedOrders: { poNumber: string; supplierName?: string; total: number }[];
+}
+
+function AwardPanel({ rfqStatus, rows, picks, onPick, onAward, awardPending, generatedOrders }: AwardPanelProps) {
+  const awardable = rfqStatus === "مفتوح" || rfqStatus === "مُسعَّر";
+
+  // معاينة التحقق النقي لحظيًا — قبل إرسال الاعتماد
+  const cells = React.useMemo(
+    () =>
+      rows.flatMap((r) =>
+        r.cells.map((c) => ({
+          supplierId: c.supplierId,
+          itemId: r.itemId,
+          qty: r.qty,
+          unitPrice: c.unitPrice,
+          supplierName: c.supplierName,
+        }))
+      ),
+    [rows]
+  );
+  const pickList: AwardPick[] = React.useMemo(
+    () =>
+      rows
+        .map((r) => ({
+          itemId: r.itemId,
+          supplierId: Number(picks[r.itemId]?.supplierId || 0),
+          reason: picks[r.itemId]?.reason || "",
+        }))
+        .filter((p) => p.supplierId > 0),
+    [rows, picks]
+  );
+  const validation = React.useMemo(() => validateAwardPicks(cells, pickList), [cells, pickList]);
+  const groups = React.useMemo(() => groupAwardBySupplier(cells, pickList), [cells, pickList]);
+  const supplierNames = React.useMemo(() => {
+    const m = new Map<number, string>();
+    for (const r of rows) for (const c of r.cells) m.set(c.supplierId, c.supplierName);
+    return m;
+  }, [rows]);
+
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">الترسية المجزأة — فائز لكل صنف</h3>
+      {!awardable ? (
+        <p className="rounded-md bg-status-done-bg px-3 py-2 text-xs text-status-done">
+          {rfqStatus === "مرسّى"
+            ? "الترسية تمت — الأوامر المسودة مولّدة ومقفولة (الترسية مرة واحدة)."
+            : "طلب العروض ملغى — لا ترسية."}
+        </p>
+      ) : (
+        <>
+          {validation.ok ? null : (
+            <p className="flex items-start gap-1.5 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>{validation.error}</span>
+            </p>
+          )}
+          <div className="space-y-2">
+            {rows.map((row) => {
+              const pick = picks[row.itemId] ?? { supplierId: "", reason: "" };
+              const priced = row.cells.filter((c) => c.unitPrice != null);
+              const picked = priced.find((c) => c.supplierId === Number(pick.supplierId));
+              const isLowest = picked?.isLowest ?? false;
+              return (
+                <div key={row.itemId} className="grid grid-cols-12 items-end gap-2 rounded-md border p-2">
+                  <div className="col-span-12 sm:col-span-4">
+                    <Label className="text-[11px]">الصنف ({row.qty})</Label>
+                    <p className="text-sm font-medium">{row.itemName}</p>
+                  </div>
+                  <div className="col-span-6 sm:col-span-3">
+                    <Label className="text-[11px]">المورد الفائز</Label>
+                    <Select
+                      value={pick.supplierId || "none"}
+                      onValueChange={(v) => onPick(row.itemId, v === "none" ? "" : v)}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue placeholder="اختر الفائز…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">بلا فائز</SelectItem>
+                        {priced.map((c) => (
+                          <SelectItem key={c.supplierId} value={String(c.supplierId)}>
+                            {c.supplierName} — {c.unitPrice?.toFixed(3)}
+                            {c.isLowest ? " ★" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-6 sm:col-span-5">
+                    {picked && !isLowest ? (
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-warn-ink">
+                          سبب اختيار غير الأقل * (الأقل: {row.cells.find((c) => c.isLowest)?.supplierName})
+                        </Label>
+                        <Input
+                          value={pick.reason}
+                          onChange={(e) => onPick(row.itemId, undefined, e.target.value)}
+                          placeholder="مثال: توافر المخزون الآن وسرعة التوريد"
+                          className="h-9"
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        {picked
+                          ? "اختيار أقل سعر — بلا سبب مطلوب"
+                          : "لم يسعّر أي مورد هذا الصنف بعد — لا ترسية عليه."}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* معاينة الأوامر التي ستولد — أمر مسودة لكل مورد فائز */}
+          {validation.ok && groups.length > 0 && (
+            <div className="rounded-md bg-muted/40 p-2 text-xs">
+              <p className="font-semibold">الأوامر المتوقعة (مسودة لكل مورد فائز):</p>
+              <ul className="mt-1 space-y-0.5">
+                {groups.map((g) => (
+                  <li key={g.supplierId}>
+                    {supplierNames.get(g.supplierId)} — {g.lines.length} بندًا بإجمالي {g.total.toFixed(3)} د.ك
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <Button
+            disabled={!validation.ok || awardPending}
+            onClick={onAward}
+          >
+            {awardPending && <Loader2 className="size-4 animate-spin" />}
+            اعتماد الترسية وتوليد أوامر الشراء (مسودة)
+          </Button>
+        </>
+      )}
+
+      {/* الأوامر المولّدة بعد الترسية — الربط العكسي */}
+      {generatedOrders.length > 0 && (
+        <div className="rounded-md bg-status-done-bg p-3 text-xs text-status-done">
+          <p className="font-semibold">أوامر الشراء المولّدة (مسودة — لا إرسال ولا استلام تلقائي):</p>
+          <ul className="mt-1 space-y-0.5">
+            {generatedOrders.map((o) => (
+              <li key={o.poNumber}>
+                {o.poNumber} — {o.supplierName} — {o.total.toFixed(3)} د.ك
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1">تابع المسار الاعتيادي من لوحة «أوامر الشراء»: إرسال ← استلام ← عكس.</p>
+        </div>
+      )}
     </div>
   );
 }

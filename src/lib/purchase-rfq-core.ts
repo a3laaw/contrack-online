@@ -4,7 +4,7 @@
  * r3 هنا نسخة نقية محلية مطابقة للنواة القائمة.
  */
 
-import { RFQ_MIN_SUPPLIERS } from "./purchase-constants";
+import { RFQ_MIN_SUPPLIERS, rfqTransitionAllowed } from "./purchase-constants";
 
 /** تقريب 3 منازل عشرية — مطابقة r3 القائمة (مبالغ الكويت د.ك بثلاث) */
 export function r3(n: number): number {
@@ -201,4 +201,115 @@ export function rfqComparison(
     lowestTotalSupplierId: lowestSupplier,
     fullyPriced: totalCells > 0 && filled === totalCells,
   };
+}
+
+// ==================== R10-4 — الترسية المجزأة ====================
+
+/** اختيار الترسية لصنف واحد — المورد الفائز وسبب التجاوز إن لم يكن الأقل */
+export interface AwardPick {
+  itemId: number;
+  supplierId: number;
+  /** سبب اختيار غير الأقل — إلزامي إذا لم يكن المورد صاحب أقل سعر */
+  reason?: string;
+}
+
+export interface AwardPickValidation {
+  itemId: number;
+  itemName: string;
+  lowestSupplierId: number | null;
+  pickedSupplierId: number;
+  isLowest: boolean;
+  /** الإجمالي المجمّد للسطر = r3(qty × سعر عرض الفائز) */
+  lineTotal: number;
+}
+
+/**
+ * أقل سعر افتراضي لكل صنف — الخلية الفارغة لا تُنافس؛ التعادل يختار أول مورد بالترتيب.
+ */
+export function defaultAwardPicks(quotes: QuoteCellLike[]): AwardPick[] {
+  const { rows } = rfqComparison(quotes);
+  const picks: AwardPick[] = [];
+  for (const row of rows) {
+    const lowestCell = row.cells.find((c) => c.isLowest);
+    if (lowestCell) picks.push({ itemId: row.itemId, supplierId: lowestCell.supplierId });
+  }
+  return picks;
+}
+
+/**
+ * تحقق الترسية المجزأة (R10-4) — النقي:
+ * • كل صنف فائز واحد بالضبط، ومورده مسعّر للصنف (الخلية الفارغة لا تُرسّى)
+ * • اختيار غير الأقل يتطلب سببًا نصيًا إلزاميًا (قرار المالك)
+ * يعيد إما التحقق لكل صنف (للعرض قبل الاعتماد) أو رسالة عربية.
+ */
+export function validateAwardPicks(
+  quotes: QuoteCellLike[],
+  picks: AwardPick[]
+): { ok: true; validated: AwardPickValidation[] } | { ok: false; error: string } {
+  const { rows } = rfqComparison(quotes);
+  if (rows.length === 0) return { ok: false, error: "لا بنود للترسية." };
+  const validated: AwardPickValidation[] = [];
+  for (const row of rows) {
+    const pick = picks.find((p) => p.itemId === row.itemId);
+    if (!pick) return { ok: false, error: `الصنف «${row.itemName}» بلا فائز — اختر المورد الفائز لكل صنف.` };
+    if (!row.cells.some((c) => c.supplierId === pick.supplierId)) {
+      return { ok: false, error: `المورد #${pick.supplierId} ليس ضمن موردي طلب العروض.` };
+    }
+    const cell = row.cells.find((c) => c.supplierId === pick.supplierId);
+    if (!cell || cell.unitPrice == null) {
+      return { ok: false, error: `المورد المختار للصنف «${row.itemName}» لم يسعّر هذا الصنف — لا ترسية بلا سعر.` };
+    }
+    const isLowest = cell.isLowest;
+    if (!isLowest && !(String(pick.reason || "").trim())) {
+      return { ok: false, error: `اختيار غير الأقل للصنف «${row.itemName}» يتطلب سببًا نصيًا إلزاميًا.` };
+    }
+    validated.push({
+      itemId: row.itemId,
+      itemName: row.itemName,
+      lowestSupplierId: row.cells.find((c) => c.isLowest)?.supplierId ?? null,
+      pickedSupplierId: pick.supplierId,
+      isLowest,
+      lineTotal: r3(row.qty * Number(cell.unitPrice)),
+    });
+  }
+  return { ok: true, validated };
+}
+
+/** مجموعة الموردين الفائزين وأسطرهم بأسعار عروضهم (لقطة) — لأوامر الشراء المسودة */
+export interface AwardSupplierGroup {
+  supplierId: number;
+  lines: { itemId: number; qty: number; unitPrice: number; amount: number }[];
+  total: number;
+}
+
+/** توليد أوامر الشراء لكل مورد فائز: أسطره الأصناف المرسّاة عليه بأسعار عرضه (لقطة) */
+export function groupAwardBySupplier(quotes: QuoteCellLike[], picks: AwardPick[]): AwardSupplierGroup[] {
+  const groups = new Map<number, AwardSupplierGroup>();
+  for (const pick of picks) {
+    const cell = quotes.find((q) => q.itemId === pick.itemId && q.supplierId === pick.supplierId);
+    if (!cell || cell.unitPrice == null) continue;
+    const g = groups.get(pick.supplierId) ?? { supplierId: pick.supplierId, lines: [], total: 0 };
+    const amount = r3(Number(cell.qty) * Number(cell.unitPrice));
+    g.lines.push({ itemId: pick.itemId, qty: Number(cell.qty), unitPrice: Number(cell.unitPrice), amount });
+    g.total = r3(g.total + amount);
+    groups.set(pick.supplierId, g);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * حارس الترسية (R10-4) — الترسية مرة واحدة: فقط RFQ في حالة «مفتوح» أو «مُسعَّر».
+ * «مرسّى» = أُولّدت الأوامر سابقًا (حماية النقر المزدوج)، «ملغى» = منتهٍ.
+ */
+export function rfqAwardGuard(rfqStatus: string): { ok: true } | { ok: false; error: string } {
+  if (rfqStatus === "مرسّى") {
+    return { ok: false, error: "الترسية تمت سابقًا على طلب العروض هذا — لا ترسية ثانية." };
+  }
+  if (rfqStatus === "ملغى") {
+    return { ok: false, error: "طلب العروض ملغى — لا ترسية عليه." };
+  }
+  if (!rfqTransitionAllowed(rfqStatus, "مرسّى")) {
+    return { ok: false, error: `انتقال حالة طلب عروض الأسعار غير مسموح (من ${rfqStatus} إلى مرسّى).` };
+  }
+  return { ok: true };
 }

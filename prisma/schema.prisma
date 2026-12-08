@@ -750,6 +750,11 @@ model PurchaseOrder {
   totalAmount    Decimal             @default(0) @map("total_amount") @db.Decimal(18, 3) // مجمّد على الرأس لحظة الحفظ
   receivedAmount Decimal             @default(0) @map("received_amount") @db.Decimal(18, 3) // قيمة المستلم تجمّد مع كل استلام
   notes          String              @default("")
+  // جولة 10 R10-4 — الربط العكسي بأصل سلسلة المشتريات (معرفي فقط — لا قيد يتأثر)
+  requestId      Int?                @map("request_id")
+  request        PurchaseRequest?    @relation("PoRequest", fields: [requestId], references: [id], onDelete: SetNull)
+  rfqId          Int?                @map("rfq_id")
+  rfq            PurchaseRfq?        @relation("PoRfq", fields: [rfqId], references: [id], onDelete: SetNull)
   createdBy      Int?                @map("created_by")
   createdAt      DateTime            @default(now()) @map("created_at")
   updatedAt      DateTime            @updatedAt @map("updated_at")
@@ -759,6 +764,8 @@ model PurchaseOrder {
   @@unique([companyId, poNumber])
   @@index([supplierId])
   @@index([companyId, status])
+  @@index([requestId])
+  @@index([rfqId])
   @@map("purchase_orders")
 }
 
@@ -804,6 +811,8 @@ model PurchaseRequest {
   updatedAt     DateTime              @updatedAt @map("updated_at")
   items         PurchaseRequestItem[]
   rfqs          PurchaseRfq[]
+  // جولة 10 R10-4 — أوامر الشراء المولّدة من الترسية على طلبات العروض
+  generatedOrders PurchaseOrder[]     @relation("PoRequest")
 
   @@unique([companyId, requestNumber])
   @@index([companyId, status])
@@ -848,6 +857,8 @@ model PurchaseRfq {
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
   quotes          PurchaseRfqQuote[]
+  // جولة 10 R10-4 — الأوامر المولّدة من الترسية على هذا الطلب
+  generatedOrders PurchaseOrder[]   @relation("PoRfq")
 
   @@unique([companyId, rfqNumber])
   @@index([requestId])
