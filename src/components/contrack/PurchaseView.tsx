@@ -50,6 +50,8 @@ import { SearchableSelect } from "./SearchableSelect";
 import { errMessage, isManagerRole, type User } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { poAllowedTargets, poStatusBadgeClass, PO_STATUSES } from "@/lib/purchase-constants";
+// جولة 10 R10-5 — تحذير السعر أعلى من متوسط الشراء السابق (نقي مع اختباراته)
+import { priceAlertMessage, priceVsHistoryAlert, type PriceAlertResult } from "@/lib/purchase-rfq-core";
 
 // جولة 10 R10-1 — قسم «طلبات الشراء» (السلسلة: طلب ← عروض ← مقارنة ← ترسية ← أمر)
 import { PurchaseRequestsSection } from "./PurchaseRequestsView";
@@ -156,6 +158,18 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  // جولة 10 R10-5 — كاش تاريخ شراء الصنف لتحذير السعر (صنف → صفوف سعر/كمية)
+  const [priceHistory, setPriceHistory] = React.useState<Record<number, { unitPrice: number; qty: number }[]>>({});
+  const fetchPriceHistory = React.useCallback(
+    (itemId: number) => {
+      if (!itemId || priceHistory[itemId]) return;
+      setPriceHistory((prev) => ({ ...prev, [itemId]: [] })); // حجز فوري لمنع التكرار
+      apiGet<{ history: { unitPrice: number; qty: number }[] }>(`/api/purchase/price-history?itemId=${itemId}`)
+        .then((d) => setPriceHistory((prev) => ({ ...prev, [itemId]: d.history ?? [] })))
+        .catch(() => setPriceHistory((prev) => ({ ...prev, [itemId]: [] })));
+    },
+    [priceHistory]
+  );
 
   const [searchInput, setSearchInput] = React.useState("");
   const [q, setQ] = React.useState("");
@@ -629,11 +643,24 @@ function OrdersSection({ user, onAuthError }: { user: User; onAuthError: () => v
                     </div>
                     <div className="space-y-1">
                       {idx === 0 && <Label className="text-xs">سعر الوحدة</Label>}
-                      <Input type="number" min="0" step="0.001" value={it.unitPrice} onChange={(e) => {
+                      <Input type="number" min="0" step="0.001" value={it.unitPrice} onFocus={() => { if (it.itemId) fetchPriceHistory(Number(it.itemId)); }} onChange={(e) => {
+                        if (it.itemId) fetchPriceHistory(Number(it.itemId));
                         const items = [...form.items];
                         items[idx] = { ...it, unitPrice: e.target.value };
                         setForm({ ...form, items });
                       }} />
+                      {/* جولة 10 R10-5 — تحذير السعر أعلى من متوسط الشراء السابق (تحذير فقط لا يمنع الحفظ) */}
+                      {(() => {
+                        if (!it.itemId || !it.unitPrice || Number(it.unitPrice) <= 0) return null;
+                        const hist = priceHistory[Number(it.itemId)];
+                        if (!hist || hist.length === 0) return null;
+                        const res: PriceAlertResult = priceVsHistoryAlert({ unitPrice: Number(it.unitPrice), history: hist });
+                        return res.alert ? (
+                          <p className="mt-1 rounded bg-warn-soft px-1.5 py-1 text-[10px] leading-4 text-warn-ink">
+                            {priceAlertMessage(res)}
+                          </p>
+                        ) : null;
+                      })()}
                     </div>
                     <Button
                       type="button"

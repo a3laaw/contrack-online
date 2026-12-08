@@ -313,3 +313,71 @@ export function rfqAwardGuard(rfqStatus: string): { ok: true } | { ok: false; er
   }
   return { ok: true };
 }
+
+// ==================== R10-5 — تنبيه تاريخ الأسعار ====================
+
+/** سطر تاريخ شراء سابق — من أسطر PO غير الملغاة (unitPrice + qty للترجيح) */
+export interface PriceHistoryRow {
+  unitPrice: number;
+  qty: number;
+}
+
+export type PriceAlertResult =
+  | { alert: false; reason: "no-history" | "not-above" | "invalid-price"; avgQtyWeighted: number | null; lastPrice: number | null }
+  | {
+      alert: true;
+      pctAbove: number; // نسبة الزيادة عن المتوسط — منزلتان
+      avgQtyWeighted: number; // المتوسط المرجّح بالكمية
+      lastPrice: number | null; // آخر سعر (أحدث صف بالترتيب الذي مرره المستدعي)
+      thresholdPct: number;
+    };
+
+/**
+ * تنبيه تاريخ الأسعار (R10-5) — النقي مع اختباراته:
+ * • المتوسط «مرجّح بالكمية»: Σ(سعر × كمية) / Σكمية على أسطر PO سابقة غير ملغاة لنفس الصنف —
+ *   (قرار الموثق: المرجّح بالكمية لأنه يعكس أثر الكميات الكبيرة على متوسط الشراء الفعلي).
+ * • آخر سعر = صف التاريخ الأخير بالترتيب الذي مرره المستدعي (يرتبه المستدعي الأحدث أولًا).
+ * • التحذير فقط عندما يتجاوز المُدخل المتوسط بأكثر من الحد — 15.0 بالظبط لا يحذّر و15.01 يحذّر.
+ * • لا بيانات سابقة للصنف ⇒ لا تحذير أبدًا.
+ * • تحذير فقط — لا يمنع الحفظ (قرار المالك).
+ */
+export function priceVsHistoryAlert(input: {
+  unitPrice: number;
+  history: PriceHistoryRow[];
+  thresholdPct?: number; // افتراضي 15 — قابل للحقن للاختبار
+}): PriceAlertResult {
+  const thresholdPct = input.thresholdPct ?? 15;
+  const price = Number(input.unitPrice);
+  const history = (input.history || []).filter((h) => Number(h.unitPrice) > 0 && Number(h.qty) > 0);
+  if (!Number.isFinite(price) || price <= 0) {
+    return { alert: false, reason: "invalid-price", avgQtyWeighted: null, lastPrice: null };
+  }
+  if (history.length === 0) {
+    return { alert: false, reason: "no-history", avgQtyWeighted: null, lastPrice: null };
+  }
+  const totalQty = history.reduce((s, h) => s + Number(h.qty), 0);
+  const weightedSum = history.reduce((s, h) => s + Number(h.unitPrice) * Number(h.qty), 0);
+  const avg = totalQty > 0 ? weightedSum / totalQty : 0;
+  const lastPrice = Number(history[0].unitPrice); // الأحدث أولًا بحسب ترتيب المستدعي
+  if (avg <= 0) {
+    return { alert: false, reason: "not-above", avgQtyWeighted: avg, lastPrice };
+  }
+  const pctAbove = ((price - avg) / avg) * 100;
+  if (pctAbove > thresholdPct) {
+    return {
+      alert: true,
+      pctAbove: Math.round(pctAbove * 100) / 100,
+      avgQtyWeighted: avg,
+      lastPrice,
+      thresholdPct,
+    };
+  }
+  return { alert: false, reason: "not-above", avgQtyWeighted: avg, lastPrice };
+}
+
+/** نص التحذير الموحد — يستهلكه التسعير في RFQ وسطر PO (نفس الرسالة في المكانين) */
+export function priceAlertMessage(result: Extract<PriceAlertResult, { alert: true }>): string {
+  const avg = result.avgQtyWeighted.toFixed(3);
+  const last = result.lastPrice != null ? result.lastPrice.toFixed(3) : "—";
+  return `السعر أعلى من متوسط الشراء السابق بنسبة ${result.pctAbove.toFixed(1)}% (المتوسط ${avg}، آخر سعر ${last})`;
+}

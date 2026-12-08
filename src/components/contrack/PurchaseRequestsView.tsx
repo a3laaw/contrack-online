@@ -47,7 +47,15 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { SearchableSelect } from "./SearchableSelect";
 import { errMessage, type User } from "./contrack-types";
-import { defaultAwardPicks, groupAwardBySupplier, validateAwardPicks, type AwardPick } from "@/lib/purchase-rfq-core";
+import {
+  defaultAwardPicks,
+  groupAwardBySupplier,
+  priceAlertMessage,
+  priceVsHistoryAlert,
+  validateAwardPicks,
+  type AwardPick,
+  type PriceAlertResult,
+} from "@/lib/purchase-rfq-core";
 import { rfqComparison } from "@/lib/purchase-rfq-core";
 import {
   prAllowedTargets,
@@ -203,6 +211,8 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
   // جولة 10 R10-4 — الترسية المجزأة: فائز لكل صنف + سبب التجاوز الإلزامي
   const [awardPicks, setAwardPicks] = React.useState<Record<number, { supplierId: string; reason: string }>>({});
   const [generatedOrders, setGeneratedOrders] = React.useState<{ poNumber: string; supplierName?: string; total: number }[]>([]);
+  // جولة 10 R10-5 — تاريخ شراء الصنف (كاش لكل صنف) لتحذير السعر المرجّح بالكمية
+  const [priceHistory, setPriceHistory] = React.useState<Record<number, { unitPrice: number; qty: number }[]>>({});
 
   const listQuery = useQuery<{ requests: RequestRow[] }>({
     queryKey: ["purchase-requests", statusFilter, q],
@@ -404,6 +414,18 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
 
   const itemsList = itemsQuery.data?.items ?? [];
   const contractsList = contractsQuery.data?.contracts ?? [];
+
+  // جولة 10 R10-5 — جلب تاريخ الشراء عند أول إدخال سعر للصنف (كاش بلا تكرار)
+  const fetchPriceHistory = React.useCallback(
+    (itemId: number) => {
+      if (!itemId || priceHistory[itemId]) return;
+      setPriceHistory((prev) => ({ ...prev, [itemId]: [] })); // حجز فوري لمنع التكرار
+      apiGet<{ history: { unitPrice: number; qty: number }[] }>(`/api/purchase/price-history?itemId=${itemId}`)
+        .then((d) => setPriceHistory((prev) => ({ ...prev, [itemId]: d.history ?? [] })))
+        .catch(() => setPriceHistory((prev) => ({ ...prev, [itemId]: [] })));
+    },
+    [priceHistory]
+  );
 
   // جولة 10 R10-3 — جدول المقارنة مشتق لحظيًا من خلايا الاقتباس (نقي مع اختباراته)
   const comparison = React.useMemo(() => {
@@ -1010,14 +1032,30 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                               disabled={!editable}
                               value={d.unitPrice}
                               placeholder="— لم يسعّر"
-                              onChange={(e) =>
+                              onFocus={() => fetchPriceHistory(q.itemId)}
+                              onChange={(e) => {
+                                fetchPriceHistory(q.itemId);
                                 setQuoteDraft((prev) => ({
                                   ...prev,
                                   [q.id]: { ...prev[q.id], unitPrice: e.target.value },
-                                }))
-                              }
+                                }));
+                              }}
                               className="h-8 w-28"
                             />
+                            {/* جولة 10 R10-5 — تحذير السعر أعلى من متوسط الشراء السابق (تحذير فقط لا يمنع الحفظ) */}
+                            {(() => {
+                              if (d.unitPrice.trim() === "") return null;
+                              const hist = priceHistory[q.itemId];
+                              if (!hist || hist.length === 0) return null;
+                              const p = Number(d.unitPrice);
+                              if (!Number.isFinite(p) || p <= 0) return null;
+                              const res: PriceAlertResult = priceVsHistoryAlert({ unitPrice: p, history: hist });
+                              return res.alert ? (
+                                <p className="mt-1 max-w-40 rounded bg-warn-soft px-1.5 py-1 text-[10px] leading-4 text-warn-ink">
+                                  {priceAlertMessage(res)}
+                                </p>
+                              ) : null;
+                            })()}
                           </TableCell>
                           <TableCell>
                             <Input
