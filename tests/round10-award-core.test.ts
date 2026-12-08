@@ -145,3 +145,61 @@ describe("جولة 11 R11-3 — القفل الذري (حماية النقر ا�
     for (const s of ["مفتوح", "مرسّى", "ملغى"]) expect(rfqAwardGuard(s).ok).toBe(false);
   });
 });
+
+// ==================== جولة 11 R11-4 — السيناريو المكتوب (بدون تنفيذ ولا بيانات) ====================
+/**
+ * السيناريو الموثق — ترسية مجزأة على صنفين (قراءة حصرًا — لا يُنفَّذ على أي قاعدة):
+ * 1) طلب شراء PR بصنفين: A (كمية 10) وB (كمية 4).
+ * 2) RFQ من الطلب المعتمد لموردين اثنين: X وY (سطور RFQ آلية من أسطر الطلب — لا إدخال يدوي).
+ * 3) التسعير: سعر X أقل في A (X:1.0 مقابل Y:2.0) وسعر Y أقل في B (Y:2.5 مقابل X:3.0).
+ * 4) «اعتماد الترسية» باختيار فائز لكل صنف: A→X وB→Y (كلاهما الأقل — بلا سبب تجاوز).
+ * 5) المتوقع: أمرا مسودة اثنان (واحد لكل مورد) — أمر X بأسطر [A بسعر اللقطة 1.0] وإجماله 10.0،
+ *    وأمر Y بأسطر [B بسعر اللقطة 2.5] وإجماله 10.0، وكلاهما يحمل requestId=PR المعني وrfqId=RFQ المعني.
+ * 6) محاولة ترسية ثانية (زر مرة أخرى أو طلب متزامن): الحارس قبل المعاملة يرفض «مرسّى»،
+ *    وفي سباق متزامن حقيقي القفل الذري داخل المعاملة يعيد count=0 ⇒ 409 ولا أمر يُولَّد (R11-3).
+ * التنفيذ الحي موثق في مراجعة TEST #27 (الجولة 10) — هذا الملف يختبر الدوال النقية فقط دون إنشاء بيانات.
+ */
+describe("جولة 11 R11-4 — الترسية المجزأة على صنفين (النقي — مطابقة السيناريو المكتوب)", () => {
+  // المورد X يفوز بالصنف A والمورد Y يفوز بالصنف B — التوزيع المتقاطع للسيناريو
+  const quotesXY = [
+    { supplierId: 201, itemId: 11, qty: 10, unitPrice: 1.0, supplierName: "X" }, // X أقل في A
+    { supplierId: 202, itemId: 11, qty: 10, unitPrice: 2.0, supplierName: "Y" },
+    { supplierId: 201, itemId: 22, qty: 4, unitPrice: 3.0, supplierName: "X" },
+    { supplierId: 202, itemId: 22, qty: 4, unitPrice: 2.5, supplierName: "Y" }, // Y أقل في B
+  ];
+  const picksXY = [
+    { itemId: 11, supplierId: 201 }, // A → X (الأقل بلا سبب)
+    { itemId: 22, supplierId: 202 }, // B → Y (الأقل بلا سبب)
+  ];
+
+  test("فائز لكل صنف — فحص الترسية يجتاز بلا أسباب تجاوز", () => {
+    const v = validateAwardPicks(quotesXY, picksXY);
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.validated).toHaveLength(2);
+    // الافتراضي نفسه يختار التوزيع المتقاطع من الأسعار
+    const byItem = new Map(defaultAwardPicks(quotesXY).map((p) => [p.itemId, p.supplierId]));
+    expect(byItem.get(11)).toBe(201);
+    expect(byItem.get(22)).toBe(202);
+  });
+
+  test("أمران مسودة: كل مورد بصنفه وسعره اللقطة — ولا أمر لطرف خاسر", () => {
+    const groups = groupAwardBySupplier(quotesXY, picksXY);
+    expect(groups).toHaveLength(2);
+    const gx = groups.find((g) => g.supplierId === 201)!;
+    expect(gx.lines).toEqual([{ itemId: 11, qty: 10, unitPrice: 1.0, amount: 10 }]);
+    expect(gx.total).toBe(10);
+    const gy = groups.find((g) => g.supplierId === 202)!;
+    expect(gy.lines).toEqual([{ itemId: 22, qty: 4, unitPrice: 2.5, amount: 10 }]);
+    expect(gy.total).toBe(10);
+    // الأوامر المولدة تحمل الربط العكسي requestId/rfqId في المسار (عقد R11-2 — round11-po-link-shape)
+    // — هنا النقي: كل مجموعة تولّد أمرًا واحدًا بالضبط.
+  });
+
+  test("محاولة الترسية الثانية = 409 — حارس ما قبل المعاملة والقفل الذري يتفقان", () => {
+    // الخطوة 6 من السيناريو: بعد نجاح الأولى الحالة «مرسّى» ⇒ الحارس يرفض،
+    // وحتى لو تسابق الطلبان فالقفل الذري يعيد 0 ⇒ 409 (دالة R11-3 أعلاه).
+    expect(rfqAwardGuard("مرسّى").ok).toBe(false);
+    expect(awardLockResult(0).ok).toBe(false);
+    if (!awardLockResult(0).ok) expect(awardLockResult(0).status).toBe(409);
+  });
+});
