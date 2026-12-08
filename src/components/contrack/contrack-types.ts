@@ -702,6 +702,13 @@ export interface ContractOverviewResponse {
   totalSubs: number;
   /** (جولة 6 — P0-2) تكلفة الباطن المستحقة من مستخلصات معتمدة — صافي مدين 5120 بأبعاد العقد */
   subCertCost?: number;
+  /** (جولة 8 — F-3) الربح الاستحقاقي (الأساسي) = إيراد مفوتر − تكلفة مستحقة (5xxx) − عمالة */
+  accruedProfit?: number;
+  /** (جولة 8 — F-3) الإيراد المستحق = Σ فواتير معتمدة غير ملغاة */
+  invoiced?: number;
+  /** (جولة 8 — F-3) التكلفة المستحقة = صافي مدين 5xxx بأبعاد العقد من قيود posted */
+  accruedCost?: number;
+  /** الربح النقدي التوضيحي = المحصل − المنصرف (جولة 8 — F-3: الاستحقاق هو الأساس) */
   profit: number;
   expectedProfit: number;
   remaining: number;

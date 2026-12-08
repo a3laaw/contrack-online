@@ -258,7 +258,12 @@ export interface ProfitabilityRow {
   materialsCost: number
   /** (جولة 6 — P0-2) تكلفة الباطن المستحقة من مستخلصات معتمدة — صافي مدين 5120 بأبعاد العقد */
   subCertCost: number
-  /** الربح الشامل = collected − cost − laborCost − materialsCost */
+  /** (جولة 8 — F-3) الإيراد المستحق = Σ فواتير معتمدة غير ملغاة */
+  invoiced: number
+  /** (جولة 8 — F-3) التكلفة المستحقة = صافي مدين 5xxx بأبعاد العقد من قيود posted (يشمل 5120 و5110) */
+  accruedCost: number
+  /** (جولة 8 — F-3) الربح الاستحقاقي (الأساسي) = invoiced − accruedCost − laborCost —
+   *  المواد داخل accruedCost أصلًا فلا ازدواج، ودفعة تسديد مستحق باطن تدين 2121 فلا تكلفة ثانية */
   comprehensiveProfit: number
   expectedCost: number
   expectedProfit: number
@@ -276,6 +281,8 @@ export interface ProfitabilityDTO {
     laborCost: number
     materialsCost: number
     subCertCost: number
+    invoiced: number
+    accruedCost: number
     comprehensiveProfit: number
     expectedCost: number
     expectedProfit: number

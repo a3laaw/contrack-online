@@ -1810,10 +1810,16 @@ function OverviewPage({
                 <>
                   <SumRow label="إجمالي المنصرف الفعلي" value={money(overview.totalPayments)} />
                   <SumRow
-                    label="الربح الفعلي"
+                    label="الربح (استحقاق)"
+                    value={money(overview.accruedProfit ?? 0)}
+                    tone={(overview.accruedProfit ?? 0) >= 0 ? "text-status-done" : "text-status-danger"}
+                    tooltip="(جولة 8 — F-3) الأساس: إيراد مفوتر (فواتير معتمدة غير ملغاة) − تكلفة مستحقة (صافي مدين 5xxx بأبعاد العقد: مستخلصات الباطن + المواد + غيرها) − العمالة المخصصة. دفعة تسديد المستخلص ليست تكلفة ثانية"
+                  />
+                  <SumRow
+                    label="الربح النقدي (توضيحي)"
                     value={money(overview.profit)}
                     tone={overview.profit >= 0 ? "text-status-done" : "text-status-danger"}
-                    tooltip="الفعلي = إجمالي المحصل - إجمالي المنصرف"
+                    tooltip="التوضيحي = إجمالي المحصل - إجمالي المنصرف — لا يمثل الربح (الاستحقاق هو الأساس — جولة 8 F-3)"
                   />
                   <SumRow
                     label="الربح المتوقع"

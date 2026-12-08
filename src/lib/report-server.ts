@@ -25,6 +25,7 @@ import {
   type TransferItem,
 } from "@/lib/cashflow-modes-core";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
+import { accruedCostByContract, invoicedByContract, laborCostByContract } from "@/lib/profit-accrual-server";
 import { classifyStageExecution } from "@/lib/followup-alerts";
 
 // ===================================================================
@@ -1475,47 +1476,22 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       );
     };
     // HR-3 — تكلفة العمالة المخصصة: من دفعات مسير معتمدة/مدفوعة فقط (طبقة تحليلية — د1/د4)
-    const laborRows = ids.length
-      ? await db.laborAllocation.groupBy({
-          by: ["contractId"],
-          where: { contractId: { in: ids }, batch: { status: { in: ["approved", "paid"] } } },
-          _sum: { amount: true },
-        })
-      : [];
-    const laborByContract = new Map<number, number>();
-    for (const l of laborRows) {
-      if (l.contractId != null) laborByContract.set(l.contractId, r3(Number(l._sum.amount ?? 0)));
-    }
-    // المخازن — تكلفة المواد: صرف المرحّل على العقد − مرتجعاته (لقطات مجففة على الرأس — د8)
-    const stockDocs = ids.length
-      ? await db.stockDoc.findMany({
-          where: { status: "posted", contractId: { in: ids }, kind: { in: ["issue", "entry"] } },
-          select: { contractId: true, kind: true, entrySource: true, totalAmount: true },
-        })
-      : [];
-    const materialsByContract = new Map<number, number>();
-    for (const d of stockDocs) {
-      if (d.contractId == null) continue;
-      const amt = r3(Number(d.totalAmount ?? 0));
-      if (d.kind === "issue") materialsByContract.set(d.contractId, r3((materialsByContract.get(d.contractId) ?? 0) + amt));
-      else if (d.kind === "entry" && d.entrySource === "return")
-        materialsByContract.set(d.contractId, r3((materialsByContract.get(d.contractId) ?? 0) - amt));
-    }
+    // (جولة 8 — F-3) العمالة والتكلفة والإيراد من المصدر الواحد profit-accrual-server
+    const [laborRows, invRows, accruedCostRows] = ids.length
+      ? await Promise.all([
+          laborCostByContract(db, ids),
+          invoicedByContract(db, ids),
+          accruedCostByContract(db, ids),
+        ])
+      : [new Map<number, number>(), new Map<number, number>(), new Map<number, number>()];
+    const laborByContract = laborRows;
     // (جولة 4 — P1-5 — قرار المالك): الاستحقاق هو الأساسي — الإيراد المفوتر من الفواتير
-    // المعتمدة غير الملغاة، والتكاليف المستحقة = الباطن + منصرف آخر + العمالة + المواد.
-    // الأعمدة النقدية (المحصّل/المنصرف/الربح النقدي) تبقى ثانوية موسومة توضيحية.
-    const invRows = ids.length
-      ? await db.invoice.groupBy({
-          by: ["contractId"],
-          where: { contractId: { in: ids }, status: { not: "void" }, state: "معتمد" },
-          _sum: { total: true },
-        })
-      : [];
-    const invoicedByContract = new Map<number, number>();
-    for (const g of invRows) {
-      if (g.contractId != null) invoicedByContract.set(g.contractId, r3(Number(g._sum.total ?? 0)));
-    }
-    const heads = ["العميل", "العقد", "نوع العقد", "قيمة العقد", "إيراد مفوتر (استحقاق)", "تكاليف مستحقة", "الربح الاستحقاقي", "هامش الاستحقاق %", "المحصّل (نقدي توضيحي)", "المنصرف (نقدي توضيحي)", "الربح النقدي (توضيحي)"];
+    // المعتمدة غير الملغاة. (جولة 8 — F-3) التكاليف المستحقة أصبحت قيديةً:
+    // صافي مدين 5xxx بأبعاد العقد (يشمل 5120 مستخلصات الباطن و5110 المواد) + العمالة
+    // المخصصة (المساير تُرحّل بلا بُعد عقد فلا ازدواج). دفعة تسديد مستخلص تدين 2121
+    // فلا تكلفة ثانية — الباطن مرة واحدة عند الاعتماد.
+    const invoicedByContractMap = invRows;
+    const heads = ["العميل", "العقد", "نوع العقد", "قيمة العقد", "إيراد مفوتر (استحقاق)", "تكاليف مستحقة (5xxx + عمالة)", "الربح الاستحقاقي", "هامش الاستحقاق %", "المحصّل (نقدي توضيحي)", "المنصرف (نقدي توضيحي)", "الربح النقدي (توضيحي)"];
     const rows: (string | number)[][] = [];
     const accentRows: number[] = [];
     let tAccruedProfit = 0;
@@ -1524,7 +1500,6 @@ export async function reportContracts(opts: { option?: string; from?: string; to
     let tActualProfit = 0;
     let tExpectedProfit = 0;
     let tLaborCost = 0;
-    let tMaterialsCost = 0;
     for (const f of finances) {
       // قيمة الربحية = amount + ملاحق معتمدة فقط (بلا تمديد إشراف) — B.7 حرفيًا
       const value = r3(f.amount + f.addNet);
@@ -1535,10 +1510,10 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       const expectedProfit = r3(value - expectedCost);
       const actualProfit = r3(f.collected - paid);
       const laborCost = laborByContract.get(f.id) ?? 0;
-      const materialsCost = materialsByContract.get(f.id) ?? 0;
-      // الاستحقاق: الإيراد المفوتر − التكاليف المستحقة (الباطن + منصرف آخر + عمالة + مواد)
-      const invoiced = invoicedByContract.get(f.id) ?? 0;
-      const accruedCost = r3(subsTotal + otherPaid + laborCost + materialsCost);
+      // (جولة 8 — F-3) الاستحقاق القيدي: إيراد مفوتر − (صافي مدين 5xxx بأبعاد العقد + العمالة)
+      // المواد داخل 5xxx أصلًا (5110 ببُعد العقد) فلا تُطرح ثانية — لا ازدواج.
+      const invoiced = invoicedByContractMap.get(f.id) ?? 0;
+      const accruedCost = r3((accruedCostRows.get(f.id) ?? 0) + laborCost);
       const accruedProfit = r3(invoiced - accruedCost);
       // (جولة 5 — P3-13) هامش الاستحقاق بلا دلالة عندما يكون المفوتر شبه معدوم —
       // كان يعطي أرقامًا ضخمة (−1993.75% لمفوتر 0.064) — عتبة مقام دنيا 1 د.ك تعرض «—»
@@ -1556,7 +1531,6 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       tActualProfit = r3(tActualProfit + actualProfit);
       tExpectedProfit = r3(tExpectedProfit + expectedProfit);
       tLaborCost = r3(tLaborCost + laborCost);
-      tMaterialsCost = r3(tMaterialsCost + materialsCost);
     }
     return {
       title: "تقرير ربحية العقود — الاستحقاق أساسًا والنقدي توضيحًا",
@@ -1564,8 +1538,8 @@ export async function reportContracts(opts: { option?: string; from?: string; to
       rows,
       numberCols: [3, 4, 5, 6, 7, 8, 9, 10],
       accentRows,
-      totals: { accruedProfit: tAccruedProfit, invoiced: tInvoiced, accruedCost: tAccruedCost, actualProfit: tActualProfit, laborCost: tLaborCost, materialsCost: tMaterialsCost, expectedProfit: tExpectedProfit },
-      note: "الأساس (استحقاق): الإيراد المفوتر = Σ فواتير معتمدة غير ملغاة · التكاليف المستحقة = الباطن + منصرف آخر + العمالة المخصصة + المواد المصروفة · الربح الاستحقاقي = المفوتر − المستحق · الأعمدة النقدية توضيحية حصرًا (المحصّل − المنصرف) ولا تمثل الربح",
+      totals: { accruedProfit: tAccruedProfit, invoiced: tInvoiced, accruedCost: tAccruedCost, actualProfit: tActualProfit, laborCost: tLaborCost, expectedProfit: tExpectedProfit },
+      note: "الأساس (استحقاق — جولة 8 F-3): الإيراد المفوتر = Σ فواتير معتمدة غير ملغاة · التكاليف المستحقة = صافي مدين حسابات التكاليف 5xxx بأبعاد العقد من القيود المنشورة (يشمل 5120 مستخلصات الباطن المعتمدة و5110 المواد المصروفة) + العمالة المخصصة · دفعة تسديد المستخلص تدين 2121 فلا تكلفة ثانية · الأعمدة النقدية توضيحية حصرًا (المحصّل − المنصرف) ولا تمثل الربح",
     };
   }
 

@@ -5,6 +5,8 @@ import { EPS, filterReadyIpcLines, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { computeSubPlan } from "@/lib/voucher-server";
 import { subCertCostForContract } from "@/lib/sub-certificate-server";
+import { accruedCostByContract, invoicedByContract } from "@/lib/profit-accrual-server";
+import { computeAccruedProfit } from "@/lib/profit-accrual-core";
 import { getContractMode } from "@/lib/contract-components-server";
 import { occurrenceStatusOf } from "@/lib/maintenance-core";
 
@@ -95,6 +97,15 @@ export async function GET(req: NextRequest, { params }: P) {
   }
   const laborCost = r3(laborAllocs.reduce((s, l) => s + Number(l.amount), 0));
 
+  // (جولة 8 — F-3) الربح الاستحقاقي من المصدر الواحد: إيراد مفوتر − صافي مدين 5xxx بأبعاد العقد − عمالة
+  const [invoicedMap, accruedCostMap] = await Promise.all([
+    invoicedByContract(db, [contractId]),
+    accruedCostByContract(db, [contractId]),
+  ]);
+  const invoiced = invoicedMap.get(contractId) ?? 0;
+  const accruedCost = accruedCostMap.get(contractId) ?? 0;
+  const accruedProfit = computeAccruedProfit({ invoiced, accruedCost, laborCost }).accruedProfit;
+
   // المخازن — تكلفة المواد = Σ صرف − Σ مرتجع موقعي (أذون posted حصرًا)
   let materialsCost = 0;
   const stockDocRows: { docNumber: string; kindLabel: string; vdate: string; amount: number }[] = [];
@@ -121,7 +132,8 @@ export async function GET(req: NextRequest, { params }: P) {
   const collected = core.collected;
   const current = core.current;
 
-  // الربحية (511–515): الفعلي = المحصّل − المنصرف · المتوقع = القيمة − (الباطن + المنصرف الآخر)
+  // الربحية (511–515): النقدي التوضيحي = المحصّل − المنصرف · المتوقع = القيمة − (الباطن + المنصرف الآخر)
+  // (جولة 8 — F-3): الأساس صار الاستحقاقي accruedProfit أعلاه، والنقدي توضيحي موسوم
   const profit = r3(collected - payments);
   const expectedProfit = r3(current - (subsTotal + otherPayments));
 
@@ -281,6 +293,10 @@ export async function GET(req: NextRequest, { params }: P) {
     // جسر الإنجاز إلى الفوترة — الجاهزون للمستخلص (بند 2 من خريطة NOVA)
     readyIpc,
     profit,
+    // (جولة 8 — F-3) الاستحقاق أساسًا: إيراد مفوتر / تكلفة مستحقة (5xxx) / الربح الاستحقاقي
+    invoiced,
+    accruedCost,
+    accruedProfit,
     expectedProfit,
     remaining,
     // الزمن
