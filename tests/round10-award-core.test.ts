@@ -4,6 +4,8 @@
  * • تحقق الفائزين: فائز واحد لكل صنف — التجاوز بسبب نصي إلزامي — لا ترسية بلا سعر
  * • التجميع لأوامر الشراء: أمر مسودة لكل مورد فائز بأسعار لقطة صحيحة
  * • الترسية مرتين لا تكرر: حارس rfqAwardGuard يرفض «مرسّى» و«ملغى»
+ * جولة 11 R11-3 — القفل الذري: قرار awardLockResult من نتيجة updateMany داخل المعاملة
+ *   (count=1 نجح الحجز · غير ذلك 409 ولا PO يُولَّد — المعاملة كلها تتراجع).
  */
 import { describe, expect, test } from "bun:test";
 
@@ -12,7 +14,10 @@ import {
   groupAwardBySupplier,
   rfqAwardGuard,
   validateAwardPicks,
+  awardLockResult,
+  AWARD_CONFLICT_MESSAGE,
 } from "@/lib/purchase-rfq-core";
+import { RFQ_AWARDABLE_STATUSES } from "@/lib/purchase-constants";
 
 describe("جولة 10 R10-4 — الترسية المجزأة", () => {
   // سيناريو التسليم الحي: صنفان × موردان بأسعار مختلفة
@@ -106,5 +111,37 @@ describe("جولة 10 R10-4 — الترسية المجزأة", () => {
     const cancelled = rfqAwardGuard("ملغى");
     expect(cancelled.ok).toBe(false);
     if (!cancelled.ok) expect(cancelled.error).toContain("ملغى");
+  });
+});
+
+// ==================== جولة 11 R11-3 — القفل الذري لسباق الترسية ====================
+describe("جولة 11 R11-3 — القفل الذري (حماية النقر المزدوج على مستوى القاعدة)", () => {
+  test("count=1 = نجح الحجز — أول طلب واصل يرسّي", () => {
+    const r = awardLockResult(1);
+    expect(r.ok).toBe(true);
+  });
+
+  test("count=0 = الخاسر في السباق أو الحالة النهائية ⇒ 409 برسالة التعارض ولا PO يُولَّد", () => {
+    // يحاكي تحديث المسار: updateMany يعيد count=0 (الحالة انتقلت لـ«مرسّى» بخطوة الطلب المتزامن
+    // أو كانت «مرسّى/ملغى» أصلًا) ⇒ المسار يرمي AwardConflictError خارج المعاملة
+    // ⇒ jsonError(الرسالة, 409) والمتغير المحلي poRows لم يُنشأ ولا أمر شراء واحد.
+    const r = awardLockResult(0);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.status).toBe(409);
+      expect(r.error).toBe("الترسية تمت بالفعل أو الطلب غير قابل للترسية.");
+      expect(r.error).toBe(AWARD_CONFLICT_MESSAGE);
+    }
+    // أي count غير 1 (سوء استخدام نظري) يُرفض بالمسار نفسه — لا حالة نجاح جزئية
+    expect(awardLockResult(2).ok).toBe(false);
+  });
+
+  test("شرط القفل الذري يطابق حارس الترسية — نفس قائمة الحالات المقبولة", () => {
+    // RFQ_AWARDABLE_STATUSES مشتقة من خريطة الانتقالات نفسها التي يقرأها rfqAwardGuard —
+    // الانتقال المباشر إلى «مرسّى» من «مُسعَّر» حصرًا (مفتوح ← مُسعَّر أولًا) —
+    // القفل الذري (updateMany) والحارس قبل المعاملة لا ينفصلان لو اتسعت الانتقالات مستقبلًا
+    expect(RFQ_AWARDABLE_STATUSES).toEqual(["مُسعَّر"]);
+    for (const s of RFQ_AWARDABLE_STATUSES) expect(rfqAwardGuard(s).ok).toBe(true);
+    for (const s of ["مفتوح", "مرسّى", "ملغى"]) expect(rfqAwardGuard(s).ok).toBe(false);
   });
 });

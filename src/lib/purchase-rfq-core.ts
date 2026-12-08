@@ -4,7 +4,7 @@
  * r3 هنا نسخة نقية محلية مطابقة للنواة القائمة.
  */
 
-import { RFQ_MIN_SUPPLIERS, rfqTransitionAllowed } from "./purchase-constants";
+import { RFQ_AWARDABLE_STATUSES, RFQ_MIN_SUPPLIERS, rfqTransitionAllowed } from "./purchase-constants";
 
 /** تقريب 3 منازل عشرية — مطابقة r3 القائمة (مبالغ الكويت د.ك بثلاث) */
 export function r3(n: number): number {
@@ -312,6 +312,23 @@ export function rfqAwardGuard(rfqStatus: string): { ok: true } | { ok: false; er
     return { ok: false, error: `انتقال حالة طلب عروض الأسعار غير مسموح (من ${rfqStatus} إلى مرسّى).` };
   }
   return { ok: true };
+}
+
+// ==================== R11-3 — سباق الترسية (القفل الذري على مستوى القاعدة) ====================
+
+/** رسالة تعارض الترسية — 409 في مسار الترسية (نفس نص البرومبت حرفيًا) */
+export const AWARD_CONFLICT_MESSAGE = "الترسية تمت بالفعل أو الطلب غير قابل للترسية.";
+
+/**
+ * قرار القفل الذري (R11-3) — النقي مع اختباراته:
+ * نتيجة updateMany داخل المعاملة تحسم السباق: أول طلب يوصل يحجز الحالة (count=1)،
+ * والطلب المتزامن الثاني أو الحالة النهائية تفشل (count=0) ⇒ 409 ولا أمر شراء يُولَّد
+ * (المعاملة كلها تتراجع). شرط الحجز نفسه: status ∈ RFQ_AWARDABLE_STATUSES
+ * (نفس قائمة rfqAwardGuard) مع id وcompany_id (الغلاف يحصر تلقائيًا).
+ */
+export function awardLockResult(count: number): { ok: true } | { ok: false; status: number; error: string } {
+  if (count === 1) return { ok: true };
+  return { ok: false, status: 409, error: AWARD_CONFLICT_MESSAGE };
 }
 
 // ==================== R10-5 — تنبيه تاريخ الأسعار ====================

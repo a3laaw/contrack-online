@@ -118,6 +118,15 @@ export const RFQ_REASON_REQUIRED = "سبب الإلغاء إلزامي.";
 export const RFQ_CREATE_ONLY_APPROVED = "طلب عروض الأسعار يُنشأ من طلب شراء «معتمد» فقط.";
 export const RFQ_ALREADY_EXISTS = "الطلب المعتمد عليه طلب عروض أسعار بالفعل — أنشئ RFQ من طلب آخر أو ألغِ القائم.";
 
+/**
+ * جولة 11 R11-3 — الحالات المقبولة للترسية ذريًا: مشتقة من خريطة الانتقالات نفسها
+ * (كل حالة لها هدف «مرسّى») — القفل الذري في مسار الترسية يشترطها على مستوى القاعدة،
+ * وتظل متزامنة تلقائيًا مع rfqAwardGuard لأن كليهما يقرأ RFQ_TRANSITIONS.
+ */
+export const RFQ_AWARDABLE_STATUSES = Object.entries(RFQ_TRANSITIONS)
+  .filter(([, targets]) => targets.includes("مرسّى"))
+  .map(([from]) => from); // ["مفتوح", "مُسعَّر"]
+
 export function rfqAllowedTargets(from: string): readonly string[] {
   return RFQ_TRANSITIONS[from] ?? [];
 }

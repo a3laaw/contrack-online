@@ -4,13 +4,14 @@ import { audit, authGuard, jsonError, moduleGuard, ok } from "@/lib/api-utils";
 import { nextNumberByKey } from "@/lib/contrack-server";
 import { poTotalAmount } from "@/lib/purchase-core";
 import {
+  AWARD_CONFLICT_MESSAGE,
   groupAwardBySupplier,
   rfqAwardGuard,
   validateAwardPicks,
   type AwardPick,
   type QuoteCellLike,
 } from "@/lib/purchase-rfq-core";
-import { PO_NUMBER_KEY, PO_NUMBER_PREFIX } from "@/lib/purchase-constants";
+import { PO_NUMBER_KEY, PO_NUMBER_PREFIX, RFQ_AWARDABLE_STATUSES } from "@/lib/purchase-constants";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -22,6 +23,9 @@ type P = { params: Promise<{ id: string }> };
  * • الترسية مرة واحدة (idempotent): بعد التوليد يُقفل RFQ بحالة «مرسّى» — النقر المزدوج مرفوض بالبنية
  * • لا إرسال ولا استلام تلقائي — بعدها يسير مسار الأوامر الحالي (إرسال، استلام، عكس) بلا تغيير
  */
+
+/** جولة 11 R11-3 — فشل القفل الذري: طلب متزامن أو حالة نهائية — المعاملة كلها تتراجع بلا PO */
+class AwardConflictError extends Error {}
 
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_purchase");
@@ -84,7 +88,21 @@ export async function POST(req: NextRequest, { params }: P) {
     picks.filter((p) => String(p.reason || "").trim()).map((p) => [p.itemId, String(p.reason).trim()])
   );
 
-  const created = await db.$transaction(async (tx) => {
+  // جولة 11 R11-3 — تعارض القفل الذري (سباق طلبين متزامنين أو حالة نهائية) ⇒ 409
+  // والمستخدم يراجع — لا أمر شراء مولّد (المعاملة كلها تتراجع). الأخطاء الأخرى تصعد كما هي.
+  let created: { id: number; poNumber: string; supplierId: number; total: number }[];
+  try {
+    created = await db.$transaction(async (tx) => {
+    // جولة 11 R11-3 — القفل الذري على مستوى القاعدة (أول خطوة قبل توليد أي PO):
+    // أول طلب واصل يحجز الحالة بشرط status ∈ RFQ_AWARDABLE_STATUSES (نفس قائمة rfqAwardGuard)،
+    // والطلب المتزامن الثاني أو الحالة النهائية يعود count=0 ⇒ 409 ومعاملة فارغة.
+    // الغلاف المحصور يضيف companyId تلقائيًا على updateMany (فصل الشركات محفوظ).
+    const lock = await tx.purchaseRfq.updateMany({
+      where: { id: rfq.id, status: { in: RFQ_AWARDABLE_STATUSES } },
+      data: { status: "مرسّى", awardedAt },
+    });
+    if (lock.count !== 1) throw new AwardConflictError();
+
     // مزامنة عدّاد PO فوق الأرقام القائمة (نمط PO حرفيًا) — مرة قبل توليد المجموعة
     const last = await tx.purchaseOrder.findFirst({ orderBy: { poNumber: "desc" }, select: { poNumber: true } });
     const m = last?.poNumber?.match(/PO-(\d+)/);
@@ -147,17 +165,13 @@ export async function POST(req: NextRequest, { params }: P) {
       });
     }
 
-    // قفل الترسية: خلايا الفائزين awarded=true مع سبب التجاوز، وRFQ/الطلب «مرسّى/تمت الترسية»
+    // قفل الترسية: خلايا الفائزين awarded=true مع سبب التجاوز — الحالة نفسها حُجزت ذريًا في أول خطوة (R11-3)
     for (const pick of picks) {
       await tx.purchaseRfqQuote.updateMany({
         where: { rfqId: rfq.id, itemId: pick.itemId, supplierId: pick.supplierId },
         data: { awarded: true, awardReason: awardReasons.get(pick.itemId) ?? "" },
       });
     }
-    await tx.purchaseRfq.update({
-      where: { id: rfq.id },
-      data: { status: "مرسّى", awardedAt },
-    });
     await tx.purchaseRequest.update({
       where: { id: rfq.requestId },
       data: { status: "تمت الترسية" },
@@ -173,7 +187,11 @@ export async function POST(req: NextRequest, { params }: P) {
     });
 
     return poRows;
-  });
+    });
+  } catch (e) {
+    if (e instanceof AwardConflictError) return jsonError(AWARD_CONFLICT_MESSAGE, 409);
+    throw e;
+  }
 
   return ok(
     {
