@@ -484,6 +484,10 @@ export interface CustomerFileContract {
   collected: number;
   paid: number;
   remaining: number;
+  /** (جولة 8 — F-4) المقدّم الكلي المتاح على العقد */
+  advancePool?: number;
+  /** (جولة 8 — F-4) المقدّم غير الموزّع على أقساط الخطة — شارة عرضية */
+  advanceUnapplied?: number;
   hasOverdue: boolean;
   overdueDays: number;
   overdueTitle: string;
@@ -498,6 +502,9 @@ export interface CustomerFileTopContract {
   current: number;
   collected: number;
   remaining: number;
+  /** (جولة 8 — F-4) المقدّم غير الموزّع على أقساط الخطة */
+  advancePool?: number;
+  advanceUnapplied?: number;
 }
 
 export interface CustomerFileTimelineRow {
@@ -545,6 +552,8 @@ export interface CustomerFileResponse {
     collected: number;
     paid: number;
     remaining: number;
+    /** (جولة 8 — F-4) إجمالي المقدّم غير الموزّع عبر عقود العميل */
+    advanceUnapplied?: number;
   };
   cheques14: number;
   topContracts: CustomerFileTopContract[];

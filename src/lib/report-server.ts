@@ -858,10 +858,12 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
   const today = todayStr();
   const finances = await loadContractsFinance({ excludeStatuses: [...STATUS_CANCELLED, ...STATUS_DRAFT, ...STATUS_CLOSED] });
 
-  const heads = ["العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المستحق الآن", "المتبقي", "الحالة"];
+  // (جولة 8 — F-4) أعمدة التطبيق الصريحة: المحصل عليه (روابط) والمقدّم المطبّق (توزيع آلي
+  // على أقدم قسط غير مسدد بالترتيب) — لا يُخفى الرقم الإجمالي للقسط.
+  const heads = ["العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المحصل عليه", "المقدّم المطبّق", "المستحق الآن", "المتبقي", "الحالة"];
   const rows: (string | number)[][] = [];
   const accentRows: number[] = [];
-  interface Grp { customer: string; contract: string; stage: string; stageEnd: string; amount: number; due: number; overdue: number; rem: number; status: string; sortKey: number }
+  interface Grp { customer: string; contract: string; stage: string; stageEnd: string; amount: number; collected: number; advanceApplied: number; due: number; overdue: number; rem: number; status: string; sortKey: number }
   const groups: Grp[] = [];
 
   for (const f of finances) {
@@ -869,7 +871,8 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
       if (f.remaining > EPS) {
         groups.push({
           customer: f.customerName, contract: `${f.contractNumber}${f.contractName ? ` — ${f.contractName}` : ""}`,
-          stage: "—", stageEnd: "", amount: 0, due: f.remaining, overdue: daysBetween(f.contractDate || today, today) >= 0 ? f.remaining : 0,
+          stage: "—", stageEnd: "", amount: 0, collected: 0, advanceApplied: 0,
+          due: f.remaining, overdue: daysBetween(f.contractDate || today, today) >= 0 ? f.remaining : 0,
           rem: f.remaining, status: "مستحقة", sortKey: 1,
         });
       }
@@ -889,6 +892,9 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
       const overdue = r3(lines.filter((l) => l.remaining > EPS && l.state !== "skipped" && l.state !== "awaiting_stage" && l.daysDiff <= 0 && l.dueDate && l.dueDate < today).reduce((s, l) => s + l.remaining, 0));
       const rem = r3(lines.filter((l) => l.state !== "skipped").reduce((s, l) => s + l.remaining, 0));
       const amount = r3(lines.reduce((s, l) => s + l.amountN, 0));
+      // (جولة 8 — F-4) المحصل عليه = الروابط الصريحة · المقدّم المطبّق = التوزيع الآلي للبركة
+      const collectedG = r3(lines.reduce((s, l) => s + l.explicit, 0));
+      const advanceG = r3(lines.reduce((s, l) => s + l.advanceApplied, 0));
       let status: string;
       if (skippedG) status = "غير مستحقة";
       else if (due > EPS || ((stageId === 0 ? info.endDate : info.endDate) && rem > EPS)) status = "مستحقة";
@@ -901,7 +907,7 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
         customer: f.customerName,
         contract: `${f.contractNumber}${f.contractName ? ` — ${f.contractName}` : ""}`,
         stage: info.name || "—", stageEnd: info.endDate || "",
-        amount, due, overdue, rem, status, sortKey,
+        amount, collected: collectedG, advanceApplied: advanceG, due, overdue, rem, status, sortKey,
       });
     }
   }
@@ -918,20 +924,26 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
 
   let tDue = 0;
   let tRem = 0;
+  let tCollected = 0;
+  let tAdvance = 0;
   for (const g of filtered) {
     if (g.overdue > EPS) accentRows.push(rows.length);
-    rows.push([g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.due, g.rem, g.status]);
+    rows.push([g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.collected, g.advanceApplied, g.due, g.rem, g.status]);
     tDue = r3(tDue + g.due);
     tRem = r3(tRem + g.rem);
+    tCollected = r3(tCollected + g.collected);
+    tAdvance = r3(tAdvance + g.advanceApplied);
   }
   return {
     title: "مستحقات العملاء بالمراحل",
     heads,
     rows,
-    numberCols: [4, 5, 6],
+    numberCols: [4, 5, 6, 7, 8],
     accentRows,
-    totals: { due: tDue, remaining: tRem },
-    note: option === "overdue" ? "المستحق الصارم المتأخر فقط (استحقاق بتاريخ سابق لليوم)" : "المستحق الآن صارم: متأخر أو مستحق اليوم بلا مرحلة معلقة",
+    totals: { due: tDue, remaining: tRem, collected: tCollected, advanceApplied: tAdvance },
+    note: option === "overdue"
+      ? "المستحق الصارم المتأخر فقط (استحقاق بتاريخ سابق لليوم)"
+      : "المقدّم المطبّق = توزيع آلي لبركة المقدّم غير الموزّع على أقدم قسط غير مسدد بالترتيب (جولة 8 — F-4، عرضي بلا مساس بالسندات) · المستحق الآن صارم: متأخر أو مستحق اليوم بلا مرحلة معلقة",
   };
 }
 

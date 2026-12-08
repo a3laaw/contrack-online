@@ -171,11 +171,15 @@ export interface DuesRow {
   supExtension: number
   collected: number
   remaining: number
+  /** (جولة 8 — F-4) المقدّم الكلي المتاح (بركة القبض غير المخصص − روابطها) */
+  advancePool: number
+  /** (جولة 8 — F-4) المقدّم غير الموزّع على أقساط الخطة (بعد التوزيع الآلي على أقدم قسط غير مسدد) */
+  advanceUnapplied: number
 }
 
 export interface DuesDTO {
   rows: DuesRow[]
-  totals: { count: number; value: number; collected: number; remaining: number }
+  totals: { count: number; value: number; collected: number; remaining: number; advancePool: number; advanceUnapplied: number }
 }
 
 // ============================================================

@@ -9,6 +9,10 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { round3 } from '@/lib/format'
+import type { PrismaClient } from '@prisma/client'
+
+type Tx = import('@prisma/client').Prisma.TransactionClient
+type DbClient = Tx | PrismaClient
 
 export const EPS = 0.001
 
@@ -468,4 +472,81 @@ export const GATEWAY_FEE_MARK = '[رسوم بوابة]'
 export function isSettlementVoucher(v: { notes: string; description: string }): boolean {
   const t = `${v.notes || ''} ${v.description || ''}`
   return t.includes('تصفية عهدة من حساب:') || t.includes('إغلاق عهدة من حساب:')
+}
+
+// ============================================================
+// (جولة 8 — F-4) المقدّم غير الموزّع على أقساط الخطة — المصدر الواحد للحساب
+// ------------------------------------------------------------
+// قرار المالك: «توزيع تلقائي على أقدم قسط غير مسدد بالترتيب» — عرضي حصرًا
+// (لا قيود جديدة ولا تعديل سندات حتى لا نمس 2140). الدالة المشتركة تستهلكها
+// شاشات: تقرير المستحقات (dues) وملخص العميل (customer-file) ولوحة المستحقات.
+// المقدّم لكل عقد = بركة القبض غير المخصص (سندات نشطة بلا تخصيص أمر تغييري −
+// روابطها الفعلية) كما يحسبها computeContractPaymentPlan حرفيًا:
+//  · advancePool = المقدّم الكلي المتاح
+//  · poolLeft = غير الموزّع (المتبقي بعد تغطية الأقساط غير المسددة كلها)
+// ============================================================
+
+import { computeContractPaymentPlan } from '@/lib/contrack-core'
+
+export interface AdvanceOverview {
+  advancePool: number
+  poolLeft: number
+}
+
+/** المقدّم الكلي وغير الموزّع لكل عقد — دفعة واحدة (خطة + قبض + روابط لكل العقود المطلوبة)
+ *  (درس F-1: العميل قابل للتمرير للاختبار والقراءة داخل المعاملة — الافتراضي db العام) */
+export async function advanceOverviewByContract(
+  contractIds: number[],
+  client: DbClient = db as DbClient
+): Promise<Map<number, AdvanceOverview>> {
+  const out = new Map<number, AdvanceOverview>()
+  if (contractIds.length === 0) return out
+  const [planRows, receiptRows, linkRows] = await Promise.all([
+    client.paymentPlanItem.findMany({
+      where: { contractId: { in: contractIds } },
+      orderBy: [{ dueDate: 'asc' }, { sortOrder: 'asc' }],
+      select: {
+        id: true, contractId: true, title: true, dueDate: true, amount: true,
+        sortOrder: true, stageId: true, triggeredAt: true, notes: true, triggerKind: true,
+        stage: { select: { isSkipped: true, endDate: true, startDate: true } },
+      },
+    }),
+    client.voucher.findMany({
+      where: { contractId: { in: contractIds }, vtype: 'receipt', cancelled: false },
+      select: { id: true, contractId: true, vdate: true, amount: true, allocation: true, advanceAmount: true },
+    }),
+    client.voucherPaymentLink.findMany({
+      where: { kind: 'receipt', voucher: { contractId: { in: contractIds }, vtype: 'receipt', cancelled: false } },
+      select: { voucherId: true, lineId: true, amount: true },
+    }),
+  ])
+  const planByContract = new Map<number, typeof planRows>()
+  for (const p of planRows) {
+    const list = planByContract.get(p.contractId) ?? []
+    list.push(p)
+    planByContract.set(p.contractId, list)
+  }
+  const receiptsByContractId = new Map<number, typeof receiptRows>()
+  for (const v of receiptRows) {
+    if (v.contractId == null) continue
+    const list = receiptsByContractId.get(v.contractId) ?? []
+    list.push(v)
+    receiptsByContractId.set(v.contractId, list)
+  }
+  for (const cid of contractIds) {
+    const plan = (planByContract.get(cid) ?? []).map((p) => ({
+      id: p.id, title: p.title, dueDate: p.dueDate, amount: Number(p.amount),
+      sortOrder: p.sortOrder, stageId: p.stageId, triggeredAt: p.triggeredAt,
+      notes: p.notes, triggerKind: p.triggerKind,
+      stage: p.stage ? { isSkipped: p.stage.isSkipped, endDate: p.stage.endDate, startDate: p.stage.startDate } : null,
+    }))
+    const receipts = (receiptsByContractId.get(cid) ?? []).map((v) => ({
+      id: v.id, voucherNumber: '', vdate: v.vdate, amount: Number(v.amount),
+      allocation: v.allocation, advanceAmount: Number(v.advanceAmount), cancelled: false,
+    }))
+    const links = linkRows.map((l) => ({ voucherId: l.voucherId, lineId: l.lineId, amount: Number(l.amount) }))
+    const r = computeContractPaymentPlan(plan, receipts, links)
+    out.set(cid, { advancePool: r.advancePool, poolLeft: r.poolLeft })
+  }
+  return out
 }

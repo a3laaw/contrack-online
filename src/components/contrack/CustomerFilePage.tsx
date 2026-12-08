@@ -442,7 +442,7 @@ export function CustomerFilePage({
                       title={fileQuery.data.meta.overdueTooltip || undefined}
                     />
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 border-t pt-2 text-center">
+                  <div className="mt-2 grid grid-cols-2 gap-2 border-t pt-2 text-center sm:grid-cols-4">
                     <div>
                       <div className="text-[11px] text-muted-foreground">القيمة</div>
                       <div className="text-sm font-bold tabular-nums">{formatKWD(totals.current)}</div>
@@ -454,6 +454,14 @@ export function CustomerFilePage({
                     <div>
                       <div className="text-[11px] text-muted-foreground">المدفوع</div>
                       <div className="text-sm font-bold tabular-nums">{formatKWD(totals.paid)}</div>
+                    </div>
+                    <div
+                      title="(جولة 8 — F-4) المقدّم المتبقي من سندات القبض بعد توزيعه آليًا على أقدم الأقساط غير المسددة بالترتيب — عرضي بلا مساس بالسندات"
+                    >
+                      <div className="text-[11px] text-muted-foreground">مقدّم غير موزّع</div>
+                      <div className={`text-sm font-bold tabular-nums ${(totals.advanceUnapplied ?? 0) > 0.001 ? "text-status-warn" : ""}`}>
+                        {formatKWD(totals.advanceUnapplied ?? 0)}
+                      </div>
                     </div>
                   </div>
                 </CardContent>
@@ -470,11 +478,12 @@ export function CustomerFilePage({
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead className="w-[34%]">العقد</TableHead>
+                            <TableHead className="w-[30%]">العقد</TableHead>
                             <TableHead className="text-center">الحالة</TableHead>
                             <TableHead className="text-center">القيمة</TableHead>
                             <TableHead className="text-center">المحصّل</TableHead>
                             <TableHead className="text-center">المتبقي</TableHead>
+                            <TableHead className="text-center">مقدّم غير موزّع</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -490,6 +499,18 @@ export function CustomerFilePage({
                               <TableCell className="text-center tabular-nums">{formatKWD(c.current)}</TableCell>
                               <TableCell className="text-center tabular-nums">{formatKWD(c.collected)}</TableCell>
                               <TableCell className="text-center font-bold tabular-nums">{formatKWD(c.remaining)}</TableCell>
+                              <TableCell className="text-center tabular-nums">
+                                {(c.advanceUnapplied ?? 0) > 0.001 ? (
+                                  <span
+                                    className="inline-flex items-center rounded-full bg-status-warn/15 px-2 py-0.5 text-xs font-bold text-status-warn"
+                                    title="(جولة 8 — F-4) المقدّم المتبقي من سندات القبض بعد توزيعه آليًا على أقدم الأقساط غير المسددة بالترتيب — عرضي بلا مساس بالسندات"
+                                  >
+                                    {formatKWD(c.advanceUnapplied ?? 0)}
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -1279,6 +1300,7 @@ function ContractsMasterDetail({
                     <TableHead className="text-start">الحالة</TableHead>
                     <TableHead className="text-start">القيمة الحالية</TableHead>
                     <TableHead className="text-start">المتبقي</TableHead>
+                    <TableHead className="text-start">مقدّم غير موزّع</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1304,6 +1326,18 @@ function ContractsMasterDetail({
                         }`}
                       >
                         {formatKWD(c.remaining)}
+                      </TableCell>
+                      <TableCell className="text-sm tabular-nums">
+                        {(c.advanceUnapplied ?? 0) > 0.001 ? (
+                          <span
+                            className="inline-flex items-center rounded-full bg-status-warn/15 px-2 py-0.5 text-xs font-bold text-status-warn"
+                            title="(جولة 8 — F-4) المقدّم المتبقي من سندات القبض بعد توزيعه آليًا على أقدم الأقساط غير المسددة بالترتيب — عرضي بلا مساس بالسندات"
+                          >
+                            {formatKWD(c.advanceUnapplied ?? 0)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

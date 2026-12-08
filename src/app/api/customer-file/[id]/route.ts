@@ -98,6 +98,8 @@ export async function GET(req: NextRequest, { params }: P) {
         collected: 0,
         paid: 0,
         remaining: 0,
+        advancePool: 0,
+        advanceUnapplied: 0,
         hasOverdue: false,
         overdueDays: 0,
         overdueTitle: "",
@@ -131,6 +133,9 @@ export async function GET(req: NextRequest, { params }: P) {
       collected: core.collected,
       paid: paidByContract.get(c.id) || 0,
       remaining: r3(core.current - core.collected),
+      // (جولة 8 — F-4) المقدّم الكلي وغير الموزّع على أقساط الخطة — من المحرك المشترك نفسه
+      advancePool: core.computed.advancePool,
+      advanceUnapplied: core.computed.poolLeft,
       hasOverdue: daysLate > 0,
       overdueDays: daysLate,
       overdueTitle: title,
@@ -141,12 +146,14 @@ export async function GET(req: NextRequest, { params }: P) {
   // الإجماليات: العد يشمل الكل · المال يستثني الملغى والمسودة (كالمكتبي)
   let tCurrent = 0,
     tCollected = 0,
-    tPaid = 0;
+    tPaid = 0,
+    tAdvanceUnapplied = 0;
   for (const c of contracts) {
     if (c.status !== "ملغى" && c.status !== "مسودة") {
       tCurrent += c.current;
       tCollected += c.collected;
       tPaid += c.paid;
+      tAdvanceUnapplied += c.advanceUnapplied;
     }
   }
   const active = contracts.filter((c) => c.status === "نشط").length;
@@ -160,6 +167,8 @@ export async function GET(req: NextRequest, { params }: P) {
     collected: r3(tCollected),
     paid: r3(tPaid),
     remaining: r3(tCurrent - tCollected),
+    // (جولة 8 — F-4) إجمالي المقدّم غير الموزّع عبر عقود العميل
+    advanceUnapplied: r3(tAdvanceUnapplied),
   };
 
   // شيكات 14 يوم: سندات بطريقة «شيك» بتاريخ استحقاق خلال 14 يومًا (كالمكتبي
@@ -193,6 +202,9 @@ export async function GET(req: NextRequest, { params }: P) {
       current: c.current,
       collected: c.collected,
       remaining: c.remaining,
+      // (جولة 8 — F-4) المقدّم غير الموزّع على أقساط الخطة — شارة عرضية
+      advancePool: c.advancePool,
+      advanceUnapplied: c.advanceUnapplied,
     }));
 
   // السجل الزمني: آخر 40 حدثًا لعقود العميل ثم أعلى 12 عرضًا (كالمكتبي)

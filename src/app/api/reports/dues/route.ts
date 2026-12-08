@@ -1,11 +1,13 @@
 // GET /api/reports/dues?from=&to=&customerId= — تقرير مستحقات العقود (dues_report)
 // القاعدة 35: value = amount + صافي ملحقات معتمدة + مديونية تمديد الإشراف
 // remaining = value − collected؛ يُخفى ما ≤ 0.001 — «مغلق» يبقى داخل التقرير.
+// (جولة 8 — F-4): عمود «مقدّم غير موزّع» لكل عقد — بركة المقدّم بعد تغطية الأقساط
+// غير المسددة (توزيع آلي على أقدم قسط غير مسدد) — عرضي حصرًا بلا مساس بالقيود.
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { authGuard, parseDay } from '@/lib/api-utils'
 import { round3 } from '@/lib/format'
-import { EPS, contractValuesMap, dayStr, receiptsByContract } from '../_server'
+import { EPS, advanceOverviewByContract, contractValuesMap, dayStr, receiptsByContract } from '../_server'
 import type { DuesDTO, DuesRow } from '@/lib/report-types'
 
 export async function GET(req: NextRequest) {
@@ -35,9 +37,10 @@ export async function GET(req: NextRequest) {
     },
   })
   const ids = contracts.map((c) => c.id)
-  const [values, collectedMap] = await Promise.all([
+  const [values, collectedMap, advanceMap] = await Promise.all([
     contractValuesMap(ids),
     receiptsByContract(ids),
+    advanceOverviewByContract(ids),
   ])
 
   const rows: DuesRow[] = []
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
     const collected = collectedMap.get(c.id) ?? 0
     const remaining = round3(v.current - collected)
     if (remaining <= EPS) continue
+    const advance = advanceMap.get(c.id)
     rows.push({
       contractId: c.id,
       contractNumber: c.contractNumber,
@@ -62,6 +66,9 @@ export async function GET(req: NextRequest) {
       supExtension: v.supExt,
       collected,
       remaining,
+      // (جولة 8 — F-4) المقدّم الكلي وغير الموزّع على أقساط الخطة — عرضي
+      advancePool: advance?.advancePool ?? 0,
+      advanceUnapplied: advance?.poolLeft ?? 0,
     })
   }
 
@@ -72,6 +79,8 @@ export async function GET(req: NextRequest) {
       value: round3(rows.reduce((s, r) => s + r.value, 0)),
       collected: round3(rows.reduce((s, r) => s + r.collected, 0)),
       remaining: round3(rows.reduce((s, r) => s + r.remaining, 0)),
+      advancePool: round3(rows.reduce((s, r) => s + r.advancePool, 0)),
+      advanceUnapplied: round3(rows.reduce((s, r) => s + r.advanceUnapplied, 0)),
     },
   }
   return NextResponse.json(body)

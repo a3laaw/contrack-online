@@ -377,18 +377,20 @@ export async function computeSubPlan(
   let pool = Math.max(0, r3(paid - totalLinks));
 
   const today = todayStr();
+  // (جولة 8 — F-4) نفس محاذاة خطة العميل: الروابط الصريحة أولًا ثم البركة على أقدم قسط غير مسدد
   const baseLines = planRows.map((p) => {
     const amountN = Number(p.amount);
-    let covered = Math.min(pool, amountN);
-    pool = r3(pool - covered);
     const link = linksByLine.get(p.id) || 0;
-    const explicit = Math.min(link, r3(amountN - covered));
-    covered = r3(covered + explicit);
+    const explicit = Math.min(link, amountN);
+    const rest = r3(amountN - explicit);
+    const advanceApplied = Math.min(pool, rest);
+    pool = r3(pool - advanceApplied);
+    const covered = r3(explicit + advanceApplied);
     const remaining = r3(amountN - covered);
-    return { p, amountN, covered: r3(covered), explicit: r3(explicit), remaining };
+    return { p, amountN, covered, explicit: r3(explicit), advanceApplied: r3(advanceApplied), remaining };
   });
 
-  const lines: ComputedSubLine[] = baseLines.map(({ p, amountN, covered, explicit, remaining }) => {
+  const lines: ComputedSubLine[] = baseLines.map(({ p, amountN, covered, explicit, advanceApplied, remaining }) => {
     let state: ComputedPlanLine["state"];
     let daysDiff = p.dueDate ? daysBetween(today, p.dueDate) : 999999;
     const hasStage = p.stageId != null;
@@ -442,6 +444,7 @@ export async function computeSubPlan(
       stageName: p.stage?.name || null,
       covered,
       explicit,
+      advanceApplied,
       remaining,
       state,
       daysDiff,

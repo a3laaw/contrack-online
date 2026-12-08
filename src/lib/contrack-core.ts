@@ -183,6 +183,8 @@ export interface ComputedPlanLine extends PlanLine {
   amountN: number;
   covered: number;
   explicit: number;
+  /** (جولة 8 — F-4) المقدّم المطبّق على هذا القسط — توزيع آلي على أقدم قسط غير مسدد بالترتيب */
+  advanceApplied: number;
   remaining: number;
   state:
     | "skipped"
@@ -196,13 +198,15 @@ export interface ComputedPlanLine extends PlanLine {
   stateLabel: string;
 }
 
-/** حساب خطة دفعات العقد — التغطية قراءةً: بركة القبض بترتيب (dueDate, sortOrder) + روابط صريحة */
+/** حساب خطة دفعات العقد — الروابط الصريحة أولًا ثم بركة المقدّم على أقدم قسط غير مسدد بالترتيب (dueDate, sortOrder)
+ *  (جولة 8 — F-4 قرار المالك: «توزيع تلقائي على أقدم قسط غير مسدد» — القسط المسدد بالروابط لا يستهلك البركة،
+ *   فيتسق مجموع متبقي الخطة مع متبقي العقد) — عرضي حصرًا: لا كتابة ولا تعديل سندات */
 export function computeContractPaymentPlan(
   plan: PlanLine[],
   receipts: ReceiptLike[],
   links: LinkRow[],
   opts: { today?: string } = {}
-): { lines: ComputedPlanLine[]; collected: number; currentCoverage: number } {
+): { lines: ComputedPlanLine[]; collected: number; currentCoverage: number; advancePool: number; poolLeft: number } {
   const today = opts.today || todayStr();
   const sorted = [...plan].sort((a, b) => {
     if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
@@ -225,19 +229,22 @@ export function computeContractPaymentPlan(
   }
   const totalLinks = r3([...linksByLine.values()].reduce((s, v) => s + v, 0));
   let pool = Math.max(0, collected - totalLinks);
+  const advancePool = pool; // المقدّم الكلي المتاح للتوزيع الآلي (جولة 8 — F-4)
 
   const lines: ComputedPlanLine[] = sorted.map((p) => {
     const amountN = Number(p.amount || 0);
     const isSkipped = Boolean(p.stage?.isSkipped);
-    // 1) التغطية من البركة FIFO
-    let covered = Math.min(pool, amountN);
-    pool = r3(pool - covered);
-    // 2) الروابط الصريحة
+    // 1) الروابط الصريحة أولًا — تخصيص فعلي وقت السند (لا تستهلك بركة المقدّم)
     const link = linksByLine.get(p.id) || 0;
-    const explicit = Math.min(link, r3(amountN - covered));
-    covered = r3(covered + explicit);
+    const explicit = Math.min(link, amountN);
+    const rest = r3(amountN - explicit);
+    // 2) المقدّم المطبّق: توزيع آلي على أقدم قسط غير مسدد بالترتيب — القسط المسدد بالروابط
+    //    (rest ≤ EPS) لا يستهلك من البركة (جولة 8 — F-4)
+    const advanceApplied = Math.min(pool, rest);
+    pool = r3(pool - advanceApplied);
+    const covered = r3(explicit + advanceApplied);
     const remaining = r3(amountN - covered);
-    return { ...p, amountN, covered: r3(covered), explicit: r3(explicit), remaining } as ComputedPlanLine;
+    return { ...p, amountN, covered, explicit: r3(explicit), advanceApplied: r3(advanceApplied), remaining } as ComputedPlanLine;
   });
 
   // الحالة الثمانية بالترتيب الحرفي (spec-core D)
@@ -279,7 +286,14 @@ export function computeContractPaymentPlan(
     return { ...l, state, daysDiff, stateLabel: stateLabel[state] };
   });
 
-  return { lines: labelled, collected, currentCoverage: r3(collected - pool) };
+  return {
+    lines: labelled,
+    collected,
+    currentCoverage: r3(collected - pool),
+    // (جولة 8 — F-4) المقدّم الكلي وغير الموزّع (بعد تغطية الأقساط غير المسددة كلها)
+    advancePool,
+    poolLeft: pool,
+  };
 }
 
 /** مسند «مستحقة الآن» الصارم — المصدر الواحد للمسند (يستعمله dueNowStrict وجدول بوابة العميل §9)
