@@ -47,6 +47,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { SearchableSelect } from "./SearchableSelect";
 import { errMessage, type User } from "./contrack-types";
+import { rfqComparison } from "@/lib/purchase-rfq-core";
 import {
   prAllowedTargets,
   prStatusBadgeClass,
@@ -362,6 +363,26 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
 
   const itemsList = itemsQuery.data?.items ?? [];
   const contractsList = contractsQuery.data?.contracts ?? [];
+
+  // جولة 10 R10-3 — جدول المقارنة مشتق لحظيًا من خلايا الاقتباس (نقي مع اختباراته)
+  const comparison = React.useMemo(() => {
+    const rfq = rfqDetailQuery.data?.rfq;
+    if (!rfq) return null;
+    const names: Record<number, string> = {};
+    for (const q of rfq.quotes) {
+      if (q.item?.name) names[q.itemId] = q.item.name;
+    }
+    return rfqComparison(
+      rfq.quotes.map((q) => ({
+        supplierId: q.supplierId,
+        itemId: q.itemId,
+        qty: Number(q.qty),
+        unitPrice: q.unitPrice == null ? null : Number(q.unitPrice),
+        supplierName: q.supplier?.name,
+      })),
+      names
+    );
+  }, [rfqDetailQuery.data]);
 
   const openEdit = (row: RequestRow) => {
     setForm({
@@ -992,6 +1013,88 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                   </TableBody>
                 </Table>
               </div>
+
+              {/* جولة 10 R10-3 — جدول المقارنة: صفوف الأصناف × أعمدة الموردين — الخلية سعر×كمية */}
+              {comparison && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold">جدول المقارنة</h3>
+                  {!comparison.fullyPriced && (
+                    <p className="text-[11px] text-warn-ink">
+                      التسعير غير مكتمل — الخلية الفارغة «—» لا تُحسب أقل سعرًا ولا تدخل الإجمالي الكامل.
+                    </p>
+                  )}
+                  <div className="overflow-x-auto rounded-lg border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="min-w-32">الصنف</TableHead>
+                          <TableHead>الكمية</TableHead>
+                          {comparison.supplierTotals.map((s) => (
+                            <TableHead key={s.supplierId} className="min-w-32">
+                              {s.supplierName}
+                            </TableHead>
+                          ))}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {comparison.rows.map((row) => (
+                          <TableRow key={row.itemId}>
+                            <TableCell className="text-sm font-medium">{row.itemName}</TableCell>
+                            <TableCell className="text-sm tabular-nums">{row.qty}</TableCell>
+                            {row.cells.map((cell) => (
+                              <TableCell
+                                key={cell.supplierId}
+                                className={cell.isLowest ? "bg-success-soft align-top" : ""}
+                              >
+                                {cell.unitPrice == null ? (
+                                  <span className="text-muted-foreground">—</span>
+                                ) : (
+                                  <div className="text-sm">
+                                    <span className="font-semibold tabular-nums">
+                                      {cell.amount?.toFixed(3)} د.ك
+                                    </span>
+                                    <span className="block text-[10px] text-muted-foreground tabular-nums">
+                                      {cell.unitPrice.toFixed(3)} × {row.qty}
+                                    </span>
+                                    {cell.isLowest && (
+                                      <Badge className="mt-0.5 bg-success-soft text-success-ink">أقل سعر</Badge>
+                                    )}
+                                  </div>
+                                )}
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        ))}
+                        {/* إجمالي كل مورد لو رُسّيت عليه كل الأصناف + الفرق عن الأقل */}
+                        <TableRow className="bg-muted/40">
+                          <TableCell className="text-sm font-semibold">الإجمالي (كل الأصناف)</TableCell>
+                          <TableCell></TableCell>
+                          {comparison.supplierTotals.map((s) => (
+                            <TableCell key={s.supplierId} className="align-top">
+                              {s.allItemsTotal == null ? (
+                                <span className="text-muted-foreground">—</span>
+                              ) : (
+                                <div className="text-sm">
+                                  <span
+                                    className={`font-bold tabular-nums ${comparison.lowestTotalSupplierId === s.supplierId ? "text-success-ink" : ""}`}
+                                  >
+                                    {s.allItemsTotal.toFixed(3)} د.ك
+                                  </span>
+                                  <span className="block text-[10px] text-muted-foreground">
+                                    {s.diffFromLowest === 0
+                                      ? "أقل إجمالي"
+                                      : `الفرق عن الأقل: +${s.diffFromLowest?.toFixed(3)}`}
+                                  </span>
+                                </div>
+                              )}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
 
               {/* الملاحظة العامة + الإجراءات */}
               {rfqDetailQuery.data.rfq.notes ? (
