@@ -67,6 +67,8 @@ export async function GET(req: NextRequest) {
         },
         orderBy: { sortOrder: "asc" },
       },
+      // جولة 10 R10-2 — طلبات العروض المرتبطة بالطلب (شارة الحالة في القائمة)
+      rfqs: { select: { id: true, rfqNumber: true, status: true }, orderBy: { id: "desc" } },
     },
     orderBy: { createdAt: "desc" },
     take: 200,

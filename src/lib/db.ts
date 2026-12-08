@@ -93,6 +93,8 @@ const TENANT_MODELS = new Set<string>([
   "supplier", "purchaseOrder", "purchaseOrderItem",
   // جولة 10 R10-1 — طلبات الشراء وأسطرها: فصل الشركات من اليوم الأول (درس T111)
   "purchaseRequest", "purchaseRequestItem",
+  // جولة 10 R10-2 — طلبات عروض الأسعار وأسطرها: بنفس القاعدة بنفس الـcommit (درس T111)
+  "purchaseRfq", "purchaseRfqQuote",
   // ر5 — بوابة العميل (docs/customer-portal-design.md): رموز الكشف المؤقتة — فصل الشركات بنفس القاعدة (درس T111)
   "customerPortalToken",
   // تصحيح الجلسة 11: وثائق BOQ المستقلة (كوميت المرحلة أ) حملت company_id في المخطط
@@ -193,6 +195,8 @@ const MODEL_AR_LABELS = new Map<string, string>([
   ["purchaseOrder", "أمر الشراء"],
   ["purchaseRequestItem", "بند طلب الشراء"],
   ["purchaseRequest", "طلب الشراء"],
+  ["purchaseRfqQuote", "سطر عرض المورد"],
+  ["purchaseRfq", "طلب عروض الأسعار"],
   ["quotationItem", "بند عرض السعر"],
   ["quotation", "عرض السعر"],
   ["invoiceItem", "بند الفاتورة"],

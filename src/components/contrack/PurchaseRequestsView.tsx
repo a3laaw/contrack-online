@@ -11,7 +11,7 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Ban, CheckCircle2, ClipboardList, FileText, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2, XCircle,
+  AlertTriangle, Ban, CheckCircle2, ClipboardList, FileSpreadsheet, FileText, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Send, Trash2, XCircle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +51,8 @@ import {
   prAllowedTargets,
   prStatusBadgeClass,
   PR_STATUSES,
+  RFQ_MIN_SUPPLIERS,
+  rfqStatusBadgeClass,
 } from "@/lib/purchase-constants";
 
 // ===== أنواع الصفوف =====
@@ -78,6 +80,54 @@ interface RequestRow {
   createdAt: string;
   contract: { id: number; contractNumber: string } | null;
   items: RequestItemRow[];
+  // جولة 10 R10-2 — طلبات العروض المرتبطة
+  rfqs?: RfqLiteRow[];
+}
+
+interface RfqLiteRow {
+  id: number;
+  rfqNumber: string;
+  status: string;
+}
+
+interface RfqDetailRow {
+  id: number;
+  rfqNumber: string;
+  status: string;
+  issuedDate: string;
+  notes: string;
+  cancelReason: string;
+  awardedAt: string | null;
+  requestId: number;
+  request: {
+    id: number;
+    requestNumber: string;
+    requestDate: string;
+    requesterName: string;
+    status: string;
+    contract: { id: number; contractNumber: string } | null;
+    items: RequestItemRow[];
+  };
+  quotes: {
+    id: number;
+    supplierId: number;
+    itemId: number;
+    qty: number;
+    unitPrice: number | null;
+    supplyDays: number | null;
+    note: string;
+    awarded: boolean;
+    awardReason: string;
+    supplier: { id: number; name: string; supplierCode: string } | null;
+    item: { id: number; name: string; unit: string } | null;
+  }[];
+}
+
+interface SupplierLite {
+  id: number;
+  name: string;
+  supplierCode: string;
+  active: boolean;
 }
 
 interface ContractLite {
@@ -135,6 +185,13 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
   // ===== حوار السبب (رفض/إلغاء) =====
   const [reasonTarget, setReasonTarget] = React.useState<{ row: RequestRow; kind: "reject" | "cancel" } | null>(null);
   const [reasonText, setReasonText] = React.useState("");
+
+  // ===== جولة 10 R10-2 — RFQ: إنشاء من طلب معتمد + شبكة التسعير =====
+  const [rfqCreateTarget, setRfqCreateTarget] = React.useState<RequestRow | null>(null);
+  const [rfqSupplierIds, setRfqSupplierIds] = React.useState<string[]>([]);
+  const [rfqDetailId, setRfqDetailId] = React.useState<number | null>(null);
+  const [quoteDraft, setQuoteDraft] = React.useState<Record<number, { unitPrice: string; supplyDays: string; note: string }>>({});
+  const [rfqCancelReason, setRfqCancelReason] = React.useState("");
 
   const listQuery = useQuery<{ requests: RequestRow[] }>({
     queryKey: ["purchase-requests", statusFilter, q],
@@ -220,6 +277,86 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) return onAuthError();
       toast({ variant: "destructive", title: "تعذر الحذف", description: errMessage(e) });
+    },
+  });
+
+  // ===== جولة 10 R10-2 — إنشاء RFQ من طلب معتمد (الملء الآلي) =====
+  const suppliersQuery = useQuery<{ suppliers: SupplierLite[] }>({
+    queryKey: ["purchase-suppliers-lite"],
+    queryFn: () => apiGet<{ suppliers: SupplierLite[] }>("/api/purchase/suppliers?q="),
+  });
+
+  const createRfqMutation = useMutation({
+    mutationFn: (v: { requestId: number; supplierIds: string[] }) =>
+      apiPost(`/api/purchase/requests/${v.requestId}/rfq`, { supplierIds: v.supplierIds.map(Number) }),
+    onSuccess: () => {
+      toast({ title: "تم إنشاء طلب عروض الأسعار — الأسطر مملوءة آليًا من الطلب" });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+      setRfqCreateTarget(null);
+      setRfqSupplierIds([]);
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر إنشاء طلب العروض", description: errMessage(e) });
+    },
+  });
+
+  const rfqDetailQuery = useQuery<{ rfq: RfqDetailRow }>({
+    queryKey: ["purchase-rfq-detail", rfqDetailId],
+    queryFn: () => apiGet<{ rfq: RfqDetailRow }>(`/api/purchase/rfqs/${rfqDetailId}`),
+    enabled: rfqDetailId != null,
+  });
+
+  // تهيئة مسودة التسعير عند فتح التفصيل — من القيم الحالية
+  React.useEffect(() => {
+    if (rfqDetailQuery.data?.rfq) {
+      const draft: Record<number, { unitPrice: string; supplyDays: string; note: string }> = {};
+      for (const q of rfqDetailQuery.data.rfq.quotes) {
+        draft[q.id] = {
+          unitPrice: q.unitPrice == null ? "" : String(q.unitPrice),
+          supplyDays: q.supplyDays == null ? "" : String(q.supplyDays),
+          note: q.note || "",
+        };
+      }
+      setQuoteDraft(draft);
+      setRfqCancelReason("");
+    }
+  }, [rfqDetailQuery.data]);
+
+  const savePricesMutation = useMutation({
+    mutationFn: (v: { rfqId: number }) =>
+      apiPatch(`/api/purchase/rfqs/${v.rfqId}`, {
+        action: "price",
+        quotes: Object.entries(quoteDraft).map(([id, d]) => ({
+          id: Number(id),
+          unitPrice: d.unitPrice.trim() === "" ? null : d.unitPrice,
+          supplyDays: d.supplyDays.trim() === "" ? null : d.supplyDays,
+          note: d.note,
+        })),
+      }),
+    onSuccess: () => {
+      toast({ title: "تم حفظ التسعير" });
+      qc.invalidateQueries({ queryKey: ["purchase-rfq-detail"] });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر حفظ التسعير", description: errMessage(e) });
+    },
+  });
+
+  const cancelRfqMutation = useMutation({
+    mutationFn: (v: { rfqId: number; reason: string }) =>
+      apiPatch(`/api/purchase/rfqs/${v.rfqId}`, { action: "cancel", reason: v.reason }),
+    onSuccess: () => {
+      toast({ title: "تم إلغاء طلب العروض" });
+      qc.invalidateQueries({ queryKey: ["purchase-rfq-detail"] });
+      qc.invalidateQueries({ queryKey: ["purchase-requests"] });
+      setRfqCancelReason("");
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) return onAuthError();
+      toast({ variant: "destructive", title: "تعذر الإلغاء", description: errMessage(e) });
     },
   });
 
@@ -340,6 +477,14 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                     <TableCell>{r.requestDate}</TableCell>
                     <TableCell>
                       <Badge className={prStatusBadgeClass(r.status)}>{r.status}</Badge>
+                      {/* جولة 10 R10-2 — شارات طلبات العروض المرتبطة */}
+                      {(r.rfqs ?? []).map((f) => (
+                        <div key={f.id} className="mt-1">
+                          <Badge className={rfqStatusBadgeClass(f.status)} title="طلب عروض أسعار">
+                            {f.rfqNumber} · {f.status}
+                          </Badge>
+                        </div>
+                      ))}
                       {r.status === "مرفوض" && r.rejectReason ? (
                         <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground" title={r.rejectReason}>
                           السبب: {r.rejectReason}
@@ -428,6 +573,15 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                             : []),
                           ...(r.status === "معتمد"
                             ? [
+                                // جولة 10 R10-2 — RFQ من طلب معتمد (أسطره تُملأ آليًا)
+                                {
+                                  label: "إنشاء طلب عروض",
+                                  icon: FileSpreadsheet,
+                                  onSelect: () => {
+                                    setRfqSupplierIds([]);
+                                    setRfqCreateTarget(r);
+                                  },
+                                },
                                 {
                                   label: "إلغاء (بسبب)",
                                   icon: Ban,
@@ -438,6 +592,15 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                                 },
                               ]
                             : []),
+                          // جولة 10 R10-2 — فتح شبكة التسعير لأي RFQ مرتبط بالطلب
+                          ...(r.rfqs ?? []).map((f) => ({
+                            label:
+                              f.status === "مفتوح" || f.status === "مُسعَّر"
+                                ? `تسعير ${f.rfqNumber}`
+                                : `عرض ${f.rfqNumber}`,
+                            icon: FileSpreadsheet,
+                            onSelect: () => setRfqDetailId(f.id),
+                          })),
                           ...(targets.length === 0
                             ? [
                                 {
@@ -670,6 +833,211 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
               {reasonTarget?.kind === "reject" ? "تأكيد الرفض" : "تأكيد الإلغاء"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===== حوار إنشاء طلب عروض أسعار (R10-2) — الأسطر تُملأ آليًا من الطلب ===== */}
+      <Dialog open={rfqCreateTarget !== null} onOpenChange={(o) => !o && setRfqCreateTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>إنشاء طلب عروض أسعار — {rfqCreateTarget?.requestNumber}</DialogTitle>
+            <DialogDescription>
+              أسطر الاقتباس تُملأ آليًا من أسطر الطلب (لا إدخال يدوي) — اختر موردين فأكثر.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>الموردون ({rfqSupplierIds.length} مختار — الحد الأدنى {RFQ_MIN_SUPPLIERS})</Label>
+            <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-2">
+              {(suppliersQuery.data?.suppliers ?? []).length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">
+                  لا موردين — أضف الموردين أولًا من لوحة «الموردون».
+                </p>
+              ) : (
+                (suppliersQuery.data?.suppliers ?? []).map((s) => {
+                  const checked = rfqSupplierIds.includes(String(s.id));
+                  return (
+                    <label
+                      key={s.id}
+                      className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${checked ? "bg-primary-soft" : "hover:bg-hover"} ${s.active ? "" : "opacity-50"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[var(--brand-gold)]"
+                        checked={checked}
+                        onChange={(e) =>
+                          setRfqSupplierIds((prev) =>
+                            e.target.checked ? [...prev, String(s.id)] : prev.filter((x) => x !== String(s.id))
+                          )
+                        }
+                      />
+                      <span className="flex-1">{s.name}</span>
+                      <span className="text-[11px] text-muted-foreground">{s.supplierCode}</span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setRfqCreateTarget(null)}>تراجع</Button>
+            <Button
+              disabled={rfqSupplierIds.length < RFQ_MIN_SUPPLIERS || createRfqMutation.isPending}
+              onClick={() =>
+                rfqCreateTarget &&
+                createRfqMutation.mutate({ requestId: rfqCreateTarget.id, supplierIds: rfqSupplierIds })
+              }
+            >
+              {createRfqMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+              إنشاء وملء الأسطر آليًا
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===== حوار تفصيل/تسعير طلب العروض (R10-2) — لكل (مورد × سطر): سعر ومدة وملاحظة ===== */}
+      <Dialog open={rfqDetailId !== null} onOpenChange={(o) => !o && setRfqDetailId(null)}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              طلب عروض أسعار {rfqDetailQuery.data?.rfq.rfqNumber}
+              {rfqDetailQuery.data?.rfq && (
+                <Badge className={rfqStatusBadgeClass(rfqDetailQuery.data.rfq.status)}>
+                  {rfqDetailQuery.data.rfq.status}
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              من طلب {rfqDetailQuery.data?.rfq.request.requestNumber} — أدخل سعر الوحدة ومدة التوريد من عرض كل مورد.
+              الخلية الفارغة تعني «لم يسعّر» وتظهر «—» في المقارنة.
+            </DialogDescription>
+          </DialogHeader>
+
+          {rfqDetailQuery.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> جارٍ التحميل…
+            </div>
+          ) : rfqDetailQuery.data?.rfq ? (
+            <div className="space-y-4">
+              {/* شبكة التسعير — أعمدة الموردين وصفوف أصناف الطلب */}
+              <div className="overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="min-w-36">الصنف</TableHead>
+                      <TableHead>الكمية</TableHead>
+                      <TableHead>المورد</TableHead>
+                      <TableHead>سعر الوحدة (د.ك)</TableHead>
+                      <TableHead>مدة التوريد (يوم)</TableHead>
+                      <TableHead>ملاحظة العرض</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rfqDetailQuery.data.rfq.quotes.map((q) => {
+                      const d = quoteDraft[q.id] ?? { unitPrice: "", supplyDays: "", note: "" };
+                      const editable = rfqDetailQuery.data!.rfq.status === "مفتوح" || rfqDetailQuery.data!.rfq.status === "مُسعَّر";
+                      return (
+                        <TableRow key={q.id}>
+                          <TableCell className="text-sm">{q.item?.name || `#${q.itemId}`}</TableCell>
+                          <TableCell className="text-sm tabular-nums">{q.qty}</TableCell>
+                          <TableCell className="text-sm">{q.supplier?.name || `#${q.supplierId}`}</TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              disabled={!editable}
+                              value={d.unitPrice}
+                              placeholder="— لم يسعّر"
+                              onChange={(e) =>
+                                setQuoteDraft((prev) => ({
+                                  ...prev,
+                                  [q.id]: { ...prev[q.id], unitPrice: e.target.value },
+                                }))
+                              }
+                              className="h-8 w-28"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="1"
+                              disabled={!editable}
+                              value={d.supplyDays}
+                              onChange={(e) =>
+                                setQuoteDraft((prev) => ({
+                                  ...prev,
+                                  [q.id]: { ...prev[q.id], supplyDays: e.target.value },
+                                }))
+                              }
+                              className="h-8 w-20"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Input
+                              disabled={!editable}
+                              value={d.note}
+                              onChange={(e) =>
+                                setQuoteDraft((prev) => ({
+                                  ...prev,
+                                  [q.id]: { ...prev[q.id], note: e.target.value },
+                                }))
+                              }
+                              className="h-8 w-40"
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* الملاحظة العامة + الإجراءات */}
+              {rfqDetailQuery.data.rfq.notes ? (
+                <p className="text-xs text-muted-foreground">ملاحظات: {rfqDetailQuery.data.rfq.notes}</p>
+              ) : null}
+              {rfqDetailQuery.data.rfq.status === "ملغى" && rfqDetailQuery.data.rfq.cancelReason ? (
+                <p className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
+                  سبب الإلغاء: {rfqDetailQuery.data.rfq.cancelReason}
+                </p>
+              ) : null}
+              {rfqDetailQuery.data.rfq.awardedAt ? (
+                <p className="text-xs text-status-done">تمت الترسية على هذا الطلب — الأوامر المسودة مولّدة (R10-4).</p>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {(rfqDetailQuery.data.rfq.status === "مفتوح" || rfqDetailQuery.data.rfq.status === "مُسعَّر") && (
+                  <>
+                    <Button onClick={() => savePricesMutation.mutate({ rfqId: rfqDetailQuery.data!.rfq.id })} disabled={savePricesMutation.isPending}>
+                      {savePricesMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                      حفظ التسعير
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="سبب إلغاء طلب العروض *"
+                        value={rfqCancelReason}
+                        onChange={(e) => setRfqCancelReason(e.target.value)}
+                        className="h-9 w-56"
+                      />
+                      <Button
+                        variant="destructive"
+                        disabled={!rfqCancelReason.trim() || cancelRfqMutation.isPending}
+                        onClick={() =>
+                          cancelRfqMutation.mutate({ rfqId: rfqDetailQuery.data!.rfq.id, reason: rfqCancelReason.trim() })
+                        }
+                      >
+                        <AlertTriangle className="size-4" />
+                        إلغاء طلب العروض
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="py-4 text-center text-sm text-destructive">{errMessage(rfqDetailQuery.error)}</p>
+          )}
         </DialogContent>
       </Dialog>
     </div>

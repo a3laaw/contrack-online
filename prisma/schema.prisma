@@ -728,6 +728,8 @@ model Supplier {
   createdAt      DateTime        @default(now()) @map("created_at")
   purchaseOrders PurchaseOrder[]
   vouchers       Voucher[]       @relation("VoucherSupplier")
+  // جولة 10 R10-2 — أسطر عروض الأسعار للمورد
+  rfqQuotes      PurchaseRfqQuote[] @relation("RfqQuoteSupplier")
 
   @@unique([companyId, supplierCode])
   @@unique([companyId, name])
@@ -801,6 +803,7 @@ model PurchaseRequest {
   createdAt     DateTime              @default(now()) @map("created_at")
   updatedAt     DateTime              @updatedAt @map("updated_at")
   items         PurchaseRequestItem[]
+  rfqs          PurchaseRfq[]
 
   @@unique([companyId, requestNumber])
   @@index([companyId, status])
@@ -825,6 +828,57 @@ model PurchaseRequestItem {
   @@index([itemId])
   @@map("purchase_request_items")
 }
+
+// ==================== جولة 10 — R10-2: طلب عروض الأسعار (RFQ) من طلب معتمد ====================
+// يُنشأ من طلب معتمد حصرًا: أسطره تُملأ آليًا من أسطر الطلب (لا إدخال يدوي) —
+// لكل (مورد × سطر) خانة سعر وحدة ومدة توريد وملاحظة تُدخل يدويًا من عرض المورد.
+// الحالات: مفتوح ← مُسعَّر ← مرسّى / ملغى. الترسية مرة واحدة (R10-4).
+model PurchaseRfq {
+  companyId       Int              @default(1) @map("company_id")
+  id              Int              @id @default(autoincrement())
+  rfqNumber       String           @map("rfq_number") // RFQ-#### ذري عبر nextNumberByKey
+  requestId       Int              @map("request_id")
+  request         PurchaseRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  status          String           @default("مفتوح") // RFQ_STATUSES — قائمة مغلقة (purchase-constants)
+  issuedDate      String           @map("issued_date") // YYYY-MM-DD
+  notes           String           @default("")
+  cancelReason    String           @default("") @map("cancelled_reason") // سبب الإلغاء الإلزامي
+  awardedAt       DateTime?        @map("awarded_at") // لحظة اعتماد الترسية (R10-4)
+  createdBy       Int?             @map("created_by")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  quotes          PurchaseRfqQuote[]
+
+  @@unique([companyId, rfqNumber])
+  @@index([requestId])
+  @@index([companyId, status])
+  @@map("purchase_rfqs")
+}
+
+// سطر عرض المورد على صنف من الطلب: سعر الوحدة null = لم يسعّر بعد («—» في المقارنة ولا يُحسب أقل سعر)
+model PurchaseRfqQuote {
+  companyId   Int          @default(1) @map("company_id")
+  id          Int          @id @default(autoincrement())
+  rfqId       Int          @map("rfq_id")
+  rfq         PurchaseRfq  @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  supplierId  Int          @map("supplier_id")
+  supplier    Supplier     @relation("RfqQuoteSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  itemId      Int          @map("item_id")
+  item        StockItem    @relation("RfqQuoteItem", fields: [itemId], references: [id], onDelete: Restrict)
+  qty         Decimal      @db.Decimal(18, 3) // لقطة كمية سطر الطلب — لا تُعدل بعد الإنشاء
+  unitPrice   Decimal?     @map("unit_price") @db.Decimal(18, 3) // null = بلا تسعير
+  supplyDays  Int?         @map("supply_days") // مدة التوريد بالأيام — اختيارية
+  note        String       @default("")
+  awarded     Boolean      @default(false) // فائز في الترسية المجزأة (R10-4)
+  awardReason String       @default("") @map("award_reason") // سبب اختيار غير الأقل — إلزامي وقتها
+
+  @@unique([rfqId, supplierId, itemId])
+  @@index([rfqId])
+  @@index([supplierId])
+  @@index([itemId])
+  @@map("purchase_rfq_quotes")
+}
+
 
 
 model VoucherPaymentLink {
@@ -2943,6 +2997,8 @@ model StockItem {
   poItems      PurchaseOrderItem[] @relation("PoItemItem")
   // جولة 10 R10-1 — بنود طلبات الشراء على الصنف (نمط PO حرفيًا)
   prItems      PurchaseRequestItem[] @relation("PrItemItem")
+  // جولة 10 R10-2 — أسطر عروض الأسعار على الصنف
+  rfqQuoteItems PurchaseRfqQuote[]    @relation("RfqQuoteItem")
 
   @@unique([companyId, name])
   @@map("stock_items")

@@ -91,6 +91,65 @@ export function prStatusBadgeClass(status: string): string {
   }
 }
 
+// ==================== جولة 10 R10-2 — طلبات عروض الأسعار (RFQ) ====================
+/** حالات RFQ المغلقة (R10-2) — «مرسّى» و«ملغى» نهائيات */
+export const RFQ_STATUSES = ["مفتوح", "مُسعَّر", "مرسّى", "ملغى"] as const;
+export type PurchaseRfqStatus = (typeof RFQ_STATUSES)[number];
+
+/**
+ * خريطة انتقالات RFQ (R10-2):
+ *  • مفتوح → مُسعَّر (أول تسعير يُحفظ) | ملغى (بسبب)
+ *  • مُسعَّر → مرسّى (تضبطه آلية الترسية R10-4 حصرًا) | ملغى (بسبب)
+ *  • التكرار مستحيل: النهائيات بلا أهداف — والترسية مرتين مرفوضة بالبنية
+ */
+export const RFQ_TRANSITIONS: Record<string, readonly string[]> = {
+  "مفتوح": ["مُسعَّر", "ملغى"],
+  "مُسعَّر": ["مرسّى", "ملغى"],
+  "مرسّى": [],
+  "ملغى": [],
+};
+
+export const RFQ_INVALID_STATUS = "حالة طلب عروض الأسعار غير صحيحة.";
+export const RFQ_NUMBER_KEY = "purchase_rfq:number";
+export const RFQ_NUMBER_PREFIX = "RFQ";
+/** الحد الأدنى للموردين في RFQ — قرار المالك: «اختيار موردين اثنان فأكثر» */
+export const RFQ_MIN_SUPPLIERS = 2;
+export const RFQ_REASON_REQUIRED = "سبب الإلغاء إلزامي.";
+export const RFQ_CREATE_ONLY_APPROVED = "طلب عروض الأسعار يُنشأ من طلب شراء «معتمد» فقط.";
+export const RFQ_ALREADY_EXISTS = "الطلب المعتمد عليه طلب عروض أسعار بالفعل — أنشئ RFQ من طلب آخر أو ألغِ القائم.";
+
+export function rfqAllowedTargets(from: string): readonly string[] {
+  return RFQ_TRANSITIONS[from] ?? [];
+}
+
+export function rfqTransitionAllowed(from: string, to: string): boolean {
+  return rfqAllowedTargets(from).includes(to);
+}
+
+export function rfqTransitionBlockedMessage(from: string, to: string): string {
+  return `انتقال حالة طلب عروض الأسعار غير مسموح (من ${from} إلى ${to}).`;
+}
+
+export function isPurchaseRfqStatus(status: unknown): status is PurchaseRfqStatus {
+  return RFQ_STATUSES.includes(status as PurchaseRfqStatus);
+}
+
+/** ألوان شارات RFQ — مفتوح رمادي · مُسعَّر كهرماني · مرسّى أخضر · ملغى خطر */
+export function rfqStatusBadgeClass(status: string): string {
+  switch (status) {
+    case "مفتوح":
+      return "bg-secondary text-secondary-foreground";
+    case "مُسعَّر":
+      return "bg-status-warn-bg text-warn-ink";
+    case "مرسّى":
+      return "bg-status-done-bg text-status-done";
+    case "ملغى":
+      return "bg-status-danger-bg text-status-danger";
+    default:
+      return PO_STATUS_FALLBACK_CLASS;
+  }
+}
+
 export const PO_INVALID_STATUS = "حالة أمر الشراء غير صحيحة.";
 export const PO_EDIT_ONLY_DRAFT = "التعديل متاح على الأمر في حالة «مسودة» فقط.";
 export const PO_DELETE_ONLY_DRAFT = "الحذف متاح على الأمر في حالة «مسودة» فقط.";
