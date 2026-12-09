@@ -58,6 +58,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { errMessage, type User } from "./contrack-types";
+import { fmtMoney, fmtNum } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SearchableSelect } from "./SearchableSelect";
 import { RefSuggestInput } from "./RefSuggestInput";
@@ -269,15 +270,6 @@ function todayStr(): string {
 
 function thisMonth(): string {
   return todayStr().slice(0, 7);
-}
-
-/** تنسيق الأرقام بالفواصل وثلاث منزلات — أرقام لاتينية للاتساق مع بقية الشاشات */
-const numFmt = new Intl.NumberFormat("ar-KW-u-nu-latn", { maximumFractionDigits: 3 });
-function fmtNum(n: number): string {
-  return numFmt.format(Number.isFinite(n) ? n : 0);
-}
-function fmtMoney(n: number): string {
-  return `${fmtNum(n)} د.ك`;
 }
 
 const ATT_TONE: Record<string, { text: string; bg: string }> = {

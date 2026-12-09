@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, apiGet } from "./api";
 import { errMessage, type User } from "./contrack-types";
+import { fmtMoney, fmtNum } from "@/lib/format";
 import { ContractsSection } from "./maintenance/ContractsSection";
 import { ScheduleSection } from "./maintenance/ScheduleSection";
 import { OrdersSection } from "./maintenance/OrdersSection";
@@ -118,14 +119,9 @@ export interface WorkOrderRow {
 
 // ==================== مساعدات عرض مشتركة ====================
 
-/** تنسيق الأرقام بالفواصل وثلاث منزلات — أرقام لاتينية للاتساق مع بقية الشاشات */
-const numFmt = new Intl.NumberFormat("ar-KW-u-nu-latn", { maximumFractionDigits: 3 });
-export function fmtNum(n: number): string {
-  return numFmt.format(Number.isFinite(n) ? n : 0);
-}
-export function fmtMoney(n: number): string {
-  return `${fmtNum(n)} د.ك`;
-}
+/** تنسيق الأرقام والفلوس — موحّد في lib/format.ts (جولة 12A-1: المرآة الثلاثية المتطابقة
+ *  مع WarehousesView وHRView) — إعادة تصدير للمقاطع الفرعية الموردة من هنا */
+export { fmtNum, fmtMoney };
 
 /** ألوان حالات أمر العمل (د4) وحالات الحدث الاشتقاقية (د6) */
 export function statusTone(status: string): string {

@@ -22,6 +22,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { fmtMoney, fmtNum } from "@/lib/format";
 import { ApiError, apiGet } from "./api";
 import { errMessage, type User } from "./contrack-types";
 import { ItemsSection } from "./warehouses/ItemsSection";
@@ -68,15 +69,11 @@ export interface WhSummaryResponse {
 
 // ==================== مساعدات عرض ====================
 
-/** تنسيق الأرقام بالفواصل وثلاث منزلات — أرقام لاتينية للاتساق مع بقية الشاشات */
-const numFmt = new Intl.NumberFormat("ar-KW-u-nu-latn", { maximumFractionDigits: 3 });
-export function fmtNum(n: number): string {
-  return numFmt.format(Number.isFinite(n) ? n : 0);
-}
-export function fmtMoney(n: number): string {
-  return `${fmtNum(n)} د.ك`;
-}
-/** منسق الكميات — إزالة الأصفار الزائدة (0.500 ⇒ 0.5) */
+/** تنسيق الأرقام والفلوس — موحّد في lib/format.ts (جولة 12A-1: المرآة الثلاثية المتطابقة
+ *  مع MaintenanceView وHRView) — إعادة تصدير لمقاطع المخازن الفرعية الموردة من هنا */
+export { fmtNum, fmtMoney };
+/** منسق الكميات — إزالة الأصفار الزائدة (0.500 ⇒ 0.5) — بفواصل آلاف (مختلف عن fmtQty
+ *  في format.ts عمدًا — عرض كميات المخازن) */
 export function fmtQty(n: number): string {
   const v = Math.round(n * 1000) / 1000;
   return fmtNum(Object.is(v, -0) ? 0 : v);
