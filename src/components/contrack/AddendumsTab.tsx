@@ -61,6 +61,7 @@ import type {
 } from "./contrack-types";
 import { ADDENDUM_TYPE_BADGE, errMessage, isManagerRole } from "./contrack-types";
 import { fmtDate, formatKWD, round3, statusBadgeClass } from "@/lib/format";
+import { ADDENDUM_STATUS_DRAFT } from "@/lib/addendum-constants";
 import { AddendumPartPage } from "./AddendumPartPage";
 
 interface AddendumsTabProps {
@@ -266,7 +267,7 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
       amountDeduct: Number(row.amountDeduct || 0) ? String(row.amountDeduct) : "",
     });
     setCurrentId(row.id);
-    setStep(row.status === "مسودة" ? 1 : 2);
+    setStep(row.status === ADDENDUM_STATUS_DRAFT ? 1 : 2);
     setDialogOpen(true);
   };
 
@@ -454,7 +455,7 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
   const guardValue = rowNet < 0 && currentAfter < collected - 0.001;
   const guardSub = detailItem?.side === "sub" && !detailItem.subContractId;
 
-  const dialogStatus = detailItem?.status ?? (currentId === null ? "مسودة" : "");
+  const dialogStatus = detailItem?.status ?? (currentId === null ? ADDENDUM_STATUS_DRAFT : "");
 
   // صفحة «إضافة جزء للملحق» تُعرض مكان التاب مباشرة (لا نافذة) — بعد كل الـhooks
   // dialogOpen يبقى صحيحًا فتعود للحوار عند خطوة الأجزاء بعد الحفظ/الإلغاء
@@ -599,7 +600,7 @@ export function AddendumsTab({ contract, user, onAuthError }: AddendumsTabProps)
         <div className="space-y-2">
           {items.map((row) => {
             const cancelled = row.status === "ملغى";
-            const editable = row.status === "مسودة" || row.status === "تحت المراجعة";
+            const editable = row.status === ADDENDUM_STATUS_DRAFT || row.status === "تحت المراجعة";
             return (
               <Card key={row.id} className={cancelled ? "opacity-60" : ""}>
                 <CardContent className="space-y-2 p-4">

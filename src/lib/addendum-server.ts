@@ -8,6 +8,7 @@ import {
   todayStr,
   supervisionStatus,
 } from "@/lib/contrack-core";
+import { ADDENDUM_STATUS_DRAFT } from "@/lib/addendum-constants";
 import { actualSupervisionEnd } from "@/lib/contrack-server";
 
 export type Tx = Prisma.TransactionClient;
@@ -21,11 +22,11 @@ export class AddendumError extends Error {
 }
 
 export const ADDENDUM_TYPES = ["عقد إضافي", "أمر تغييري"] as const;
-export const ADDENDUM_STATUSES = ["مسودة", "تحت المراجعة", "معتمد", "ملغى"] as const;
+export const ADDENDUM_STATUSES = [ADDENDUM_STATUS_DRAFT, "تحت المراجعة", "معتمد", "ملغى"] as const;
 
 /** الملاحق القابلة للتعديل (مسودة/تحت المراجعة ولم تُنفَّذ) */
 export function addendumEditable(a: { status: string; appliedAt: string }): boolean {
-  return (a.status === "مسودة" || a.status === "تحت المراجعة") && !a.appliedAt;
+  return (a.status === ADDENDUM_STATUS_DRAFT || a.status === "تحت المراجعة") && !a.appliedAt;
 }
 
 /** تاريخ استحقاق جزء الدفعة — يُخزَّن مؤقتًا في حقل unit لأجزاء plan (لا حقل مخصص) */

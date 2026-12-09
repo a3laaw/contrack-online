@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { todayStr } from "@/lib/contrack-core";
+import { ADDENDUM_STATUS_DRAFT } from "@/lib/addendum-constants";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, { params }: P) {
 
   const a = await db.addendum.findUnique({ where: { id } });
   if (!a) return jsonError("الملحق غير موجود", 404);
-  if (a.status !== "مسودة") return jsonError("يمكن الإرسال من المسودة فقط");
+  if (a.status !== ADDENDUM_STATUS_DRAFT) return jsonError("يمكن الإرسال من المسودة فقط");
   if (a.appliedAt) return jsonError("تم تنفيذ هذا الملحق مسبقًا");
 
   const updated = await db.$transaction(async (tx) => {
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest, { params }: P) {
       entityType: "addendum",
       entityId: id,
       entityName: a.addendumNumber,
-      oldStatus: "مسودة",
+      oldStatus: ADDENDUM_STATUS_DRAFT,
       newStatus: "تحت المراجعة",
     });
     return row;

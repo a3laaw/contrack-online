@@ -62,6 +62,7 @@ import type {
 } from "./contrack-types";
 import { errMessage, isManagerRole } from "./contrack-types";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
+import { INV_STATE_DRAFT } from "@/lib/invoice-state-core";
 
 interface InvoicesViewProps {
   user: User;
@@ -132,7 +133,7 @@ function StateBadge({ state }: { state?: string }) {
     <Badge
       className={`border-0 text-[11px] ${STATE_BADGE_CLS[state] ?? "bg-muted text-muted-foreground"}`}
       title={
-        state === "مسودة"
+        state === INV_STATE_DRAFT
           ? "مسودة بلا قيد — تُحرَّر ثم تُقدَّم فتُعتمد لنشر قيدها"
           : state === "مقدم"
             ? "مقدمة مقفلة التحرير — بانتظار الاعتماد (لحظة الحقيقة)"
@@ -326,7 +327,7 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
         <Printer className="size-3.5" />
         طباعة
       </Button>
-      {inv.status !== "void" && inv.state === "مسودة" && (
+      {inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
         <Button
           variant="outline"
           size="sm"
@@ -443,7 +444,7 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
           onValueChange={setStateFilter}
           options={[
             { value: "all", label: "كل الولايات" },
-            { value: "مسودة", label: "مسودة (بلا قيد)" },
+            { value: INV_STATE_DRAFT, label: "مسودة (بلا قيد)" },
             { value: "مقدم", label: "مقدم (بانتظار الاعتماد)" },
             { value: "معتمد", label: "معتمد (القيد منشور)" },
           ]}
