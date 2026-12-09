@@ -19,12 +19,13 @@ import {
   reportTableToCsv,
   reportVouchers,
 } from "@/lib/report-server";
-import { buildGeneralLedger, buildTrialBalance, buildAging } from "@/lib/accounting-reports-server";
+import { buildGeneralLedger, buildTrialBalance, buildPeriodTrialBalanceServer, buildAging } from "@/lib/accounting-reports-server";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
 import { reportBankReconciliation } from "@/lib/bank-recon-server";
 import {
   glReportTable,
   tbReportTable,
+  tbPeriodReportTable,
   agingReportTable,
   type AgingKind,
 } from "@/lib/accounting-reports-core";
@@ -106,6 +107,18 @@ const REPORT_BUILDERS: Record<
       if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("تاريخ الميزان (حتى) مطلوب بصيغة YYYY-MM-DD.");
       const tb = await buildTrialBalance({ asOf });
       return tbReportTable({ asOf, rows: tb.rows, totals: tb.totals });
+    },
+  },
+  // جولة 12 — 12-2: ميزان المراجعة بفترة — نفس أسلوب التصدير والتنسيق
+  "trial-balance-period": {
+    permKey: "screen_ledger",
+    build: async (p) => {
+      const from = (p.from || "").trim();
+      const to = (p.to || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to)
+        throw new Error("فترة الميزان مطلوبة بصيغة YYYY-MM-DD (من وإلى معًا).");
+      const result = await buildPeriodTrialBalanceServer({ from, to });
+      return tbPeriodReportTable({ from, to, rows: result.rows, totals: result.totals });
     },
   },
   aging: {

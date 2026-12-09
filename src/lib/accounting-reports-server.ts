@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { r3 } from "@/lib/accounting-journal";
 import {
   buildGlRows,
+  buildPeriodTrialBalance,
   fifoAging,
   tbTotals,
   tbByType,
@@ -12,6 +13,8 @@ import {
   type AgingKind,
   type GlMovement,
   type GlRow,
+  type PeriodTbRow,
+  type PeriodTbTotals,
   type TbAccountRow,
 } from "@/lib/accounting-reports-core";
 
@@ -399,4 +402,87 @@ export async function buildAging(opts: { kind: AgingKind; asOf: string }): Promi
       isCustomers ? "العميل" : "عقد الباطن"
     }؛ الافتتاحي المجمّع على الحساب بلا بُعد لا يدخل الشيخوخة. الأعمدة: ${AGING_BUCKET_LABELS.join(" · ")}.`,
   };
+}
+
+// ==================== ميزان المراجعة بفترة (جولة 12 — 12-2) ====================
+
+export interface PeriodTrialBalanceResult {
+  from: string;
+  to: string;
+  rows: PeriodTbRow[];
+  totals: PeriodTbTotals;
+  /** تنبيه عدم التوازن الصريح — لا يُسكت عنه */
+  warning: string;
+  byType: { type: string; label: string; net: number; count: number }[];
+}
+
+/**
+ * ميزان مراجعة بفترة — التجميع بالـSQL حصرًا (groupBy على journal_line) بنفس تعريف
+ * «مرحّل فقط» الحالي (status=posted): تجميعتان — قبل from وضمن [from, to] —
+ * وتُمرَّر للنواة النقية buildPeriodTrialBalance لا إعادة حساب في JS.
+ * أسطر الحساب الواحد في القيد الواحد تُجمع كلها بgroupBy accountId تلقائيًا.
+ */
+export async function buildPeriodTrialBalanceServer(opts: {
+  from: string;
+  to: string;
+  type?: string;
+  hideZero?: boolean;
+}): Promise<PeriodTrialBalanceResult> {
+  const from = opts.from;
+  const to = opts.to;
+  const [accounts, beforeAgg, periodAgg] = await Promise.all([
+    db.account.findMany({
+      select: { id: true, code: true, name: true, type: true, openingBalance: true },
+      orderBy: { code: "asc" },
+    }),
+    db.journalLine.groupBy({
+      by: ["accountId"],
+      where: { entry: { status: "posted", entryDate: { lt: from } } },
+      _sum: { debit: true, credit: true },
+    }),
+    db.journalLine.groupBy({
+      by: ["accountId"],
+      where: { entry: { status: "posted", entryDate: { gte: from, lte: to } } },
+      _sum: { debit: true, credit: true },
+    }),
+  ]);
+
+  const result = buildPeriodTrialBalance({
+    from,
+    to,
+    accounts: accounts.map((a) => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      openingBalance: Number(a.openingBalance),
+    })),
+    beforeFrom: beforeAgg.map((a) => ({
+      accountId: a.accountId,
+      debit: Number(a._sum.debit ?? 0),
+      credit: Number(a._sum.credit ?? 0),
+    })),
+    inPeriod: periodAgg.map((a) => ({
+      accountId: a.accountId,
+      debit: Number(a._sum.debit ?? 0),
+      credit: Number(a._sum.credit ?? 0),
+    })),
+    hideZero: opts.hideZero ?? true,
+    typeFilter: opts.type,
+  });
+
+  const byType = tbByType(
+    result.rows.map((r) => ({
+      accountId: r.accountId,
+      code: r.code,
+      name: r.name,
+      type: r.type,
+      net: r.closing,
+      opening: r.opening,
+      movementDr: r.periodDr,
+      movementCr: r.periodCr,
+    }))
+  ).map((t) => ({ type: t.type, label: TYPE_LABEL_AR[t.type] || t.type, net: t.net, count: t.count }));
+
+  return { from, to, rows: result.rows, totals: result.totals, warning: result.warning, byType };
 }

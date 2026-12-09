@@ -322,3 +322,162 @@ export function agingReportTable(opts: {
     note: "التسوية FIFO — السداد يستهلك أقدم بند أولًا والأعمار من تاريخ البنود المفتوحة على سطور القيد.",
   };
 }
+
+// ==================== ميزان المراجعة بفترة (جولة 12 — 12-2) ====================
+
+export interface PeriodTbInputAccount {
+  id: number;
+  code: string;
+  name: string;
+  type: string;
+  /** الافتتاحي الموقَّع للحساب (مدين موجب / دائن سالب — Task 103) */
+  openingBalance: number;
+}
+
+export interface PeriodTbAgg {
+  accountId: number;
+  debit: number;
+  credit: number;
+}
+
+export interface PeriodTbRow {
+  accountId: number;
+  code: string;
+  name: string;
+  type: string;
+  /** الافتتاحي الموقَّع: افتتاحي الحساب + حركة القيود المنشورة قبل from */
+  opening: number;
+  /** مدين الفترة من القيود المنشورة داخل [from, to] */
+  periodDr: number;
+  /** دائن الفترة من القيود المنشورة داخل [from, to] */
+  periodCr: number;
+  /** الختامي الموقَّع = الافتتاحي + مدين الفترة − دائن الفترة (إلى to ضمنًا) */
+  closing: number;
+}
+
+export interface PeriodTbTotals {
+  openingDebit: number;
+  openingCredit: number;
+  periodDebit: number;
+  periodCredit: number;
+  closingDebit: number;
+  closingCredit: number;
+  diff: number;
+  balanced: boolean;
+}
+
+export interface PeriodTbResult {
+  from: string;
+  to: string;
+  rows: PeriodTbRow[];
+  totals: PeriodTbTotals;
+  /** تنبيه صريح لو مجموع المدين ≠ مجموع الدائن — لا يُسكت عنه (نص البند) */
+  warning: string;
+}
+
+/**
+ * buildPeriodTrialBalance — ميزان المراجعة بفترة (جولة 12 — 12-2) — نقي حصرًا.
+ *  • تعريف «مرحّل فقط» نفس ميزان حتى تاريخ: الخادم يمرر تجميعات groupBy من journal_line
+ *    للقيود posted حصرًا (الملغى/المسودة لا يُحسبان) — النواة لا تعيد أي حساب من مصدر آخر.
+ *  • الافتتاحي = openingBalance الموقَّع + (مدين قبل from − دائن قبل from).
+ *  • الفترة = مدين/دائن القيود المنشورة داخل [from, to] — والختامي = افتتاحي + مدين − دائن.
+ *  • أسطر الحساب الواحد في القيد الواحد تُجمع كلها: التجميع بالـaccountId لا بالسطر —
+ *    سطران لنفس الحساب في قيد واحد يصلان كتجميعتين لنفس accountId فتُجمع مرة واحدة.
+ *  • حركة بعد to لا تصل النواة أصلًا (فلتر الخادم entryDate lte to) فلا تظهر.
+ *  • إخفاء الأصفار (hideZero) وفلتر نوع الحساب (typeFilter) اختياريان.
+ *  • التوازن: مجموع المدين (افتتاحي مدين + مدين الفترة) مقابل الدائن — والفرق يظهر تنبيهًا.
+ */
+export function buildPeriodTrialBalance(input: {
+  from: string;
+  to: string;
+  accounts: PeriodTbInputAccount[];
+  beforeFrom: PeriodTbAgg[];
+  inPeriod: PeriodTbAgg[];
+  hideZero?: boolean;
+  typeFilter?: string;
+}): PeriodTbResult {
+  const beforeMap = new Map<number, { debit: number; credit: number }>();
+  for (const a of input.beforeFrom) {
+    const cur = beforeMap.get(a.accountId) || { debit: 0, credit: 0 };
+    cur.debit = r3(cur.debit + r3(a.debit));
+    cur.credit = r3(cur.credit + r3(a.credit));
+    beforeMap.set(a.accountId, cur);
+  }
+  const periodMap = new Map<number, { debit: number; credit: number }>();
+  for (const a of input.inPeriod) {
+    const cur = periodMap.get(a.accountId) || { debit: 0, credit: 0 };
+    cur.debit = r3(cur.debit + r3(a.debit));
+    cur.credit = r3(cur.credit + r3(a.credit));
+    periodMap.set(a.accountId, cur);
+  }
+
+  const rows: PeriodTbRow[] = [];
+  for (const acc of input.accounts) {
+    if (input.typeFilter && acc.type !== input.typeFilter) continue;
+    const b = beforeMap.get(acc.id);
+    const p = periodMap.get(acc.id);
+    const opening = r3(r3(acc.openingBalance) + r3(b?.debit ?? 0) - r3(b?.credit ?? 0));
+    const periodDr = r3(p?.debit ?? 0);
+    const periodCr = r3(p?.credit ?? 0);
+    const closing = r3(opening + periodDr - periodCr);
+    if (input.hideZero && opening === 0 && periodDr === 0 && periodCr === 0 && closing === 0) continue;
+    rows.push({ accountId: acc.id, code: acc.code, name: acc.name, type: acc.type, opening, periodDr, periodCr, closing });
+  }
+  rows.sort((a, b) => a.code.localeCompare(b.code));
+
+  let openingDebit = 0;
+  let openingCredit = 0;
+  let periodDebit = 0;
+  let periodCredit = 0;
+  let closingDebit = 0;
+  let closingCredit = 0;
+  for (const row of rows) {
+    if (row.opening >= 0) openingDebit = r3(openingDebit + row.opening);
+    else openingCredit = r3(openingCredit - row.opening);
+    periodDebit = r3(periodDebit + row.periodDr);
+    periodCredit = r3(periodCredit + row.periodCr);
+    if (row.closing >= 0) closingDebit = r3(closingDebit + row.closing);
+    else closingCredit = r3(closingCredit - row.closing);
+  }
+  const diff = r3(openingDebit + periodDebit - openingCredit - periodCredit);
+  const balanced = Math.abs(diff) < 0.001;
+  return {
+    from: input.from,
+    to: input.to,
+    rows,
+    totals: { openingDebit, openingCredit, periodDebit, periodCredit, closingDebit, closingCredit, diff, balanced },
+    warning: balanced
+      ? ""
+      : `تنبيه: الميزان بفترة غير متوازن — مجموع المدين ${r3(openingDebit + periodDebit).toFixed(3)} مقابل الدائن ${r3(
+          openingCredit + periodCredit
+        ).toFixed(3)} والفارق ${diff.toFixed(3)} د.ك — راجع الأرصدة الافتتاحية أو القيود الناقصة.`,
+  };
+}
+
+/** ميزان المراجعة بفترة → جدول التصدير (نفس أسلوب tbReportTable وتنسيقه — toFixed(3)) */
+export function tbPeriodReportTable(opts: {
+  from: string;
+  to: string;
+  rows: PeriodTbRow[];
+  totals: PeriodTbTotals;
+}): ReportTable {
+  const rows = opts.rows.map((r) => [r.code, r.name, r.opening.toFixed(3), r.periodDr.toFixed(3), r.periodCr.toFixed(3), r.closing.toFixed(3)]);
+  return {
+    title: `ميزان المراجعة بفترة من ${opts.from} إلى ${opts.to}`,
+    heads: ["الكود", "الحساب", "افتتاحي", "مدين الفترة", "دائن الفترة", "ختامي"],
+    rows,
+    numberCols: [2, 3, 4, 5],
+    accentRows: [],
+    totals: [
+      "الإجمالي",
+      "",
+      (opts.totals.openingDebit - opts.totals.openingCredit).toFixed(3),
+      opts.totals.periodDebit.toFixed(3),
+      opts.totals.periodCredit.toFixed(3),
+      (opts.totals.closingDebit - opts.totals.closingCredit).toFixed(3),
+    ],
+    note: `الافتتاحي والختامي موقَّعان (مدين موجب/دائن سالب) وحركة القيود المنشورة حصرًا داخل الفترة — ${
+      opts.totals.balanced ? "الميزان متوازن ✔" : "غير متوازن ✖"
+    } — الفارق ${opts.totals.diff.toFixed(3)} — ختامي فترة = افتتاحي الفترة التالية.`,
+  };
+}

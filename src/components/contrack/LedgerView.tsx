@@ -111,6 +111,35 @@ interface TbResponse {
   byCost: { costCenter: string; debit: number; credit: number; net: number }[];
 }
 
+interface PeriodTbRow {
+  accountId: number;
+  code: string;
+  name: string;
+  type: string;
+  opening: number;
+  periodDr: number;
+  periodCr: number;
+  closing: number;
+}
+
+interface PeriodTbResponse {
+  from: string;
+  to: string;
+  rows: PeriodTbRow[];
+  totals: {
+    openingDebit: number;
+    openingCredit: number;
+    periodDebit: number;
+    periodCredit: number;
+    closingDebit: number;
+    closingCredit: number;
+    diff: number;
+    balanced: boolean;
+  };
+  warning: string;
+  byType: { type: string; label: string; net: number; count: number }[];
+}
+
 interface AgingRow {
   id: number;
   name: string;
@@ -251,13 +280,25 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
 
   // ==================== تبويب ميزان المراجعة ====================
   const [tbAsOf, setTbAsOf] = React.useState(() => todayStr());
+  // جولة 12 — 12-2: وضع الميزان «حتى تاريخ» أو «بفترة» بالأعمدة الأربعة (افتتاحي/مدين/دائن/ختامي)
+  const [tbMode, setTbMode] = React.useState<"asOf" | "period">("asOf");
+  const [tbFrom, setTbFrom] = React.useState(() => todayStr());
+  const [tbTo, setTbTo] = React.useState(() => todayStr());
+  const tbpValid = /^\d{4}-\d{2}-\d{2}$/.test(tbFrom) && /^\d{4}-\d{2}-\d{2}$/.test(tbTo) && tbFrom <= tbTo;
   const [tbExporting, setTbExporting] = React.useState<"csv" | "xlsx" | null>(null);
 
   const tbQ = useQuery({
-    queryKey: ["ledger-trial-balance", tbAsOf],
-    queryFn: async () => apiGet<TbResponse>(`/api/reports/ledger/trial-balance?asOf=${tbAsOf}`),
-    enabled: tab === "trial" && /^\d{4}-\d{2}-\d{2}$/.test(tbAsOf),
+    queryKey: ["ledger-trial-balance", tbMode, tbAsOf, tbFrom, tbTo],
+    queryFn: async () =>
+      tbMode === "period"
+        ? apiGet<PeriodTbResponse>(`/api/reports/ledger/trial-balance?from=${tbFrom}&to=${tbTo}`)
+        : apiGet<TbResponse>(`/api/reports/ledger/trial-balance?asOf=${tbAsOf}`),
+    enabled: tab === "trial" && (tbMode === "asOf" ? /^\d{4}-\d{2}-\d{2}$/.test(tbAsOf) : tbpValid),
   });
+  // جولة 12 — 12-2: نتيجة الوضعين منفصلة النوع حسب الوضع المختار
+  const tb = tbMode === "asOf" ? (tbQ.data as TbResponse | undefined) : undefined;
+  const tbp = tbMode === "period" ? (tbQ.data as PeriodTbResponse | undefined) : undefined;
+  const tbByType = tbMode === "period" ? tbp?.byType : tb?.byType;
 
   React.useEffect(() => {
     if (tbQ.error instanceof ApiError && tbQ.error.status === 401) onAuthError();
@@ -270,8 +311,12 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
         url: "/api/reports/export?format=" + fmt,
         method: "POST",
         token: getStoredToken(),
-        body: { report: "trial-balance", params: { asOf: tbAsOf } },
-        filename: `ميزان-المراجعة-${tbAsOf}.${fmt}`,
+        body:
+          tbMode === "period"
+            ? { report: "trial-balance-period", params: { from: tbFrom, to: tbTo } }
+            : { report: "trial-balance", params: { asOf: tbAsOf } },
+        filename:
+          tbMode === "period" ? `ميزان-المراجعة-بفترة-${tbFrom}_${tbTo}.${fmt}` : `ميزان-المراجعة-${tbAsOf}.${fmt}`,
       });
       toast({ title: "تم التصدير", description: fmt === "xlsx" ? "نُزّل ملف Excel بنجاح" : "نُزّل ملف CSV بنجاح" });
     } catch (e) {
@@ -317,7 +362,6 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
   };
 
   const gl = glQ.data;
-  const tb = tbQ.data;
   const ag = agQ.data;
 
   return (
@@ -568,12 +612,42 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
         <TabsContent value="trial" className="mt-4 space-y-3">
           <Card>
             <CardContent className="flex flex-wrap items-end gap-2 p-3">
-              <div className="w-40 space-y-1">
-                <Label className="text-xs text-muted-foreground">حتى تاريخ</Label>
-                <Input type="date" dir="ltr" className="h-9" value={tbAsOf} onChange={(e) => setTbAsOf(e.target.value)} />
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">وضع الميزان</Label>
+                <Select value={tbMode} onValueChange={(v) => setTbMode(v as "asOf" | "period")}>
+                  <SelectTrigger className="h-9 w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="asOf">حتى تاريخ</SelectItem>
+                    <SelectItem value="period">بفترة</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
+              {tbMode === "asOf" ? (
+                <div className="w-40 space-y-1">
+                  <Label className="text-xs text-muted-foreground">حتى تاريخ</Label>
+                  <Input type="date" dir="ltr" className="h-9" value={tbAsOf} onChange={(e) => setTbAsOf(e.target.value)} />
+                </div>
+              ) : (
+                <>
+                  <div className="w-36 space-y-1">
+                    <Label className="text-xs text-muted-foreground">من</Label>
+                    <Input type="date" dir="ltr" className="h-9" value={tbFrom} onChange={(e) => setTbFrom(e.target.value)} />
+                  </div>
+                  <div className="w-36 space-y-1">
+                    <Label className="text-xs text-muted-foreground">إلى</Label>
+                    <Input type="date" dir="ltr" className="h-9" value={tbTo} onChange={(e) => setTbTo(e.target.value)} />
+                  </div>
+                </>
+              )}
               <div className="flex-1">
-                {tb && (
+                {tbMode === "period" && tbp && (
+                  <Badge className={tbp.totals.balanced ? "bg-status-done-bg text-status-done" : "bg-status-danger-bg text-status-danger"}>
+                    {tbp.totals.balanced ? `متوازن ✔ — الفارق ${tbp.totals.diff.toFixed(3)}` : `غير متوازن ✖ — الفارق ${tbp.totals.diff.toFixed(3)}`}
+                  </Badge>
+                )}
+                {tbMode === "asOf" && tb && (
                   <Badge className={tb.totals.balanced ? "bg-status-done-bg text-status-done" : "bg-status-danger-bg text-status-danger"}>
                     {tb.totals.balanced ? `متوازن ✔ — الفارق ${tb.totals.diff.toFixed(3)}` : `غير متوازن ✖ — الفارق ${tb.totals.diff.toFixed(3)}`}
                   </Badge>
@@ -583,11 +657,11 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
                 <Button size="sm" variant="outline" className="h-9" onClick={() => tbQ.refetch()} disabled={tbQ.isFetching}>
                   <RefreshCw className={`size-4 ${tbQ.isFetching ? "animate-spin" : ""}`} />
                 </Button>
-                <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => onTbExport("xlsx")} disabled={tbExporting !== null || !tb}>
+                <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => onTbExport("xlsx")} disabled={tbExporting !== null || (tbMode === "period" ? !tbp : !tb)}>
                   {tbExporting === "xlsx" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
                   Excel
                 </Button>
-                <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => onTbExport("csv")} disabled={tbExporting !== null || !tb}>
+                <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => onTbExport("csv")} disabled={tbExporting !== null || (tbMode === "period" ? !tbp : !tb)}>
                   {tbExporting === "csv" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
                   CSV
                 </Button>
@@ -596,9 +670,9 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
           </Card>
 
           {/* ملخص النوع */}
-          {tb && tb.byType.length > 0 && (
+          {tbByType && tbByType.length > 0 && (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-              {tb.byType.map((t) => (
+              {tbByType.map((t) => (
                 <Card key={t.type} className="p-3">
                   <div className="flex items-center justify-between gap-1">
                     <p className="text-xs text-muted-foreground">{t.label}</p>
@@ -613,7 +687,105 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
             </div>
           )}
 
-          {!/^\d{4}-\d{2}-\d{2}$/.test(tbAsOf) ? (
+          {tbMode === "period" ? (
+            <>
+              {tbp && tbp.warning ? (
+                <Card>
+                  <CardContent className="py-3 text-center text-sm text-status-danger">{tbp.warning}</CardContent>
+                </Card>
+              ) : null}
+              {!tbpValid ? (
+                <Card>
+                  <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                    فترة الميزان مطلوبة (من وإلى) — وتاريخ البداية قبل النهاية.
+                  </CardContent>
+                </Card>
+              ) : tbQ.isLoading ? (
+                <Card>
+                  <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    جارٍ تجميع افتتاحي الفترة وحركتها من الأستاذ بالـSQL…
+                  </CardContent>
+                </Card>
+              ) : tbQ.isError ? (
+                <Card>
+                  <CardContent className="py-10 text-center text-sm text-destructive">
+                    تعذر تحميل الميزان — {errMessage(tbQ.error)}
+                  </CardContent>
+                </Card>
+              ) : tbp ? (
+                <Card className="p-0">
+                  <CardContent className="p-0">
+                    <div className="max-h-[52vh] overflow-auto rounded-md">
+                      <Table>
+                        <TableHeader className="sticky top-0 z-10 bg-muted">
+                          <TableRow>
+                            <TableHead className="w-20">الكود</TableHead>
+                            <TableHead>الحساب</TableHead>
+                            <TableHead className="w-28 text-left">افتتاحي</TableHead>
+                            <TableHead className="w-28 text-left">مدين الفترة</TableHead>
+                            <TableHead className="w-28 text-left">دائن الفترة</TableHead>
+                            <TableHead className="w-28 text-left">ختامي</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {tbp.rows.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                                لا أرصدة في هذه الفترة.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            tbp.rows.map((r) => (
+                              <TableRow key={r.accountId}>
+                                <TableCell className="font-mono text-xs">{r.code}</TableCell>
+                                <TableCell className="text-xs">{r.name}</TableCell>
+                                <TableCell className="text-left text-xs tabular-nums">
+                                  {r.opening ? (
+                                    <span>
+                                      {formatKWD(Math.abs(r.opening))}{" "}
+                                      <span className="text-[10px] text-muted-foreground">{r.opening >= 0 ? "مدين" : "دائن"}</span>
+                                    </span>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-left text-xs tabular-nums">{r.periodDr ? formatKWD(r.periodDr) : "—"}</TableCell>
+                                <TableCell className="text-left text-xs tabular-nums">{r.periodCr ? formatKWD(r.periodCr) : "—"}</TableCell>
+                                <TableCell className="text-left text-xs font-semibold tabular-nums">
+                                  {r.closing ? (
+                                    <span className={r.closing >= 0 ? "text-status-done" : "text-status-danger"}>
+                                      {formatKWD(Math.abs(r.closing))}{" "}
+                                      <span className="text-[10px] text-muted-foreground">{r.closing >= 0 ? "مدين" : "دائن"}</span>
+                                    </span>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          )}
+                        </TableBody>
+                        <TableFooter>
+                          <TableRow className="bg-muted font-semibold">
+                            <TableCell colSpan={2}>الإجمالي</TableCell>
+                            <TableCell className="text-left text-[10px] tabular-nums">
+                              مدين {formatKWD(tbp.totals.openingDebit)} · دائن {formatKWD(tbp.totals.openingCredit)}
+                            </TableCell>
+                            <TableCell className="text-left tabular-nums">{formatKWD(tbp.totals.periodDebit)}</TableCell>
+                            <TableCell className="text-left tabular-nums">{formatKWD(tbp.totals.periodCredit)}</TableCell>
+                            <TableCell className="text-left text-[10px] tabular-nums">
+                              مدين {formatKWD(tbp.totals.closingDebit)} · دائن {formatKWD(tbp.totals.closingCredit)}
+                            </TableCell>
+                          </TableRow>
+                        </TableFooter>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </>
+          ) : !/^\d{4}-\d{2}-\d{2}$/.test(tbAsOf) ? (
             <Card>
               <CardContent className="py-10 text-center text-sm text-muted-foreground">تاريخ الميزان مطلوب.</CardContent>
             </Card>
