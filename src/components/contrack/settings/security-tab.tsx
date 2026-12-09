@@ -1,17 +1,18 @@
 "use client";
 
 /**
- * تبويب «◆ الأمان والمستخدمون» / «◆ كلمة المرور» — مرآة _tab_security_users
- * (settings.py:2316-2348 + 1376-1386): كارت بيانات تسجيل الدخول للمستخدم
- * الحالي، وكارت «المستخدمون والصلاحيات» للمدير — تتم إدارته في الويب من
- * الشاشة المستقلة «المستخدمون» (بند مستقل في الشل بصلاحية adminOnly كالمكتبي).
- * الجلسة 13 — سد فجوة موثقة: تغيير كلمة المرور الذاتي عبر PATCH /api/auth/credentials
- * (كان المسار موجودًا بلا مستهلك UI) — للمستخدم الحالي أيًا كان دوره كالمكتبي.
+ * كارت تغيير كلمة المرور — الجولة S1: بعد نقله إلى مربع الكتالوج users.password
+ * (مجال «المستخدمون»، للجميع كالمكتبي). المركّب القديم SecurityTab (كارت المعلومات
+ * بتسميته حسب الدور) أُستبدل بمربعَي الكتالوج: users.password وusers.management
+ * (رابط شاشة «المستخدمون» للمدير) — النصوص التوضيحية فيها وفق
+ * docs/proposals/settings-s1-map.md.
+ * الجلسة 13 — تغيير كلمة المرور الذاتي عبر PATCH /api/auth/credentials كما هو
+ * حرفيًا — المسار والعقد بلا أي تغيير.
  */
 
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { KeyRound, UserCog } from "lucide-react";
+import { KeyRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,8 +22,8 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiPatch } from "../api";
 import { errMessage } from "../contrack-types";
 
-/** كارت تغيير كلمة مروري — الجلسة 13 (المسار كان يتيمًا بلا واجهة) */
-function PasswordChangeCard({ onAuthError }: { onAuthError: () => void }) {
+/** كارت تغيير كلمة مروري — الجلسة 13 (المسار كان يتيمًا بلا واجهة) — كما هو حرفيًا */
+export function PasswordChangeCard({ onAuthError }: { onAuthError: () => void }) {
   const { toast } = useToast();
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -105,44 +106,5 @@ function PasswordChangeCard({ onAuthError }: { onAuthError: () => void }) {
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-export function SecurityTab({
-  manager,
-  username,
-  onAuthError,
-}: {
-  manager: boolean;
-  username?: string;
-  onAuthError?: () => void;
-}) {
-  return (
-    <div className="space-y-4">
-      <PasswordChangeCard onAuthError={onAuthError ?? (() => {})} />
-      <Card>
-        <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2">
-          <UserCog className="size-4 text-primary-ink" />
-          <CardTitle className="text-base">{manager ? "الأمان والمستخدمون" : "كلمة المرور"}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm leading-relaxed">
-          {username ? (
-            <p className="font-bold text-primary-ink">المستخدم الحالي: {username}</p>
-          ) : null}
-          <p className="text-xs text-muted-foreground">تسجيل الدخول مطلوب عند تشغيل البرنامج.</p>
-          {manager ? (
-            <p className="text-muted-foreground">
-              إدارة المستخدمين وكلمات المرور والصلاحيات (screen_* · action_* · report_*) تتم من
-              الشاشة المستقلة «المستخدمون» — افتحها من القائمة الجانبية للنظام؛ لا يوجد تكرار لها هنا.
-            </p>
-          ) : (
-            <p className="text-muted-foreground">
-              تغيير كلمة مرور حسابك يتم من الكارت أعلاه مباشرة — وإدارة المستخدمين الآخرين تتم
-              بواسطة المدير من الشاشة المستقلة «المستخدمون».
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
   );
 }

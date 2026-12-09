@@ -4,6 +4,17 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
 import { apiGet, apiPost, setStoredToken, clearStoredToken, ApiError, SUBSCRIPTION_EXPIRED_EVENT } from "./api";
 import type { StatementTarget, User, ViewName, ProjectsSection } from "./contrack-types";
 import { isManagerRole } from "./contrack-types";
@@ -137,6 +148,19 @@ function AppRoot() {
   // ===== وضع السندات وأقسام الإعدادات وإدارة البيانات والتقارير والاستشارات (هيكل التنقل المعتمد) =====
   const [vouchersMode, setVouchersMode] = React.useState<"receipt" | "payment">("receipt");
   const [settingsSection, setSettingsSection] = React.useState<string>("company");
+  // جولة S1 — تنبيه الخروج بتغيير غير محفوظ في الإعدادات: الصفحة ترفع حالة الاتساخ
+  // (onDirtyChange) وحارس selectChild يوقف مغادرة الإعدادات لنافذة تأكيد قبل التبديل
+  const [settingsDirty, setSettingsDirty] = React.useState(false);
+  const [pendingNavChild, setPendingNavChild] = React.useState<NavChild | null>(null);
+  const settingsDirtyRef = React.useRef(false);
+  React.useEffect(() => {
+    settingsDirtyRef.current = settingsDirty;
+  }, [settingsDirty]);
+  // انعكاس العرض الحالي للقراءة داخل selectChild دون إعادة إنشاء الكولباك في كل تبديل
+  const viewRef = React.useRef<ViewName>(view);
+  React.useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   // قسم إدارة البيانات — بند شل وحيد (الجلسة 14) يفتح شاشة الحوكمة بتاب «النسخ» الافتراضي
   const [dmSection, setDmSection] = React.useState<string>("backup");
   const [reportsKey, setReportsKey] = React.useState<string>(DEFAULT_REPORT_KEY);
@@ -211,14 +235,9 @@ function AppRoot() {
   // الخريطة (الممنوع=false فقط يُرفض) والمفتاح المجهول/غير المحمّل لا يقيّد
   const permOn = React.useCallback((k: string) => permAllows(perms, k, manager), [perms, manager]);
 
-  // اختيار بند من القائمة الجانبية — حرس التنقل الحرفي أولًا (مرآة _navigate: main_window.py:1984-1988):
-  // بند شل بلا صلاحية لا يُفتح ويظهر توست المكتبي الحرفي — والميزات لا تمنع الفتح (تخفي الزر فقط)
-  const selectChild = React.useCallback(
+  // تطبيق التنقل — الجزء المشترك بين selectChild ونافذة تأكيد الخروج بتغييرات غير محفوظة (S1)
+  const applyChildNavigation = React.useCallback(
     (child: NavChild) => {
-      if (!isChildVisible(child, { isAdmin: manager, isDeveloper, flagOn: () => true, permOn })) {
-        toast({ title: NAVIGATE_DENIED_MSG });
-        return;
-      }
       if (child.view === "vouchers" && child.mode) setVouchersMode(child.mode);
       if (child.view === "settings" && child.section) setSettingsSection(child.section);
       if (child.view === "data-mgmt" && child.section) setDmSection(child.section);
@@ -235,13 +254,40 @@ function AppRoot() {
       if (child.view !== "contract") setContractId(null);
       if (child.view !== "customer-file") setCustomerFileId(null);
     },
-    [manager, isDeveloper, permOn, toast]
+    []
+  );
+
+  // اختيار بند من القائمة الجانبية — حرس التنقل الحرفي أولًا (مرآة _navigate: main_window.py:1984-1988):
+  // بند شل بلا صلاحية لا يُفتح ويظهر توست المكتبي الحرفي — والميزات لا تمنع الفتح (تخفي الزر فقط)
+  // جولة S1 — الخروج من الإعدادات بتغييرات غير محفوظة يوقف لنافذة تأكيد قبل التبديل
+  const selectChild = React.useCallback(
+    (child: NavChild) => {
+      if (!isChildVisible(child, { isAdmin: manager, isDeveloper, flagOn: () => true, permOn })) {
+        toast({ title: NAVIGATE_DENIED_MSG });
+        return;
+      }
+      if (viewRef.current === "settings" && child.view !== "settings" && settingsDirtyRef.current) {
+        setPendingNavChild(child);
+        return;
+      }
+      applyChildNavigation(child);
+    },
+    [manager, isDeveloper, permOn, toast, applyChildNavigation]
   );
 
   // أي 401 في أي شاشة ⇒ إعادة فحص الجلسة ⇒ عرض شاشة الدخول
   const onAuthError = React.useCallback(() => {
     qc.invalidateQueries({ queryKey: ["auth"] });
   }, [qc]);
+
+  // جولة S1 — كولباك مستقر لرفع حالة «تغييرات غير محفوظة» من صفحة الإعدادات
+  const handleSettingsDirty = React.useCallback((d: boolean) => setSettingsDirty(d), []);
+  // جولة S1 — مربعا الرابط داخل الإعدادات يفتحان الشاشتين المستقلتين بنفس بند الشل
+  const openDataManagementFromSettings = React.useCallback(() => {
+    setDmSection("backup");
+    setView("data-mgmt");
+  }, []);
+  const openUsersFromSettings = React.useCallback(() => setView("users"), []);
 
   // (إصلاح عطل M7) أي 402 من الخادم ⇒ شاشة «انتهت الفترة التجريبية» بدل أخطاء API المتفرقة
   const [subscriptionExpiredMsg, setSubscriptionExpiredMsg] = React.useState<string | null>(null);
@@ -653,7 +699,14 @@ function AppRoot() {
         />
       )}
       {view === "settings" && (
-        <SettingsView user={user} onAuthError={onAuthError} initialSection={settingsSection} />
+        <SettingsView
+          user={user}
+          onAuthError={onAuthError}
+          initialSection={settingsSection}
+          onDirtyChange={handleSettingsDirty}
+          onOpenDataManagement={openDataManagementFromSettings}
+          onOpenUsers={openUsersFromSettings}
+        />
       )}
       {view === "users" && <UsersView user={user} onAuthError={onAuthError} />}
       {view === "data-mgmt" && (
@@ -662,6 +715,35 @@ function AppRoot() {
       {view === "dev-console" && user.role === "developer" && (
         <DevConsoleView user={user} onAuthError={onAuthError} />
       )}
+
+      {/* جولة S1 — نافذة تأكيد الخروج من الإعدادات بتغييرات غير محفوظة */}
+      <AlertDialog open={pendingNavChild !== null} onOpenChange={(open) => !open && setPendingNavChild(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>تغييرات غير محفوظة في الإعدادات</AlertDialogTitle>
+            <AlertDialogDescription>
+              لديك تعديلات لم تُحفظ بعد. «متابعة بلا حفظ» ستهجرها وتبدّل الشاشة، و«البقاء» يعيدك للإعدادات لحفظها أو تجاهلها من الشريط الثابت.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-9">البقاء في الإعدادات</AlertDialogCancel>
+            <AlertDialogAction
+              className="h-9"
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingNavChild) {
+                  setSettingsDirty(false);
+                  settingsDirtyRef.current = false;
+                  setPendingNavChild(null);
+                  applyChildNavigation(pendingNavChild);
+                }
+              }}
+            >
+              متابعة بلا حفظ
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* البحث الشامل — Ctrl+K أو زر الشريط العلوي */}
       <SearchDialog

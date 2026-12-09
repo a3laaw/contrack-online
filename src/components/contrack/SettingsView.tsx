@@ -1,68 +1,124 @@
 "use client";
 
 /**
- * شاشة الإعدادات — نقطة الدخول (المرحلة 9 · بند 6).
- * أُعيدت هيكلتها إلى تبويبات مطابقة للمكتبي حرفيًا (settings.py:461-533):
- *   ⌂ بيانات الشركة · ▤ الطباعة والعرض · ◆ الأمان والمستخدمون/كلمة المرور ·
- *   ◷ جدول الزيارات ·
- *   ⊞ البيانات والنسخ الاحتياطي · ⚙ أدوات المطور (developer فقط — بتابات
- *   داخلية خمسة). المحتوى موزع في src/components/contrack/settings/*.
- *   Task 105 — تاب «حسابات المصروفات» أُسقط مع دمج الشجرة في دليل الحسابات الموحد.
- *   الجلسة 12 — قرار المالك: تابا «أنواع العقود» و«مراحل المتابعة» حُذفا من الإعدادات
- *   — موضعُهما الوحيد وحدة «القوائم المرجعية» (RefListsView تضمّن المدرّين نفسهما).
- *   2026-11-15 — قرار المالك: تاب «▦ جدول الكميات BOQ» نُقل كذلك إلى وحدة
- *   «القوائم المرجعية» («انقل جدول الكميات من الاعدادت الي القوائم المرجعيه»)
- *   — نفس المكوّن BoqDocsTab يُصيّر هناك بلا تكرار.
- *   الجلسة 14 — قرار المالك «احنا عندنا قواعد للقائمه الجانبيه»: شريط التبويبات
- *   الأفقي حُذف من الشاشة — القائمة الجانبية (nav-structure) هي الملاحّ الوحيد،
- *   وكل تاب له بند شل كاملة العدّ (الشركات للمطور · النسخ الآلي · أدوات المطور
- *   · إدارة البيانات شاشة مستقلة). الأقسام تقودها حروف الشل (initialSection) فقط.
- *
- * كل الأسلاك القائمة محفوظة: /api/settings (بيانات الشركة والنسخ التلقائي)،
- * /api/payment-methods، تبويب المزايا الحي عبر /api/feature-flags.
+ * شاشة الإعدادات — الجولة S1: هيكل Odoo + نقل الإعدادات الحالية بلا تغيير.
+ *   - الشريط الجانبي (يمين RTL) بالمجالات التسعة من الكتالوج؛ المجالات الفارغة
+ *     (الموارد البشرية · المخازن والمشتريات) تعرض «قريبًا» بوصف ولا تُخفى.
+ *   - خانة بحث في الأعلى تطابق العنوان والوصف والكلمات المفتاحية عبر كل المجالات،
+ *     تُخفي غير المطابق وتظلل المطابق متجاهلة التشكيل والهمزات (settings-catalog.ts).
+ *   - شريط حفظ/تجاهل ثابت أسفل الصفحة: الحفظ دفعة واحدة بتجميع الحقول المتغيرة
+ *     فقط عبر /api/settings (settings-diff.ts) وتعطيل الحفظ بلا تغيير، وتنبيه
+ *     الخروج بتغيير غير محفوظ (beforeunload + حارس تنقل الشل onDirtyChange).
+ *   - الروابط المباشرة القديمة (initialSection من الشل) تظل تعمل وتحوّل للمكان
+ *     الجديد عبر resolveDomainFromLegacySection.
+ * كل الأسلاك القائمة محفوظة حرفيًا: /api/settings (الحفظ الدفعي بنفس شكل
+ * الـpayload حقليًا) · /api/payment-methods · /api/visits/* · /api/posting-rules ·
+ * /api/auth/credentials · /api/feature-flags — الجرد الحرفي في
+ * docs/proposals/settings-s1-map.md.
  */
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPut } from "./api";
 import type { PaymentMethodsResponse, SettingsResponse, User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
-import { CompanyTab } from "./settings/company-tab";
+import {
+  type SettingsBoxDef,
+  type SettingsDomainId,
+  type SettingsRoles,
+  resolveDomainFromLegacySection,
+  searchSettingsCatalog,
+  visibleDomains,
+} from "./settings/settings-catalog";
+import { collectChangedFields } from "./settings/settings-diff";
+import {
+  SettingsBoxShell,
+  SettingsSaveBar,
+  SettingsSearchBar,
+  SettingsSearchResults,
+  SettingsSidebar,
+} from "./settings/settings-parts";
+import { CompanyIdentityCard, EvmThresholdsCard, FinancialSettingsCard, PaymentMethodsCard } from "./settings/company-tab";
+import { PrintIdentityCard, PrintOptionsCard } from "./settings/appearance-tab";
+import { AutoBackupCard } from "./settings/backup-tab";
+import { PasswordChangeCard } from "./settings/security-tab";
 import { CompaniesTab } from "./settings/companies-tab";
-import { AppearanceTab } from "./settings/appearance-tab";
-import { SecurityTab } from "./settings/security-tab";
 import { VisitsTab } from "./settings/visits-tab";
 import { PostingRulesTab } from "./settings/posting-rules-tab";
-import { BackupTab } from "./settings/backup-tab";
 import { DeveloperTab } from "./settings/developer-tab";
-import { type SettingsFormDTO } from "./settings/shared";
-import { resolveInitialSection } from "./settings/tabs-catalog";
+import type { SettingsFormDTO } from "./settings/shared";
 
 interface SettingsViewProps {
   user: User;
   onAuthError: () => void;
-  /** القسم المبدئي من القائمة الجانبية (قيمة تبويب: company/appearance/security/…) */
+  /** القسم المبدئي من القائمة الجانبية (قيمة الشل القديمة: company/appearance/…) — تحوّل للمجال الجديد */
   initialSection?: string;
+  /** رفع حالة «تغييرات غير محفوظة» إلى الشل — لتنبيه الخروج عند مغادرة الإعدادات */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** فتح شاشة إدارة البيانات المستقلة — مربع data.management */
+  onOpenDataManagement?: () => void;
+  /** فتح شاشة المستخدمين المستقلة — مربع users.management */
+  onOpenUsers?: () => void;
 }
 
-export function SettingsView({ user, onAuthError, initialSection }: SettingsViewProps) {
+export function SettingsView({
+  user,
+  onAuthError,
+  initialSection,
+  onDirtyChange,
+  onOpenDataManagement,
+  onOpenUsers,
+}: SettingsViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   // is_admin() المكتبية تشمل المدير والمطور — وis_developer للمطور وحده
   const manager = user.role === "admin" || user.role === "developer";
   const isDeveloper = user.role === "developer";
+  const roles: SettingsRoles = React.useMemo(() => ({ manager, developer: isDeveloper }), [manager, isDeveloper]);
 
-  // القسم النشط — يقوده اختيار القائمة الجانبية حصرًا (الجلسة 14: بلا شريط تبويبات داخلي)
-  const [tab, setTab] = React.useState(() => resolveInitialSection(initialSection, manager, isDeveloper));
+  // ===== الكتالوج: المجالات المرئية + المجال النشط + البحث =====
+  const groups = React.useMemo(() => visibleDomains(roles), [roles]);
+
+  const [domain, setDomain] = React.useState<SettingsDomainId>(() =>
+    resolveDomainFromLegacySection(initialSection, roles)
+  );
   React.useEffect(() => {
-    setTab(resolveInitialSection(initialSection, manager, isDeveloper));
-  }, [initialSection, manager, isDeveloper]);
+    setDomain(resolveDomainFromLegacySection(initialSection, roles));
+  }, [initialSection, roles]);
 
+  const [query, setQuery] = React.useState("");
+  const searching = query.trim().length > 0;
+  const searchGroups = React.useMemo(() => searchSettingsCatalog(query, roles), [query, roles]);
+  const searchCount = React.useMemo(() => searchGroups.reduce((n, g) => n + g.hits.length, 0), [searchGroups]);
+  const resultCounts = React.useMemo(() => {
+    const m = new Map<string, number>();
+    for (const g of searchGroups) m.set(g.domain.id, g.hits.length);
+    return m;
+  }, [searchGroups]);
+
+  const activeGroup = groups.find((g) => g.domain.id === domain) ?? groups[0] ?? null;
+
+  // أقسام المجال النشط — تجميع المربعات حسب section بترتيب الكتالوج
+  const activeSections = React.useMemo(() => {
+    if (!activeGroup) return [];
+    const order: string[] = [];
+    const map = new Map<string, SettingsBoxDef[]>();
+    for (const b of activeGroup.boxes) {
+      if (!map.has(b.section)) {
+        map.set(b.section, []);
+        order.push(b.section);
+      }
+      map.get(b.section)!.push(b);
+    }
+    return order.map((title) => ({ title, boxes: map.get(title)! }));
+  }, [activeGroup]);
+
+  // ===== نموذج /api/settings — نفس المسار والاستعلام كما كان حرفيًا =====
   const settingsQuery = useQuery<SettingsResponse>({
     queryKey: ["settings"],
     queryFn: () => apiGet<SettingsResponse>("/api/settings"),
@@ -80,6 +136,30 @@ export function SettingsView({ user, onAuthError, initialSection }: SettingsView
     if (settingsQuery.data?.settings) setForm(settingsQuery.data.settings as SettingsFormDTO);
   }, [settingsQuery.data]);
 
+  const original = settingsQuery.data?.settings as SettingsFormDTO | undefined;
+  // الحفظ الدفعي — تجميع الحقول المتغيرة فقط، لا إرسال غير المتغير (settings-diff)
+  const changed = React.useMemo(
+    () => (form && original ? collectChangedFields(original, form) : {}),
+    [form, original]
+  );
+  const changedCount = Object.keys(changed).length;
+  const dirty = changedCount > 0;
+
+  // رفع حالة الاتساخ للشل + تنبيه الخروج بتغيير غير محفوظ (إغلاق/تحديث الصفحة)
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  React.useEffect(() => {
+    if (!dirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+
   const fail = React.useCallback(
     (e: unknown, title: string) => {
       if (e instanceof ApiError && e.status === 401) onAuthError();
@@ -88,108 +168,139 @@ export function SettingsView({ user, onAuthError, initialSection }: SettingsView
     [onAuthError, toast]
   );
 
+  // نفس المسار ونفس شكل الـpayload — جزئي من نفس الـDTO (الخادم يعالج الحقليًا)
   const saveMutation = useMutation({
-    mutationFn: () => apiPut<{ settings: SettingsFormDTO }>("/api/settings", form),
+    mutationFn: () => apiPut<{ settings: SettingsFormDTO }>("/api/settings", changed),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["settings"] });
-      toast({ title: "تم الحفظ", description: "حُفظت الإعدادات بنجاح" });
+      toast({ title: "تم الحفظ", description: `حُفظت الإعدادات — ${changedCount} حقل` });
     },
     onError: (e) => fail(e, "تعذر حفظ الإعدادات"),
   });
 
-  const upd = (patch: Partial<SettingsFormDTO>) => setForm((f) => (f ? { ...f, ...patch } : f));
+  const upd = React.useCallback(
+    (patch: Partial<SettingsFormDTO>) => setForm((f) => (f ? { ...f, ...patch } : f)),
+    []
+  );
+
+  const discard = React.useCallback(() => {
+    if (original) setForm(original);
+  }, [original]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
   const formError = manager && settingsQuery.isError;
 
+  const openLink = React.useCallback(
+    (view: string, section?: string) => {
+      if (view === "data-mgmt") onOpenDataManagement?.();
+      else if (view === "users") onOpenUsers?.();
+      else if (section) setDomain(resolveDomainFromLegacySection(section, roles));
+    },
+    [onOpenDataManagement, onOpenUsers, roles]
+  );
+
+  // ===== محتوى المربع — المكوّن المنقول حرفيًا حسب مفتاح الكتالوج =====
+  const renderBoxContent = (box: SettingsBoxDef): React.ReactNode => {
+    const formBox = <BoxSkeleton />;
+    switch (box.key) {
+      case "general.company-identity":
+        return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <CompanyIdentityCard form={form!} upd={upd} /> : formBox;
+      case "general.print-identity":
+        return <PrintIdentityCard />;
+      case "general.print-options":
+        return <PrintOptionsCard />;
+      case "accounting.financial":
+        return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <FinancialSettingsCard form={form!} upd={upd} methodsQuery={methodsQuery} /> : formBox;
+      case "accounting.payment-methods":
+        return <PaymentMethodsCard methodsQuery={methodsQuery} onAuthError={onAuthError} />;
+      case "accounting.posting-rules":
+        return <PostingRulesTab onAuthError={onAuthError} />;
+      case "contracts.evm":
+        return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <EvmThresholdsCard form={form!} upd={upd} /> : formBox;
+      case "operations.visits":
+        return <VisitsTab onAuthError={onAuthError} />;
+      case "users.password":
+        return <PasswordChangeCard onAuthError={onAuthError} />;
+      case "data.auto-backup":
+        return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <AutoBackupCard form={form!} upd={upd} /> : formBox;
+      case "developer.companies":
+        return <CompaniesTab />;
+      case "developer.tools":
+        return <DeveloperTab onAuthError={onAuthError} />;
+      default:
+        return null;
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-bold whitespace-nowrap">الإعدادات</h1>
-        <span className="hidden xl:inline text-xs text-muted-foreground">بيانات الشركة والطباعة والأمان والزيارات والنسخ — وBOQ والأنواع والمراحل في «القوائم المرجعية»</span>
+        <span className="hidden xl:inline text-xs text-muted-foreground">
+          مجالات على نمط Odoo — البحث بالأعلى والحفظ الدفعي بالشريط الثابت؛ جدول الزيارات والترحيل ببنية الشاشات نفسها
+        </span>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        {/* ===== 0) الشركات — SaaS (Task 97: للمطور فقط — مدير الشركة يبقى داخل شركته) ===== */}
-        {isDeveloper && (
-          <TabsContent value="companies" className="space-y-4">
-            <CompaniesTab />
-          </TabsContent>
-        )}
+      <SettingsSearchBar query={query} onQueryChange={setQuery} resultCount={searchCount} />
 
-        {/* ===== 1) بيانات الشركة (مدير/مطور — is_admin) ===== */}
-        {manager && (
-          <TabsContent value="company" className="space-y-4">
-            {!formReady ? (
-              formError ? (
-                <Card className="border-status-danger/40">
-                  <CardContent className="p-6 text-center text-sm text-muted-foreground">{errMessage(settingsQuery.error)}</CardContent>
-                </Card>
-              ) : (
-                <SettingsSkeleton />
-              )
+      {searching ? (
+        <SettingsSearchResults groups={searchGroups} query={query} onOpenLink={openLink} />
+      ) : (
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+          {/* الشريط الجانبي يمين RTL — أول عنصر في flex-row داخل dir=rtl */}
+          <SettingsSidebar groups={groups} activeId={domain} onSelect={(id) => setDomain(id as SettingsDomainId)} />
+          <div className="min-w-0 flex-1 space-y-5">
+            {activeGroup && activeGroup.empty ? (
+              <div className="rounded-xl border border-dashed p-8 text-center">
+                <p className="text-sm font-bold">{activeGroup.domain.label}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{activeGroup.domain.description}</p>
+                <Badge variant="outline" className="mt-3">قريبًا</Badge>
+              </div>
             ) : (
-              <CompanyTab
-                form={form!}
-                upd={upd}
-                methodsQuery={methodsQuery}
-                onReset={() => setForm(settingsQuery.data!.settings as SettingsFormDTO)}
-                onSave={() => saveMutation.mutate()}
-                savePending={saveMutation.isPending}
-                onAuthError={onAuthError}
-              />
+              activeSections.map((s) => (
+                <div key={s.title} className="space-y-2.5">
+                  <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{s.title}</h2>
+                  <div className="space-y-3">
+                    {s.boxes.map((box) => (
+                      <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink}>
+                        {renderBoxContent(box)}
+                      </SettingsBoxShell>
+                    ))}
+                  </div>
+                </div>
+              ))
             )}
-          </TabsContent>
-        )}
+          </div>
+        </div>
+      )}
 
-        {/* ===== 2) الطباعة والعرض (الجميع) ===== */}
-        <TabsContent value="appearance" className="space-y-4">
-          <AppearanceTab />
-        </TabsContent>
-
-        {/* ===== 3) الأمان والمستخدمون / كلمة المرور — الجلسة 13: تغيير كلمة المرور الذاتي
-             عبر /api/auth/credentials (كان المسار يتيمًا بلا واجهة) ===== */}
-        <TabsContent value="security" className="space-y-4">
-          <SecurityTab manager={manager} username={user.username} onAuthError={onAuthError} />
-        </TabsContent>
-
-        {/* ===== 5) جدول الزيارات (مدير) ===== */}
-        {manager && <TabsContent value="visits"><VisitsTab onAuthError={onAuthError} /></TabsContent>}
-
-        {/* ===== 5-ب) قواعد الترحيل (مدير — Task 106): قوالب القيد الآلي للسندات ===== */}
-        {manager && <TabsContent value="posting-rules"><PostingRulesTab onAuthError={onAuthError} /></TabsContent>}
-
-        {/* ===== 6) البيانات والنسخ الاحتياطي (مدير) ===== */}
-        {manager && (
-          <TabsContent value="backup" className="space-y-4">
-            {!formReady ? (
-              <SettingsSkeleton />
-            ) : (
-              <BackupTab
-                form={form!}
-                upd={upd}
-                onReset={() => setForm(settingsQuery.data!.settings as SettingsFormDTO)}
-                onSave={() => saveMutation.mutate()}
-                savePending={saveMutation.isPending}
-              />
-            )}
-          </TabsContent>
-        )}
-
-        {/* ===== 7) أدوات المطور (developer فقط — بتابات داخلية خمسة) ===== */}
-        {isDeveloper && <TabsContent value="developer"><DeveloperTab onAuthError={onAuthError} /></TabsContent>}
-      </Tabs>
+      {/* شريط الحفظ/تجاهل الثابت — الحفظ دفعة واحدة للحقول المتغيرة فقط عبر /api/settings */}
+      <SettingsSaveBar
+        dirty={dirty}
+        changedCount={changedCount}
+        onSave={() => saveMutation.mutate()}
+        onDiscard={discard}
+        pending={saveMutation.isPending}
+      />
     </div>
   );
 }
 
-function SettingsSkeleton() {
+// ==================== حالات التحميل والخطأ لكروت النموذج ====================
+
+function BoxSkeleton() {
   return (
-    <div className="space-y-4">
-      <Skeleton className="h-8 w-40" />
-      <Skeleton className="h-52 rounded-xl" />
-      <Skeleton className="h-64 rounded-xl" />
-      <Skeleton className="h-52 rounded-xl" />
+    <div className="space-y-2">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-28 rounded-lg" />
     </div>
+  );
+}
+
+function FormErrorCard({ error }: { error: unknown }) {
+  return (
+    <Card className="border-status-danger/40">
+      <CardContent className="p-6 text-center text-sm text-muted-foreground">{errMessage(error)}</CardContent>
+    </Card>
   );
 }

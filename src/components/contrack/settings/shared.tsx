@@ -2,14 +2,14 @@
 
 /**
  * مشتركات تبويبات الإعدادات — أنماط موحدة نقلتها من SettingsView القديم
- * (SaveRow · خيارات غير متاحة · بطاقة «خاص بنسخة سطح المكتب») + نموذج الإعدادات.
- * النصوص الحرفية للمكتبي تُنقل كما هي في كل تبويب على حدة.
+ * (خيارات غير متاحة · بطاقة «خاص بنسخة سطح المكتب») + نموذج الإعدادات.
+ * صف الحفظ القديم SaveRow استُبدل في الجولة S1 بشريط الحفظ/تجاهل الثابت
+ * أسفل صفحة الإعدادات (settings-parts.tsx) — الحفظ الدفعي دفعة واحدة.
+ * النصوص الحرفية للمكتبي تُنقل كما هي في كل كارت على حدة.
  */
 
 import * as React from "react";
-import { Loader2, RotateCcw, Save } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SettingsDTO } from "../contrack-types";
 
@@ -18,31 +18,6 @@ export type SettingsFormDTO = SettingsDTO & {
   autoBackupEnabled?: boolean;
   autoBackupInterval?: number;
 };
-
-// ==================== صف الحفظ (كالمكتبي _save_row) ====================
-
-export function SaveRow({
-  onReset,
-  onSave,
-  pending,
-}: {
-  onReset: () => void;
-  onSave: () => void;
-  pending: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-end gap-2 border-t pt-3">
-      <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onReset} disabled={pending}>
-        <RotateCcw className="size-4" />
-        استعادة
-      </Button>
-      <Button size="sm" className="h-9 gap-1.5" onClick={onSave} disabled={pending}>
-        {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-        حفظ الإعدادات
-      </Button>
-    </div>
-  );
-}
 
 // ==================== خيار غير متاح (نمط شفاف واضح) ====================
 

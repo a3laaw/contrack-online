@@ -1,11 +1,15 @@
 "use client";
 
 /**
- * تبويب «⌂ بيانات الشركة» — مرآة المكتبي _tab_company (settings.py:540-699):
- * بيانات الشركة + نص هيدر النظام + الإعدادات المالية (رسوم البنك · بوابة
- * صرف الباطن · الأرصدة الافتتاحية) + أساليب الدفع والرسوم (PaymentMethodsDialog
- * المكتبية كشبكة ويب) + صف الحفظ. كل الأسلاك عبر /api/settings و
- * /api/payment-methods كما كانت — بلا تغيير في العقود.
+ * كروت «بيانات الشركة» القديمة بعد نقلها إلى مربعات الكتالوج — الجولة S1.
+ * المركّب القديم CompanyTab تفكك إلى أربعة كروت مستقلة توزعها صفحة الإعدادات
+ * الجديدة على المجالات وفق docs/proposals/settings-s1-map.md:
+ *   بيانات الشركة → عام/هوية الشركة · الإعدادات المالية → المحاسبة/الإعدادات المالية
+ *   عتبات EVM → العقود والمقاولات/عتبات المتابعة · أساليب الدفع → المحاسبة/أساليب الدفع.
+ * الأسلاك الحرفية كما كانت: كل الحقول عبر نموذج /api/settings (الحفظ الدفعي من
+ * شريط الصفحة الثابت) وأساليب الدفع عبر /api/payment-methods حفظًا فوريًا —
+ * بلا تغيير في العقود ولا الأسماء المخزنة. صف الحفظ داخل الكروت حُذف لمصلحة
+ * شريط الحفظ الدفعي الثابت أسفل الصفحة (S1 — قرار المالك).
  */
 
 import * as React from "react";
@@ -55,179 +59,186 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiPatch, apiPost } from "../api";
 import type { PaymentMethodDTO, PaymentMethodsResponse } from "../contrack-types";
 import { errMessage } from "../contrack-types";
-import { SaveRow, type SettingsFormDTO } from "./shared";
+import type { SettingsFormDTO } from "./shared";
 
-export interface CompanyTabProps {
+export interface SettingsCardProps {
   form: SettingsFormDTO;
   upd: (patch: Partial<SettingsFormDTO>) => void;
-  methodsQuery: { data?: PaymentMethodsResponse; isLoading: boolean };
-  onReset: () => void;
-  onSave: () => void;
-  savePending: boolean;
-  onAuthError: () => void;
 }
 
-export function CompanyTab({ form, upd, methodsQuery, onReset, onSave, savePending, onAuthError }: CompanyTabProps) {
+// ==================== عام / هوية الشركة — كارت بيانات الشركة كما هو حرفيًا ====================
+
+export function CompanyIdentityCard({ form, upd }: SettingsCardProps) {
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">بيانات الشركة</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="s-company">اسم الشركة</Label>
-            <Input id="s-company" className="h-9" value={form.companyName} onChange={(e) => upd({ companyName: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="s-currency">العملة</Label>
-            <Input id="s-currency" className="h-9" value={form.currency} onChange={(e) => upd({ currency: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="s-phone">الهاتف</Label>
-            <Input id="s-phone" className="h-9" dir="ltr" value={form.companyPhone} onChange={(e) => upd({ companyPhone: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="s-email">البريد الإلكتروني</Label>
-            <Input id="s-email" className="h-9" dir="ltr" type="email" value={form.companyEmail} onChange={(e) => upd({ companyEmail: e.target.value })} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="s-address">العنوان</Label>
-            <Input id="s-address" className="h-9" value={form.companyAddress} onChange={(e) => upd({ companyAddress: e.target.value })} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="s-header">نص هيدر النظام</Label>
-            <Input
-              id="s-header"
-              className="h-9"
-              placeholder="نظام إدارة العقود والمحاسبة"
-              value={form.headerTitle ?? ""}
-              onChange={(e) => upd({ headerTitle: e.target.value })}
-            />
-            <p className="text-xs text-muted-foreground">
-              يظهر كنص هيدر في أعلى شاشات النظام ويُستخدم كعنوان افتراضي في المطبوعات عند الحاجة
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">الإعدادات المالية</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between rounded-lg border p-3">
-              <div>
-                <div className="text-sm font-medium">رسوم البنك</div>
-                <div className="text-xs text-muted-foreground">تفعيل احتساب رسوم على سندات القبض</div>
-              </div>
-              <Switch checked={form.bankFeeEnabled} onCheckedChange={(v) => upd({ bankFeeEnabled: v })} />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border p-3">
-              <div>
-                <div className="text-sm font-medium">بوابة صرف الباطن</div>
-                <div className="text-xs text-muted-foreground">إيقاف خط الباطن حتى تحصيل دفعة العميل (subPayClientGate)</div>
-              </div>
-              <Switch checked={form.subPayClientGate} onCheckedChange={(v) => upd({ subPayClientGate: v })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-fee">قيمة رسوم البنك</Label>
-              <Input id="s-fee" className="h-9" dir="ltr" type="number" min="0" step="0.001" value={String(form.bankFeeAmount ?? "")} onChange={(e) => upd({ bankFeeAmount: Number(e.target.value || 0) })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>طريقة رسوم البنك</Label>
-              <Select value={form.bankFeeMethod || ""} onValueChange={(v) => upd({ bankFeeMethod: v })}>
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="اختر الطريقة" />
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {(methodsQuery.data?.methods ?? []).map((m) => (
-                    <SelectItem key={m.id} value={m.name}>{m.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-ob-bank">الرصيد الافتتاحي — البنك</Label>
-              <Input id="s-ob-bank" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceBank ?? "")} onChange={(e) => upd({ openingBalanceBank: Number(e.target.value || 0) })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-ob-cash">الرصيد الافتتاحي — الصندوق</Label>
-              <Input id="s-ob-cash" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceCash ?? "")} onChange={(e) => upd({ openingBalanceCash: Number(e.target.value || 0) })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-ob-date">تاريخ الرصيد الافتتاحي</Label>
-              <Input id="s-ob-date" className="h-9" dir="ltr" type="date" value={(form.openingBalanceDate || "").slice(0, 10)} onChange={(e) => upd({ openingBalanceDate: e.target.value })} />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">عتبات لوحة قيادة المشروع EVM</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">بيانات الشركة</CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="s-company">اسم الشركة</Label>
+          <Input id="s-company" className="h-9" value={form.companyName} onChange={(e) => upd({ companyName: e.target.value })} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="s-currency">العملة</Label>
+          <Input id="s-currency" className="h-9" value={form.currency} onChange={(e) => upd({ currency: e.target.value })} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="s-phone">الهاتف</Label>
+          <Input id="s-phone" className="h-9" dir="ltr" value={form.companyPhone} onChange={(e) => upd({ companyPhone: e.target.value })} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="s-email">البريد الإلكتروني</Label>
+          <Input id="s-email" className="h-9" dir="ltr" type="email" value={form.companyEmail} onChange={(e) => upd({ companyEmail: e.target.value })} />
+        </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="s-address">العنوان</Label>
+          <Input id="s-address" className="h-9" value={form.companyAddress} onChange={(e) => upd({ companyAddress: e.target.value })} />
+        </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="s-header">نص هيدر النظام</Label>
+          <Input
+            id="s-header"
+            className="h-9"
+            placeholder="نظام إدارة العقود والمحاسبة"
+            value={form.headerTitle ?? ""}
+            onChange={(e) => upd({ headerTitle: e.target.value })}
+          />
           <p className="text-xs text-muted-foreground">
-            ج3 §9.3 — عتبات تحذيرات اللوحة لكل شركة: المؤشر تحت العتبة يُلوّن وينشئ تحذيرًا، والبنود المتأخرة فوق عتبة الأيام تُجمع في تحذير واحد. خارج النطاق يُسقط للقيمة الافتراضية عند القراءة.
+            يظهر كنص هيدر في أعلى شاشات النظام ويُستخدم كعنوان افتراضي في المطبوعات عند الحاجة
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="s-evm-spi">أدنى SPI مقبول</Label>
-              <Input
-                id="s-evm-spi"
-                className="h-9"
-                dir="ltr"
-                type="number"
-                min="0.001"
-                max="1"
-                step="0.01"
-                value={String(form.evmSpiMin ?? 0.95)}
-                onChange={(e) => upd({ evmSpiMin: Number(e.target.value || 0) })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-evm-cpi">أدنى CPI مقبول</Label>
-              <Input
-                id="s-evm-cpi"
-                className="h-9"
-                dir="ltr"
-                type="number"
-                min="0.001"
-                max="1"
-                step="0.01"
-                value={String(form.evmCpiMin ?? 0.95)}
-                onChange={(e) => upd({ evmCpiMin: Number(e.target.value || 0) })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-evm-delay">أقصى تأخر بند (يومًا)</Label>
-              <Input
-                id="s-evm-delay"
-                className="h-9"
-                dir="ltr"
-                type="number"
-                min="0"
-                step="1"
-                value={String(form.evmMaxDelayDays ?? 7)}
-                onChange={(e) => upd({ evmMaxDelayDays: Number(e.target.value || 0) })}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <PaymentMethodsCard methodsQuery={methodsQuery} onAuthError={onAuthError} />
-
-      <SaveRow onReset={onReset} onSave={onSave} pending={savePending} />
-    </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
-// ==================== أساليب الدفع والرسوم (كالمكتبي PaymentMethodsDialog) ====================
+// ==================== المحاسبة / الإعدادات المالية — كارت الإعدادات المالية كما هو حرفيًا ====================
 
-function PaymentMethodsCard({
+export interface FinancialSettingsCardProps extends SettingsCardProps {
+  methodsQuery: { data?: PaymentMethodsResponse; isLoading: boolean };
+}
+
+export function FinancialSettingsCard({ form, upd, methodsQuery }: FinancialSettingsCardProps) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">الإعدادات المالية</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-lg border p-3">
+            <div>
+              <div className="text-sm font-medium">رسوم البنك</div>
+              <div className="text-xs text-muted-foreground">تفعيل احتساب رسوم على سندات القبض</div>
+            </div>
+            <Switch checked={form.bankFeeEnabled} onCheckedChange={(v) => upd({ bankFeeEnabled: v })} />
+          </div>
+          <div className="flex items-center justify-between rounded-lg border p-3">
+            <div>
+              <div className="text-sm font-medium">بوابة صرف الباطن</div>
+              <div className="text-xs text-muted-foreground">إيقاف خط الباطن حتى تحصيل دفعة العميل (subPayClientGate)</div>
+            </div>
+            <Switch checked={form.subPayClientGate} onCheckedChange={(v) => upd({ subPayClientGate: v })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-fee">قيمة رسوم البنك</Label>
+            <Input id="s-fee" className="h-9" dir="ltr" type="number" min="0" step="0.001" value={String(form.bankFeeAmount ?? "")} onChange={(e) => upd({ bankFeeAmount: Number(e.target.value || 0) })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>طريقة رسوم البنك</Label>
+            <Select value={form.bankFeeMethod || ""} onValueChange={(v) => upd({ bankFeeMethod: v })}>
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder="اختر الطريقة" />
+              </SelectTrigger>
+              <SelectContent className="max-h-60">
+                {(methodsQuery.data?.methods ?? []).map((m) => (
+                  <SelectItem key={m.id} value={m.name}>{m.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-ob-bank">الرصيد الافتتاحي — البنك</Label>
+            <Input id="s-ob-bank" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceBank ?? "")} onChange={(e) => upd({ openingBalanceBank: Number(e.target.value || 0) })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-ob-cash">الرصيد الافتتاحي — الصندوق</Label>
+            <Input id="s-ob-cash" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceCash ?? "")} onChange={(e) => upd({ openingBalanceCash: Number(e.target.value || 0) })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-ob-date">تاريخ الرصيد الافتتاحي</Label>
+            <Input id="s-ob-date" className="h-9" dir="ltr" type="date" value={(form.openingBalanceDate || "").slice(0, 10)} onChange={(e) => upd({ openingBalanceDate: e.target.value })} />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ==================== العقود والمقاولات / عتبات المتابعة — كارت EVM كما هو حرفيًا ====================
+
+export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">عتبات لوحة قيادة المشروع EVM</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          ج3 §9.3 — عتبات تحذيرات اللوحة لكل شركة: المؤشر تحت العتبة يُلوّن وينشئ تحذيرًا، والبنود المتأخرة فوق عتبة الأيام تُجمع في تحذير واحد. خارج النطاق يُسقط للقيمة الافتراضية عند القراءة.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="s-evm-spi">أدنى SPI مقبول</Label>
+            <Input
+              id="s-evm-spi"
+              className="h-9"
+              dir="ltr"
+              type="number"
+              min="0.001"
+              max="1"
+              step="0.01"
+              value={String(form.evmSpiMin ?? 0.95)}
+              onChange={(e) => upd({ evmSpiMin: Number(e.target.value || 0) })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-evm-cpi">أدنى CPI مقبول</Label>
+            <Input
+              id="s-evm-cpi"
+              className="h-9"
+              dir="ltr"
+              type="number"
+              min="0.001"
+              max="1"
+              step="0.01"
+              value={String(form.evmCpiMin ?? 0.95)}
+              onChange={(e) => upd({ evmCpiMin: Number(e.target.value || 0) })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="s-evm-delay">أقصى تأخر بند (يومًا)</Label>
+            <Input
+              id="s-evm-delay"
+              className="h-9"
+              dir="ltr"
+              type="number"
+              min="0"
+              step="1"
+              value={String(form.evmMaxDelayDays ?? 7)}
+              onChange={(e) => upd({ evmMaxDelayDays: Number(e.target.value || 0) })}
+            />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ==================== المحاسبة / أساليب الدفع — كارت أساليب الدفع كما هو حرفيًا ====================
+
+export function PaymentMethodsCard({
   methodsQuery,
   onAuthError,
 }: {
