@@ -128,9 +128,8 @@ export function floatRepr(n: number): string {
 }
 
 /** تنسيق مبلغ بالرسائل: {:,.3f} الحرفية (1,200.250) */
-export function fmt3(n: number): string {
-  return n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-}
+/** توحيد 12B-4 — إعادة تصدير: الجسم كان مطابقًا لformatKWD (المستهلكون parse-core/execute بأرقام — الجرد 12B-1 أ #4) */
+export { formatKWD as fmt3 } from "../format";
 
 /** حالة غير معروفة ⇒ «نشط» مع تحذير (import_service.py:523-526) */
 export function normalizeStatus(status: string): { status: string; unknown: boolean } {

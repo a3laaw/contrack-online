@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { formatKWD as money } from "@/lib/format";
 
 /**
  * تقرير الفروقات (V3.2 ج) — المرجع: contracts.py GapsDialog
@@ -55,8 +56,6 @@ const HEADS = [
   "فرق البنود",
 ];
 
-const money = (x: number) =>
-  x.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const signed = (x: number) => (x > 0 ? `+${money(x)}` : money(x));
 
 interface GapsDialogProps {

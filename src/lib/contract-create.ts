@@ -12,14 +12,14 @@
  *     الاستحقاق = تاريخ العقد + daysOffset.
  */
 
+import { formatKWD as fmt3 } from "@/lib/format";
+
 export interface AmountGuardProblem {
   label: string; // «مجموع الدفعات»
   total: number;
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const fmt3 = (n: number) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 export const AMOUNT_POLICIES = ["update_amount", "scale_plan", "keep_diff"] as const;
 export type AmountPolicy = (typeof AMOUNT_POLICIES)[number];

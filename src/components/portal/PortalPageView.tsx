@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatKWD as fmt3 } from "@/lib/format";
 
 interface PortalDueRow {
   contractNumber: string;
@@ -42,11 +43,6 @@ interface PortalSummaryData {
     lastPayment: { date: string; amount: number; voucherNumber: string } | null;
   };
   dues: PortalDueRow[];
-}
-
-/** تنسيق مبلغ بثلاث كسور مطابق لعرض النظام (fmt3) */
-function fmt3(n: number): string {
-  return new Intl.NumberFormat("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(n);
 }
 
 function num(value: unknown): number {

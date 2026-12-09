@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/table";
 import { ApiError, apiGet, apiPost } from "./api";
 import { errMessage } from "./contrack-types";
+import { formatKWD as fmt3 } from "@/lib/format";
 
 // ===== أنواع الرد — تطابق /api/sub-contracts/delete =====
 
@@ -97,11 +98,6 @@ interface SubDeleteDialogProps {
   onAuthError: () => void;
   onDone?: (info: SubDeleteDoneInfo) => void;
   focus?: SubDeleteFocus;
-}
-
-/** مثل _fmt المكتبي: f"{x:,.3f}" */
-function fmt3(x: number | string | null | undefined): string {
-  return Number(x || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 }
 
 const CONTRACT_BTN_TOOLTIP = "يحذف عقد الباطن المحدد فقط — بلا مساس بسجل المقاول ولا بسنداته الباقية";

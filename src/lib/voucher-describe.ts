@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { isSupervision, type ComputedPlanLine, type ReceiptLike } from "@/lib/contrack-core";
 import type { ContractCore } from "@/lib/contrack-server";
+import { formatKWD as fmt3 } from "@/lib/format";
 
 /**
  * محرّك «البيان التلقائي» — ترحيل أمين للنسخة المكتبية (V9.15.18 + بنود V9.15.19):
@@ -19,8 +20,6 @@ type DbLike = PrismaClient | Prisma.TransactionClient;
 
 const EPS = 0.0005;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const fmt3 = (n: number) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 const PART_ORD = ["", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر"];
 const GENERIC_NAMES = ["", "غير محدد"];

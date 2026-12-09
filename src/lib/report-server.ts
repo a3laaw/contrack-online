@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { cancelledVariantsMutable } from "@/lib/status-constants";
+import { formatKWD as fmt3 } from "@/lib/format";
 import {
   EPS,
   r3,
@@ -54,9 +55,8 @@ export function monthLabel(ym: string): string {
 }
 
 /** تنسيق مبلغ بثلاث خانات وفواصل آلاف (كصيغة {amount:,.3f} في المصدر) */
-export function fmt3(n: number): string {
-  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-}
+/** توحيد 12B-4 — نفس الاسم والتصدير: الجسم كان مطابقًا حرفيًا لجسم formatKWD (Number(n||0) en-US ثلاث خانات) ولا مستورِد خارجي (الجرد 12B-1 أ #3) */
+export { fmt3 };
 
 // ===== شكل التقرير الموحد (spec-reports: اقتراح مسارات API) =====
 export interface ReportTable {
