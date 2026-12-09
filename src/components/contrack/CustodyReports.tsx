@@ -37,7 +37,7 @@ import { ApiError, getStoredToken } from "./api";
 import type { CustodyAccountItem } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { fetchBlobDownload } from "@/lib/download-blob";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, formatKWD as fmt3 } from "@/lib/format";
 
 type ReportKind = "summary" | "balances" | "employee" | "detailed" | "monthly" | "handovers" | "open";
 
@@ -51,9 +51,8 @@ const SUB_TABS: { kind: ReportKind; label: string }[] = [
   { kind: "open", label: "⏳ العهد المعلقة" },
 ];
 
-const fmt3 = (n: number | null | undefined) =>
-  (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-
+/** التنسيق المالي ثلاثي الخانات — موحّد في lib/format.ts كـformatKWD (جولة 12A-1:
+ *  نفس المخرجات على الأرقام والnull وNaN حرفيًا) */
 const money = (v: number | null | undefined) => (Math.abs(Number(v) || 0) < 0.0005 ? "" : fmt3(v));
 
 function monthsAgo(n: number): string {

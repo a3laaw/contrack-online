@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { authGuard } from "@/lib/api-utils";
 import { EPS, r3, todayStr } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
+import { formatKWD as money } from "@/lib/format";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -12,9 +13,6 @@ const esc = (s: unknown) =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-
-const money = (n: number) =>
-  Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 const VT_LABEL: Record<string, string> = {
   receipt: "سند قبض",
