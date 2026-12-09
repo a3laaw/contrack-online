@@ -53,7 +53,11 @@ export function SettingsSearchBar({
     <div className="relative max-w-xl">
       <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       <Input
-        className="h-10 pl-9 pr-9"
+        className={cn(
+          "h-10 pr-9 [&::-webkit-search-cancel-button]:hidden",
+          // حشوة يسار أكبر أثناء البحث — نص الإدخال لا يمرّ تحت شارة النتائج وزر المسح (S1-تتمة 3)
+          searching ? "pl-28" : "pl-3"
+        )}
         type="search"
         role="searchbox"
         aria-label="البحث في الإعدادات"
@@ -62,8 +66,10 @@ export function SettingsSearchBar({
         onChange={(e) => onQueryChange(e.target.value)}
       />
       {searching && (
-        <div className="absolute left-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
-          <span className="text-xs text-muted-foreground" aria-live="polite">
+        // الشارة وزر المسح داخل حبّة واحدة بخلفية صلبة — لا تداخلا بينهما ولا مع نص الإدخال (S1-تتمة 3)
+        // وزر المسح الأصلي لنوع search مُخفى أعلاه كي لا يتكرر مع زر المسح هذا
+        <div className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-full border bg-background px-1 py-0.5 shadow-sm">
+          <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums" aria-live="polite">
             {resultCount > 0 ? `${resultCount} نتيجة` : "لا نتائج"}
           </span>
           <Button
@@ -96,7 +102,12 @@ export function SettingsSidebar({
   resultCounts?: Map<string, number>;
 }) {
   return (
-    <nav aria-label="مجالات الإعدادات" className="shrink-0">
+    <nav
+      aria-label="مجالات الإعدادات"
+      // S1-تتمة (ملاحظة المالك 1): الشريط الجانبي يظل ظاهرًا أثناء التمرير —
+      // لاصق أسفل الشريط العلوي الثابت (48px) بشريحة lg فقط؛ الموبايل شرائح أفقية كما هي
+      className="shrink-0 lg:sticky lg:top-14 lg:self-start"
+    >
       <ul className="flex gap-1.5 overflow-x-auto pb-1 lg:w-56 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
         {groups.map((g) => {
           const active = g.domain.id === activeId;

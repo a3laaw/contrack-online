@@ -20,9 +20,11 @@ import {
   defaultDomain,
   matchRange,
   normalizeArabic,
+  normalizeSearchText,
   resolveDomainFromLegacySection,
   roleAllows,
   searchSettingsCatalog,
+  stripDefiniteArticle,
   visibleBoxes,
   visibleDomains,
   type SettingsRoles,
@@ -256,6 +258,62 @@ describe("التطبيع العربي والبحث", () => {
     // لا مطابقة ⇒ null
     expect(matchRange("النسخ الاحتياطي", "الشركات")).toBeNull();
     expect(matchRange("أي نص", "")).toBeNull();
+  });
+});
+
+// ==================== 3-متمم) تطبيع «ال» التعريف — S1-تتمة (ملاحظة المالك 2) ====================
+
+describe("تطبيع أداة التعريف «ال» — S1-تتمة", () => {
+  test("stripDefiniteArticle: «الرصيد» = «رصيد» وكلمة «ال» وحدها تبقى", () => {
+    expect(stripDefiniteArticle("الرصيد الافتتاحي")).toBe("رصيد افتتاحي");
+    // الهمزات والتاء المربوطة عمل التطبيع العربي قبل الإسقاط — البحث الكامل عبر normalizeSearchText
+    expect(normalizeSearchText("الأرصدة الافتتاحية")).toBe("ارصده افتتاحيه");
+    expect(stripDefiniteArticle("ال")).toBe("ال"); // كلمة «ال» وحدها لا تُسقَط
+    expect(stripDefiniteArticle("العمله والرصيد")).toBe("عمله والرصيد"); // «والرصيد» ليست بادئة «ال»
+    // استبدال — التطبيع المطبَّق ثم الإسقاط يعيد النص نفسه
+    const once = normalizeSearchText("الرصيد الافتتاحي");
+    expect(normalizeSearchText(once)).toBe(once);
+  });
+
+  test("normalizeSearchText يجمع التطبيع العربي وإسقاط «ال»", () => {
+    expect(normalizeSearchText("الرَّصيد الافتتاحيّ")).toBe("رصيد افتتاحي");
+    expect(normalizeSearchText("الإعداداتُ المالية")).toBe("اعدادات ماليه");
+  });
+
+  test("البحث بعبارة «الرصيد الافتتاحي» يجد مربع الأرصدة الافتتاحية — لم تكن تجد شيئًا قبل S1-تتمة", () => {
+    const keys = searchSettingsCatalog("الرصيد الافتتاحي", MANAGER).flatMap((g) => g.hits.map((h) => h.box.key));
+    expect(keys).toContain("accounting.financial");
+    // بلا أداة التعريف أيضًا — «رصيد افتتاحي» تصل للمربع نفسه
+    expect(searchSettingsCatalog("رصيد افتتاحي", MANAGER).flatMap((g) => g.hits.map((h) => h.box.key)))
+      .toContain("accounting.financial");
+    // والعبارة القديمة السليمة تظل تعمل
+    expect(searchSettingsCatalog("افتتاحي", MANAGER).flatMap((g) => g.hits.map((h) => h.box.key)))
+      .toContain("accounting.financial");
+    // وكلمات «رصيد البنك» و«رصيد الصندوق» المضافة تجد المربع
+    expect(searchSettingsCatalog("رصيد البنك", MANAGER).flatMap((g) => g.hits.map((h) => h.box.key)))
+      .toContain("accounting.financial");
+  });
+
+  test("البحث بأداة التعريف يصل للكلمات المفتاحية بلاها — «الشركات» تجد مربع الشركات للمطور", () => {
+    const keys = searchSettingsCatalog("الشركات", DEVELOPER).flatMap((g) => g.hits.map((h) => h.box.key));
+    expect(keys).toContain("developer.companies");
+  });
+
+  test("التظليل يمتد فوق «ال» المُسقَطة — الكلمة تُظلَّل كاملة على المحارف الأصلية", () => {
+    // «افتتاحي» داخل «الرصيد الافتتاحي» يظلل «الافتتاحي» بأداة التعريف
+    const text = "الرصيد الافتتاحي";
+    const r = matchRange(text, "افتتاحي")!;
+    expect(text.slice(r[0], r[1])).toBe("الافتتاحي");
+    // «ارصده» بلا أداة التعريف تجد «الأرصدة» وتظللها كاملة
+    const t2 = "الأرصدة الافتتاحية وتاريخها";
+    const r2 = matchRange(t2, "ارصده")!;
+    expect(t2.slice(r2[0], r2[1])).toBe("الأرصدة");
+    // وسط الكلمة لا يمتد — «صيد» داخل «الرصيد» يظلل «صيد» فقط
+    const t3 = "الرصيد";
+    const r3 = matchRange(t3, "صيد")!;
+    expect(t3.slice(r3[0], r3[1])).toBe("صيد");
+    // لا مطابقة رغم إسقاط «ال» — المفرد لا يطابق الجمع نصًا كاملًا
+    expect(matchRange("الأرصدة الافتتاحية", "الرصيد الافتتاحي")).toBeNull();
   });
 });
 

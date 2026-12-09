@@ -128,7 +128,9 @@ export const SETTINGS_BOXES: SettingsBoxDef[] = [
     section: "الإعدادات المالية",
     title: "الإعدادات المالية",
     description: "رسوم البنك وقيمتها وطريقتها وبوابة صرف الباطن والأرصدة الافتتاحية وتاريخها — تُحفظ دفعة واحدة",
-    keywords: ["الإعدادات المالية", "رسوم البنك", "الأرصدة الافتتاحية", "بوابة الباطن", "الرصيد", "subPayClientGate"],
+    // S1-تتمة (ملاحظة المالك 2): «الرصيد الافتتاحي» لم تكن تجد شيئًا — كلمات مفتاحية
+    // بصيغتي المفرد والجمع مع تطبيع «ال» التعريف في مطابقة البحث (stripDefiniteArticle)
+    keywords: ["الإعدادات المالية", "رسوم البنك", "الأرصدة الافتتاحية", "الرصيد الافتتاحي", "رصيد افتتاحي", "رصيد البنك", "رصيد الصندوق", "بوابة الباطن", "الرصيد", "subPayClientGate"],
     roles: "manager",
     kind: "group",
     legacySection: "company",
@@ -376,28 +378,68 @@ export function normalizeArabic(input: string): string {
 }
 
 /**
+ * إسقاط أداة التعريف «ال» من بداية كل كلمة — S1-تتمة (ملاحظة المالك 2):
+ * «الرصيد» = «رصيد» فتجد عبارة «الرصيد الافتتاحي» مربع الأرصدة الافتتاحية.
+ * تُطبَّق بعد التطبيع العربي، وكلمة «ال» وحدها تبقى كما هي حتى يظل البحث بها ممكنًا.
+ * استبدال (idempotent): تطبيع نص مُطبَّع ثم إسقاطه يعيد النص نفسه.
+ */
+export function stripDefiniteArticle(input: string): string {
+  return input
+    .split(/(\s+)/)
+    .map((w, i) => (i % 2 === 0 && w.length > 2 && w.startsWith("ال") ? w.slice(2) : w))
+    .join("");
+}
+
+/** تطبيع البحث الكامل: تطبيع عربي (تشكيل/همزات/ة-ه/ى-ي) + إسقاط «ال» التعريف */
+export function normalizeSearchText(input: string): string {
+  return stripDefiniteArticle(normalizeArabic(input));
+}
+
+/**
  * حدود المطابقة داخل النص الأصلي — للتظليل في الواجهة بلا انزياح فهرسة:
- * يطبع كل حرف أصل ويسجل مداه المطبَّع ثم يعيد [بداية، نهاية) على النص الأصلي،
- * فالتشكيل داخل المطابقة يظلل معه لا يكسرها. بلا مطابقة ⇒ null.
+ * يطبع كل حرف أصل ويسجل مداه المطبَّع، ثم يبني قناع إسقاط «ال» التعريف من بداية
+ * كل كلمة (S1-تتمة) فيطابق على النص المُسقَط ويرجع بحدوده إلى المحارف الأصلية —
+ * وبداية المطابقة تمتد رجوعًا فوق «ال» المُسقَطة فتظلل الكلمة كاملة («القيد»).
+ * بلا مطابقة ⇒ null.
  */
 export function matchRange(text: string, query: string): [number, number] | null {
-  const q = normalizeArabic(query);
+  const q = normalizeSearchText(query);
   if (!q) return null;
   const normParts = Array.from(text).map((c) => normalizeArabic(c));
-  const haystack = normParts.join("");
+  const full = normParts.join("");
+  // قناع الإبقاء: إسقاط «ال» من بداية كل كلمة (كلمة «ال» وحدها تبقى)
+  const keep: boolean[] = new Array(full.length).fill(true);
+  for (let i = 0; i < full.length; i++) {
+    const atWordStart = i === 0 || full[i - 1] === " ";
+    if (atWordStart && full.length - i > 2 && full[i] === "ا" && full[i + 1] === "ل" && full[i + 2] !== " ") {
+      keep[i] = false;
+      keep[i + 1] = false;
+    }
+  }
+  let haystack = "";
+  const map: number[] = []; // فهرس كل محرف محفوظ في full
+  for (let i = 0; i < full.length; i++) {
+    if (keep[i]) {
+      haystack += full[i];
+      map.push(i);
+    }
+  }
   const idx = haystack.indexOf(q);
   if (idx < 0) return null;
-  const endIdx = idx + q.length;
+  let startFull = map[idx];
+  const endFull = map[idx + q.length - 1] + 1;
+  // امتداد رجوعًا فوق «ال» المُسقَطة الملاصقة لبداية المطابقة — تظليل الكلمة كاملة
+  while (startFull > 0 && !keep[startFull - 1]) startFull--;
   let start = -1;
   let end = -1;
   let pos = 0;
   for (let i = 0; i < normParts.length; i++) {
     const len = normParts[i].length;
     if (len === 0) continue; // حرف ساقط (تشكيل/تطويل)
-    if (start === -1 && pos + len > idx) start = i;
-    if (pos < endIdx && pos + len > idx) end = i + 1;
+    if (start === -1 && pos + len > startFull) start = i;
+    if (pos < endFull && pos + len > startFull) end = i + 1;
     pos += len;
-    if (pos >= endIdx) break;
+    if (pos >= endFull) break;
   }
   return start >= 0 && end > start ? [start, end] : null;
 }
@@ -423,17 +465,19 @@ export interface SettingsSearchGroup {
  * سلسلة فارغة ⇒ لا نتائج (العرض يعود للتصفح بالمجالات).
  */
 export function searchSettingsCatalog(query: string, roles: SettingsRoles): SettingsSearchGroup[] {
-  const q = normalizeArabic(query.trim());
+  const trimmed = query.trim();
+  const q = normalizeSearchText(trimmed);
   if (!q) return [];
   const groups: SettingsSearchGroup[] = [];
   for (const g of visibleDomains(roles)) {
     const hits: SettingsSearchHit[] = [];
     for (const box of g.boxes) {
-      const titleRange = matchRange(box.title, q);
-      const descRange = matchRange(box.description, q);
+      // matchRange تُطبَّع وتُسقِط «ال» داخليًا — تُمرَّر النص الخام لا المُطبَّع
+      const titleRange = matchRange(box.title, trimmed);
+      const descRange = matchRange(box.description, trimmed);
       const matchedKeywords = box.keywords.filter((k) => {
-        const nk = normalizeArabic(k);
-        return nk.includes(q) || matchRange(k, q) !== null;
+        const nk = normalizeSearchText(k);
+        return nk.includes(q) || matchRange(k, trimmed) !== null;
       });
       if (titleRange || descRange || matchedKeywords.length > 0) {
         hits.push({ box, titleRange, descRange, matchedKeywords });
