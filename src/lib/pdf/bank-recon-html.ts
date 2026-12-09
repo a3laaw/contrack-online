@@ -3,6 +3,8 @@
  * نفس لغة تصميم القوائم المالية (شريط الشركة، شارات، صندوق إجماليات، تذييل) — قائم بذاته.
  */
 
+import { formatKWD as fmt3 } from "@/lib/format";
+
 export interface BankReconPdfData {
   account: { code: string; name: string };
   asOf: string;
@@ -66,9 +68,8 @@ function nowStamp(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function fmt3(n: number): string {
-  return (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-}
+/** التنسيق المالي المطابق للمكتبي {v:,.3f} — موحّد في lib/format.ts كـformatKWD (جولة 12A-1:
+ *  نفس المخرجات على كل الأرقام — اللف Number(n)||0 وNumber(n||0) متكافئان على الأرقام) */
 
 function baseCss(primary: string, accent: string, lightBg: string): string {
   return `

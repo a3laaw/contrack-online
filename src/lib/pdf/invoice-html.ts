@@ -7,6 +7,7 @@
  */
 
 import { ARABIC_FONT_B64 } from "./font-data";
+import { formatKWD } from "@/lib/format";
 
 const GREEN = "#1E7D4F";
 const RED = "#B03A2E";
@@ -15,8 +16,9 @@ const STRIPE_C = "#D8E4EF";
 const MUTED_C = "#3D5568";
 const MUTED2_C = "#7A8A99";
 
+/** التنسيق المالي المطابق للمكتبي {v:,.3f} — موحّد مع formatKWD (جولة 12A-1 — نفس الجسم حرفيًا) */
 export function fmt3(n: number): string {
-  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  return formatKWD(n);
 }
 
 export interface InvoicePdfCompany {

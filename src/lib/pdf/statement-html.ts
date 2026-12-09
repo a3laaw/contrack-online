@@ -8,6 +8,7 @@
  */
 
 import { ARABIC_FONT_B64 } from "./font-data";
+import { formatKWD } from "@/lib/format";
 
 // ===== الألوان الافتراضية (pdf_utils.py — والأساسي الافتراضي #1F3A5F حسب المواصفة) =====
 export const DEFAULT_PRIMARY = "#1F3A5F";
@@ -19,9 +20,10 @@ const STRIPE_C = "#D8E4EF";
 const MUTED_C = "#3D5568";
 const MUTED2_C = "#7A8A99";
 
-// ===== التنسيق المالي المطابق للمكتبي {v:,.3f} =====
+// ===== التنسيق المالي المطابق للمكتبي {v:,.3f} — موحّد مع formatKWD (جولة 12A-1:
+// الجسم المتطابق حرفيًا Number(n||0) en-US ثلاث خانات) — يبقى التصدير لـgl-html وfinancial-statements-html =====
 export function fmt3(n: number): string {
-  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  return formatKWD(n);
 }
 
 export interface StatementPdfRow {

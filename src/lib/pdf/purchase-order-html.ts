@@ -6,17 +6,13 @@
  */
 
 import { ARABIC_FONT_B64 } from "./font-data";
+import { formatKWD as fmt3 } from "@/lib/format";
 
 const PRIMARY = "#1F3A5F";
 const ACCENT = "#2E86AB";
 const BORDER_C = "#C9D6E3";
 const STRIPE_C = "#D8E4EF";
 const MUTED_C = "#3D5568";
-
-/** التنسيق المالي المطابق للمكتبي {v:,.3f} */
-function fmt3(n: number): string {
-  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-}
 
 function esc(s: string): string {
   return String(s ?? "")
