@@ -47,9 +47,13 @@ describe("status-constants — القيم الحرفية (12B-2)", () => {
   test("إعادة التصدير من subcontract-constants بنفس القيم (توافق 12A) — نسخة مستقلة لا المصفوفة الثابتة", () => {
     expect(SUBCONTRACT_CANCELLED_DB_STATUSES).toEqual(["ملغى", "ملغي"]);
     expect(SUBCONTRACT_CANCELLED_DB_STATUSES).not.toBe([...CANCELLED_STATUS_VARIANTS]);
-    const touched = SUBCONTRACT_CANCELLED_DB_STATUSES;
+    // نسخة فقط — المصفوفة المصدَّرة على مستوى الوحدة لا تُعدَّل أبدًا (تعديلها يلوث الحالة
+    // المشتركة بين ملفات الاختبار في نفس العملية ويكسر round12a حسب الترتيب)
+    const touched = [...SUBCONTRACT_CANCELLED_DB_STATUSES];
     touched.push("دخيل");
     expect([...CANCELLED_STATUS_VARIANTS]).toEqual(["ملغى", "ملغي"]);
+    // المصفوفة المصدَّرة نفسها ثابتة بعد التعديل على النسخة
+    expect(SUBCONTRACT_CANCELLED_DB_STATUSES).toEqual(["ملغى", "ملغي"]);
   });
 });
 
