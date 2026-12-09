@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
 import { contractCurrentValue, EPS, r3 } from "@/lib/contrack-core";
+import { SUBCONTRACT_CANCELLED_DB_STATUSES, SUBCONTRACT_STATUS_CANCELLED } from "@/lib/subcontract-constants";
 import {
   CLAIM_BLOCK_STATUSES,
   cancelVoucherTx,
@@ -148,7 +149,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
         mainAddendums.map((a) => ({ status: "معتمد", amountAdd: Number(a.amountAdd), amountDeduct: Number(a.amountDeduct) }))
       );
       const othersAgg = await db.subContract.aggregate({
-        where: { contractId: sc.contractId, status: { notIn: ["ملغى", "ملغي"] }, id: { not: id } },
+        where: { contractId: sc.contractId, status: { notIn: SUBCONTRACT_CANCELLED_DB_STATUSES }, id: { not: id } },
         _sum: { amount: true },
       });
       const subsTotalWithNew = r3(Number(othersAgg._sum.amount || 0) + newAmount);
@@ -174,12 +175,12 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if (body.description !== undefined) data.description = String(body.description || "");
   if (body.status !== undefined) {
     const status = String(body.status || "");
-    if (!["نشط", "متوقف", "منتهي", "ملغى"].includes(status)) return jsonError("حالة عقد الباطن غير صالحة (نشط/متوقف/منتهي/ملغى)");
+    if (!["نشط", "متوقف", "منتهي", SUBCONTRACT_STATUS_CANCELLED].includes(status)) return jsonError("حالة عقد الباطن غير صالحة (نشط/متوقف/منتهي/ملغى)");
     // G7 — حرس الانتقالات الموحدة (المكتبي TRANSITIONS)
     if (!canTransition("sub_contract", sc.status, status)) {
       return jsonError(transitionError("sub_contract", sc.status, status));
     }
-    if (status === "ملغى") {
+    if (status === SUBCONTRACT_STATUS_CANCELLED) {
       const reason = String(body.cancelReason || body.reason || "").trim();
       if (!reason) return jsonError("سبب الإلغاء مطلوب — استخدم الحذف الموثق بوضع contract");
       data.status = status;
@@ -187,7 +188,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
       data.cancelledAt = todayStr();
     } else {
       data.status = status;
-      if (sc.status === "ملغى") {
+      if (sc.status === SUBCONTRACT_STATUS_CANCELLED) {
         data.cancelReason = "";
         data.cancelledAt = "";
       }
@@ -201,7 +202,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
 
   await db.$transaction(async (tx) => {
     // G7 — نسخة احتياطية كاملة قبل الإلغاء (المكتبي _create_backup)
-    if (String(data.status || "") === "ملغى") {
+    if (String(data.status || "") === SUBCONTRACT_STATUS_CANCELLED) {
       await createEntityBackup(tx, "sub_contract", id, guard.user.username);
     }
     await tx.subContract.update({ where: { id }, data });
@@ -315,7 +316,7 @@ export async function DELETE(req: NextRequest, { params }: P) {
       await tx.subContract.update({
         where: { id },
         data: {
-          status: "ملغى",
+          status: SUBCONTRACT_STATUS_CANCELLED,
           cancelReason: reason,
           cancelledAt: todayStr(),
           ...(cancelCloseAmount !== null ? { cancelCloseAmount } : {}),

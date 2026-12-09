@@ -54,6 +54,7 @@ import {
 import { VoucherPage } from "./VoucherPage";
 import { SubDeleteDialog } from "./SubDeleteDialog";
 import { StatusBadge } from "./StatusBadge";
+import { SUBCONTRACT_STATUS_CANCELLED } from "@/lib/subcontract-constants";
 
 interface SubContractNewPageProps {
   contractId: number;
@@ -328,7 +329,7 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
                       <Banknote className="size-4" />
                       صرف على هذا الباطن
                     </Button>
-                    {s.item.status !== "ملغى" ? (
+                    {s.item.status !== SUBCONTRACT_STATUS_CANCELLED ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -342,7 +343,7 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
                         إلغاء العقد الباطن
                       </Button>
                     ) : (
-                      <StatusBadge status="ملغى" />
+                      <StatusBadge status={SUBCONTRACT_STATUS_CANCELLED} />
                     )}
                     <Button
                       variant="outline"
@@ -356,7 +357,7 @@ export function SubContractNewPage({ contractId, contractNumber, user, onAuthErr
                   </div>
 
                   {/* خطوة موسّعة inline بدل النافذة الداخلية: إلغاء عقد الباطن */}
-                  {s.cancelOpen && s.item.status !== "ملغى" && (
+                  {s.cancelOpen && s.item.status !== SUBCONTRACT_STATUS_CANCELLED && (
                     <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
                       <div>
                         <p className="text-sm font-bold">إلغاء عقد الباطن</p>

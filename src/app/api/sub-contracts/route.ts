@@ -6,6 +6,7 @@ import { subContractsResponse } from "@/lib/sub-contract-response";
 import type { SubContractListItem } from "@/components/contrack/contrack-types";
 import { forbidden, hasPermission, isSuperRole } from "@/lib/auth";
 import { contractCurrentValue, EPS, r3 } from "@/lib/contrack-core";
+import { SUBCONTRACT_CANCELLED_DB_STATUSES, SUBCONTRACT_STATUS_CANCELLED } from "@/lib/subcontract-constants";
 
 /** صف القائمة بامتداد حقول التوافق المسطّحة فوق عقد الواجهة SubContractListItem */
 type SubContractListRow = SubContractListItem & {
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   const where: Prisma.SubContractWhereInput = {};
   if (Number.isFinite(subcontractorId) && subcontractorId > 0) where.subcontractorId = subcontractorId;
   if (Number.isFinite(contractId) && contractId > 0) where.contractId = contractId;
-  if (statusFilter && !["نشط", "متوقف", "منتهي", "ملغى"].includes(statusFilter)) {
+  if (statusFilter && !["نشط", "متوقف", "منتهي", SUBCONTRACT_STATUS_CANCELLED].includes(statusFilter)) {
     return jsonError(`فلتر حالة غير صالح: ${statusFilter}`);
   }
   if (statusFilter) where.status = statusFilter;
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest) {
     mainAddendums.map((a) => ({ status: "معتمد", amountAdd: Number(a.amountAdd), amountDeduct: Number(a.amountDeduct) }))
   );
   const subsAgg = await db.subContract.aggregate({
-    where: { contractId, status: { notIn: ["ملغى", "ملغي"] } },
+    where: { contractId, status: { notIn: SUBCONTRACT_CANCELLED_DB_STATUSES } },
     _sum: { amount: true },
   });
   const subsTotalWithNew = r3(Number(subsAgg._sum.amount || 0) + amount);

@@ -69,6 +69,7 @@ import type {
   VouchersResponse,
 } from "./contrack-types";
 import { fmtDate, formatKWD } from "@/lib/format";
+import { SUBCONTRACT_STATUS_CANCELLED } from "@/lib/subcontract-constants";
 import { SubDeleteDialog } from "./SubDeleteDialog";
 import { StatusBadge } from "./StatusBadge";
 
@@ -283,7 +284,7 @@ export function useSubContractDetail(subContractId: number | null, user: User, o
   const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   const cancelMutation = useMutation({
-    mutationFn: () => apiPatch(`/api/sub-contracts/${subContractId}`, { status: "ملغى", reason: cancelReason.trim() }),
+    mutationFn: () => apiPatch(`/api/sub-contracts/${subContractId}`, { status: SUBCONTRACT_STATUS_CANCELLED, reason: cancelReason.trim() }),
     onSuccess: () => {
       invalidate();
       setCancelOpen(false);
@@ -918,13 +919,13 @@ export function SubContractDialog({ subContractId, onOpenChange, user, onAuthErr
                     <Banknote className="size-4" />
                     صرف على هذا الباطن
                   </Button>
-                  {s.item.status !== "ملغى" ? (
+                  {s.item.status !== SUBCONTRACT_STATUS_CANCELLED ? (
                     <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => { s.setCancelReason(""); s.setCancelOpen(true); }}>
                       <Ban className="size-4" />
                       إلغاء العقد الباطن
                     </Button>
                   ) : (
-                    <StatusBadge status="ملغى" />
+                    <StatusBadge status={SUBCONTRACT_STATUS_CANCELLED} />
                   )}
                   <Button variant="outline" size="sm" className="h-9 gap-1.5 text-destructive hover:text-destructive" onClick={() => s.setDeleteOpen(true)}>
                     <Trash2 className="size-4" />
