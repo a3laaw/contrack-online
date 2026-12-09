@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
+import { moneyWithCurrency } from "@/lib/format";
 import { loadContractCore } from "@/lib/contrack-server";
 import { computeSubPlan } from "@/lib/voucher-server";
 import { buildXlsxBuffer, XLSX_MIME, type XlsxSheet } from "@/lib/xlsx-core";
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest, { params }: P) {
   if (!core) return jsonError("العقد غير موجود", 404);
 
   const cur = core.contract.currency || "د.ك";
-  const money = (n: number) => `${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${cur}`;
+  const money = (n: number) => moneyWithCurrency(n, cur);
 
   const lineRows = (lines: PayBlock["lines"]) =>
     lines.map((l) => [l.title, l.dueDate, money(l.amountN), money(l.covered), money(l.remaining), l.stateLabel || ""]);

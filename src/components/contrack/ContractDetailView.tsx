@@ -112,7 +112,7 @@ import type {
   User,
 } from "./contrack-types";
 import { STATUS_CHANGE_OPTIONS, STATUS_REASON_REQUIRED, errMessage, isManagerRole } from "./contrack-types";
-import { PAYMENT_STATUS_LABEL, fmtDate, formatKWD } from "@/lib/format";
+import { PAYMENT_STATUS_LABEL, fmtDate, formatKWD, moneyWithCurrency } from "@/lib/format";
 import { formatStageHistoryLine, noteChip, pathPrefix, pctSuffix } from "@/lib/stage-panel";
 import { VoucherPage } from "./VoucherPage";
 import { SubContractDialog } from "./SubContractDialog";
@@ -1738,7 +1738,7 @@ function OverviewPage({
   }
 
   const settle = overview?.settlement ?? null;
-  const money = (n: number) => `${formatKWD(n)} ${cur}`;
+  const money = (n: number) => moneyWithCurrency(n, cur);
 
   return (
     <div className="space-y-3">
@@ -4484,7 +4484,7 @@ function ReadyIpcBlock({
   });
 
   const amountN = Number(form.amount.replace(/,/g, "")) || 0;
-  const money = (n: number) => `${formatKWD(n)} ${cur}`;
+  const money = (n: number) => moneyWithCurrency(n, cur);
 
   return (
     <>
