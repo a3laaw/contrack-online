@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { authGuard, ok } from "@/lib/api-utils";
 import { db } from "@/lib/db";
+import { cancelledVariantsMutable } from "@/lib/status-constants";
 
 /**
  * خيارات فلاتر مخرجات المحاسبة — Task 108.
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
       orderBy: { name: "asc" },
     }),
     db.contract.findMany({
-      where: { status: { notIn: ["ملغى", "ملغي", "مسودة"] } },
+      where: { status: { notIn: [...cancelledVariantsMutable(), "مسودة"] } },
       select: { id: true, contractNumber: true, contractName: true },
       orderBy: [{ contractDate: "desc" }, { id: "desc" }],
       take: 500,

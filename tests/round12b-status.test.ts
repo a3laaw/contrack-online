@@ -13,6 +13,8 @@ import {
   isCancelledStatus,
 } from "../src/lib/status-constants";
 import { SUBCONTRACT_CANCELLED_DB_STATUSES } from "../src/lib/subcontract-constants";
+import { AR_CANCELLED, isFollowupCollection, isFollowupExpiring } from "../src/lib/followup-alerts";
+import { PORTAL_STATEMENT_EXCLUDED_STATUSES } from "../src/lib/portal-constants";
 
 describe("status-constants — القيم الحرفية (12B-2)", () => {
   test("CANCELLED_STATUS_VARIANTS = [«ملغى»,«ملغي»] بهذا الترتيب حرفيًا", () => {
@@ -48,5 +50,34 @@ describe("status-constants — القيم الحرفية (12B-2)", () => {
     const touched = SUBCONTRACT_CANCELLED_DB_STATUSES;
     touched.push("دخيل");
     expect([...CANCELLED_STATUS_VARIANTS]).toEqual(["ملغى", "ملغي"]);
+  });
+});
+
+/**
+ * 12B-3 — توحيد مصفوفات الإلغاء المكررة على المصدر المشترك:
+ * القيمة الناتجة تساوي المصفوفة الحرفية القديمة (toEqual) بالترتيب نفسه.
+ * ملاحظة توثيقية: STATUS_CANCELLED (report-server) وnotIn في overview route
+ * وledger/filter-options وin في contracts-gaps-server ملفات server-only
+ * لا يمكن استيرادها في بيئة التست — مساواتها بالمصفوفة القديمة مضمونة بالبناء
+ * (كلها تُبنى من cancelledVariantsMutable المثبَّتة أعلاه) ولا تُختبر بالاستيراد عمدًا.
+ */
+describe("توحيد مصفوفات الإلغاء — القيم الناتجة تساوي الحرفي القديم (12B-3)", () => {
+  test("AR_CANCELLED (followup-alerts) = [«ملغى»,«ملغي»] حرفيًا", () => {
+    expect(AR_CANCELLED).toEqual(["ملغى", "ملغي"]);
+    expect(AR_CANCELLED[0]).toBe("ملغى");
+    expect(AR_CANCELLED[1]).toBe("ملغي");
+  });
+
+  test("PORTAL_STATEMENT_EXCLUDED_STATUSES = [«ملغى»,«ملغي»,«مسودة»] بنفس ترتيب العناصر القديم", () => {
+    expect([...PORTAL_STATEMENT_EXCLUDED_STATUSES]).toEqual(["ملغى", "ملغي", "مسودة"]);
+  });
+
+  test("سلوك دوال followup-alerts يصل إلى المصفوفة الموحدة — الصيغتان مستبعدتان كما كان", () => {
+    expect(isFollowupCollection("ملغى")).toBe(false);
+    expect(isFollowupCollection("ملغي")).toBe(false);
+    expect(isFollowupCollection("نشط")).toBe(true);
+    expect(isFollowupExpiring("ملغى")).toBe(false);
+    expect(isFollowupExpiring("ملغي")).toBe(false);
+    expect(isFollowupExpiring("نشط")).toBe(true);
   });
 });

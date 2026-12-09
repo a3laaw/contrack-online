@@ -2,6 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { audit } from "@/lib/api-utils";
+import { cancelledVariantsMutable } from "@/lib/status-constants";
 
 /**
  * تقرير الفروقات (V3.2 ج) — المرجع: report_service.contract_gaps_report
@@ -27,7 +28,7 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 export async function contractGapsReport(): Promise<{ rows: GapRow[]; count: number }> {
   const contracts = await db.contract.findMany({
-    where: { NOT: { status: { in: ["ملغى", "ملغي"] } } },
+    where: { NOT: { status: { in: cancelledVariantsMutable() } } },
     orderBy: { id: "asc" },
     select: {
       id: true,

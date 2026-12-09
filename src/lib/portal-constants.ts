@@ -4,6 +4,8 @@
  * opportunities-constants/quotes-core حرفيًا. قاعدة ConTrack: لا enum.
  */
 
+import { CANCELLED_STATUS_VARIANTS } from "@/lib/status-constants";
+
 /** مدد الصلاحية المسموحة عند إنشاء الرابط (د2) — بالأيام */
 export const PORTAL_LINK_CHOICES = [30, 90, 365] as const;
 export type PortalLinkDays = (typeof PORTAL_LINK_CHOICES)[number];
@@ -41,7 +43,10 @@ export type PortalRejectReason = "not_found" | "expired" | "revoked";
  * (STATUS_CANCELLED + STATUS_DRAFT): «ملغى»/«ملغي»/«مسودة». خطاب مرجعي —
  * لا يُعدَّل أحدهما دون الآخر (الصفحة رفيق الكشف لا قائمة موازية).
  */
-export const PORTAL_STATEMENT_EXCLUDED_STATUSES = ["ملغى", "ملغي", "مسودة"] as const;
+export const PORTAL_STATEMENT_EXCLUDED_STATUSES: readonly string[] = [
+  ...CANCELLED_STATUS_VARIANTS,
+  "مسودة",
+];
 
 /** حالة العقد النشط حرفيًا (§9.1-2 — مؤشر «قيمة العقود النشطة») */
 export const PORTAL_ACTIVE_STATUS = "نشط";

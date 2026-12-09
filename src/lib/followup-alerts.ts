@@ -6,9 +6,10 @@
  *   workflow_service.py:5230 execution_alerts (متأخر/قارب) · main_window.py:287 تدرّج ألوان الانتهاء
  */
 import { daysBetween } from "@/lib/contrack-core";
+import { cancelledVariantsMutable } from "@/lib/status-constants";
 
-// ===== حالات العقود (مرآة نصية لثوابت report-server لتبقى هذه الوحدة نقية) =====
-const AR_CANCELLED = ["ملغى", "ملغي"];
+// ===== حالات العقود (مرآة ثوابت report-server عبر المكان المشترك status-constants — الوحدة نقية كما كانت) =====
+export const AR_CANCELLED: string[] = cancelledVariantsMutable();
 const AR_DRAFT = ["مسودة"];
 const AR_CLOSED = ["مغلق"];
 const AR_FINISHED = ["منتهي"];

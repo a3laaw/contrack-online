@@ -9,6 +9,7 @@ import { accruedCostByContract, invoicedByContract } from "@/lib/profit-accrual-
 import { computeAccruedProfit } from "@/lib/profit-accrual-core";
 import { getContractMode } from "@/lib/contract-components-server";
 import { occurrenceStatusOf } from "@/lib/maintenance-core";
+import { cancelledVariantsMutable } from "@/lib/status-constants";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest, { params }: P) {
       select: { amount: true, partyType: true },
     }),
     db.subContract.findMany({
-      where: { contractId, status: { notIn: ["ملغى", "ملغي"] } },
+      where: { contractId, status: { notIn: cancelledVariantsMutable() } },
       select: { id: true, amount: true },
     }),
     // HR-3 — تكلفة العمالة المخصصة لهذا العقد من دفعات معتمدة/مدفوعة (تحليلي — د1)

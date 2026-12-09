@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { cancelledVariantsMutable } from "@/lib/status-constants";
 import {
   EPS,
   r3,
@@ -34,7 +35,8 @@ import { classifyStageExecution } from "@/lib/followup-alerts";
 // ===================================================================
 
 // ===== حالات العقود كما وردت حرفيًا في الاستعلامات المصدرية =====
-export const STATUS_CANCELLED = ["ملغى", "ملغي"];
+/** مصدرها المشترك: status-constants (12B-3) — نفس القيم حرفيًا [«ملغى»، «ملغي»] */
+export const STATUS_CANCELLED: string[] = cancelledVariantsMutable();
 export const STATUS_DRAFT = ["مسودة"];
 export const STATUS_CLOSED = ["مغلق"];
 export const STATUS_HIDE_STATEMENT = [...STATUS_CANCELLED, ...STATUS_DRAFT];
