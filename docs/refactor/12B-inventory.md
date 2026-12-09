@@ -4,6 +4,7 @@
 - قاعدة التصنيف (أ): «مطابق» = المدخل `number` حصرًا وبلا مصدر نص (فروق الغلاف لا تظهر) — الفرق النظري الوحيد المدوَّن: `NaN` ⇒ «NaN» بدل «0.000» ومستحيل بمصادر الاستدعاء.
 - قاعدة التصنيف (ب): النوع ∈ {كتابة مخزنة، مقارنة بصيغة واحدة، مصفوفة قراءة بصيغة واحدة، مصفوفة قراءة بالصيغتين، عرض (نص/تعليق/شارة)}؛ «باغ مقارنة» = مقارنة بصيغة غير الصيغة التي تكتبها وحدة الموضع نفسها.
 - ما لم يُفحص: ملفات خارج `src` (tests/docs)؛ لا مقارنات خارجها في هذا النطاق.
+- **تحديث 12C-3 (2026-12-09، البصلة 1166e4a):** تحقق بـ`rg` جديد من الصفوف الثمانية المطابقة — كلها منفّذة في 12B-4 ولا تعريف محلي متبقٍ لأي منها. الصفوف المختلفة عمدًا (13) فُحصت عيّنة شاملة وما زالت كما هي بلا لمس. قاعدة فروق الغلاف (12C): `Number(n)||0` مقابل `Number(n||0)` أو `n.toLocaleString` بلا لف تُعدّ مطابقة فقط لو المدخل `number` بلا مصدر نص — **تطبيقها في 12C-2 على مواضع r3 المضمنة المستبدلة**: evm-core 310/311 (مدخل `number|null` مُحرس بـ`!== null`)، opportunities-core 54 (مُراكم رقمي)، custody-server 723 (مُراكم من `Number(v.amount)`)، hr-server 237 (مُراكم من `Number()` وبطاقة format لأن r3 المحلية المستوردة هناك نسخة EPSILON)، WarehousesView 78 (بَرامتر مُعلن `n: number`) — كلها بلا أي مصدر نص. لم تُضف استبدالات جديدة تغيّر سلوك NaN/null.
 
 ═══════════════════════════════════════════
 ## (أ) التعريفات المحلية لدوال التنسيق خارج src/lib/format.ts (26 موقعًا حقيقيًا + 7 إيجابيات زائفة)
@@ -11,10 +12,10 @@
 
 | # | الملف:السطر | الجسم الحرفي (مختصر) | التصنيف | يُستبدل في 12B-4؟ |
 |---|---|---|---|---|
-| 1 | src/lib/voucher-describe.ts:22 | `fmt3 = (n) => n.toLocaleString("en-US",{min:3,max:3})` | مطابق لدالة **formatKWD** — مدخل number حصرًا (استدعاءات 80/209/227 بأرقام حسابية) | نعم |
-| 2 | src/lib/contract-create.ts:21 | نفس الجسم | مطابق لـ**formatKWD** — مدخل number (amountGuardStrictMessage `amount:number`) | نعم |
-| 3 | src/lib/report-server.ts:55 | `fmt3(n){return Number(n\|\|0).toLocaleString("en-US",{3,3})}` | مطابق **حرفيًا** لجسم formatKWD نفسه (Number(n\|\|0)) — مُصدَّرة ولا مستورِد خارجي (فحص grep) | نعم (حذف + إعادة تصدير الاسم) |
-| 4 | src/lib/import/normalize.ts:131 | `export fmt3(n){n.toLocaleString("en-US",{3,3})}` | مطابق لـ**formatKWD** — غير مستدعاة داخل الملف، تُستهلك من parse-core/execute بأرقام | نعم (إعادة تصدير) |
+| 1 | src/lib/voucher-describe.ts:22 | `fmt3 = (n) => n.toLocaleString("en-US",{min:3,max:3})` | مطابق لدالة **formatKWD** — مدخل number حصرًا (استدعاءات 80/209/227 بأرقام حسابية) | نعم — **منفّذ (12B-4)** |
+| 2 | src/lib/contract-create.ts:21 | نفس الجسم | مطابق لـ**formatKWD** — مدخل number (amountGuardStrictMessage `amount:number`) | نعم — **منفّذ (12B-4)** |
+| 3 | src/lib/report-server.ts:55 | `fmt3(n){return Number(n\|\|0).toLocaleString("en-US",{3,3})}` | مطابق **حرفيًا** لجسم formatKWD نفسه (Number(n\|\|0)) — مُصدَّرة ولا مستورِد خارجي (فحص grep) | نعم (حذف + إعادة تصدير الاسم) — **منفّذ (12B-4)** |
+| 4 | src/lib/import/normalize.ts:131 | `export fmt3(n){n.toLocaleString("en-US",{3,3})}` | مطابق لـ**formatKWD** — غير مستدعاة داخل الملف، تُستهلك من parse-core/execute بأرقام | نعم (إعادة تصدير) — **منفّذ (12B-4)** |
 | 5 | src/lib/import/boq-parse.ts:592 | `fmtNum(n){round3(n).toLocaleString("en-US",{max:3})}` | مختلف عمدًا — بلا minimumFractionDigits («1,234.5» لا «1,234.500») سياق الاستيراد | لا |
 | 6 | src/lib/doc-template-server.ts:125 | `fmtNumber(n){Intl en-US {max:3}}` | مختلف عمدًا — قوالب المستندات، بلا minimum | لا |
 | 7 | src/lib/doc-template-server.ts:129 | `fmtDate(d: Date\|string\|null)` → `""` مع تحويل Date | مختلف عمدًا — مدخل Date ونتيجة فارغة لا «—» | لا |
@@ -22,10 +23,10 @@
 | 9 | src/components/contrack/WarehousesView.tsx:77 | `export fmtQty(n){Math.round(n*1000)/1000 → fmtNum(...)}` | مختلف عمدًا — بفواصل آلاف (عكس fmtQty في format.ts: String بلا فواصل) | لا |
 | 10 | src/components/contrack/hr/LaborSection.tsx:39 | `fmtNum(n){Intl ar-KW {max:0}.format(Math.round(n\|\|0))}` | مختلف عمدًا — أعداد صحيحة بلا كسور | لا |
 | 11 | src/components/contrack/hr/LaborSection.tsx:42 | `fmtMoney(n){Intl ar-KW {3,3}.format(n\|\|0)}` | مختلف عمدًا — ar-KW بأرقام عربية-هندية + n\|\|0 | لا |
-| 12 | src/components/contrack/SubDeleteDialog.tsx:103 | `fmt3(x: number\|string\|null\|undefined){Number(x\|\|0).toLocaleString("en-US",{3,3})}` | مطابق **حرفيًا** لجسم formatKWD وبتوقيع مدخلاته نفسه | نعم |
-| 13 | src/components/contrack/GapsDialog.tsx:58 | `money = (x)=> x.toLocaleString("en-US",{3,3})` | مطابق لـ**formatKWD** — مدخل number من صفوف API (amount/planTotal/itemsTotal أرقام غير فارغة عند الاستدعاء) | نعم |
-| 14 | src/components/portal/PortalPageView.tsx:48 | `fmt3(n){new Intl.NumberFormat("en-US",{3,3}).format(n)}` | مطابق لـ**formatKWD** — نفس مسار Intl الذي تستدعيه toLocaleString؛ المدخل number وأغلب المواضع عبر `num()` | نعم |
-| 15 | src/components/contrack/ContractNewPage.tsx:111 | `fmtK = (n)=> n.toLocaleString("en-US",{3,3})` | مطابق لـ**formatKWD** — نفس جسم fmt3 المباشر، مدخل number | نعم (باسم fmtK محفوظ) |
+| 12 | src/components/contrack/SubDeleteDialog.tsx:103 | `fmt3(x: number\|string\|null\|undefined){Number(x\|\|0).toLocaleString("en-US",{3,3})}` | مطابق **حرفيًا** لجسم formatKWD وبتوقيع مدخلاته نفسه | نعم — **منفّذ (12B-4)** |
+| 13 | src/components/contrack/GapsDialog.tsx:58 | `money = (x)=> x.toLocaleString("en-US",{3,3})` | مطابق لـ**formatKWD** — مدخل number من صفوف API (amount/planTotal/itemsTotal أرقام غير فارغة عند الاستدعاء) | نعم — **منفّذ (12B-4)** |
+| 14 | src/components/portal/PortalPageView.tsx:48 | `fmt3(n){new Intl.NumberFormat("en-US",{3,3}).format(n)}` | مطابق لـ**formatKWD** — نفس مسار Intl الذي تستدعيه toLocaleString؛ المدخل number وأغلب المواضع عبر `num()` | نعم — **منفّذ (12B-4)** |
+| 15 | src/components/contrack/ContractNewPage.tsx:111 | `fmtK = (n)=> n.toLocaleString("en-US",{3,3})` | مطابق لـ**formatKWD** — نفس جسم fmt3 المباشر، مدخل number | نعم (باسم fmtK محفوظ) — **منفّذ (12B-4)** |
 | 16 | src/components/contrack/CustodyReports.tsx:56 | `money = (v)=> Math.abs(Number(v)\|\|0)<0.0005 ? "" : fmt3(v)` | مختلف عمدًا — إفراغ الصفر (**مثال المالك الموثق في 12A**) | لا |
 | 17 | src/components/contrack/ContractDetailView.tsx:1741 | `money = (n)=> moneyWithCurrency(n, cur)` | مربوط بالفعل بدالة format.ts (توحيد 12A-1-و) — ليس تعريفًا مكررًا | لا (مكتمل) |
 | 18 | src/components/contrack/ContractDetailView.tsx:4487 | نفسه | كما فوق | لا (مكتمل) |
@@ -41,6 +42,8 @@
 إيجابيات زائفة مستبعدة (ليست دوال تنسيق): `evm-core.ts:444` و`EvmDashboardSection.tsx:105` — «money» اسم حقل/متغير؛ `schedule-parse.ts:395 fmtExcelDate` و`cleanup-section.tsx:76 fmtTs` و`TasksView.tsx:76 fmtDueAt` و`NotificationBell.tsx:40 fmtWhen` و`SignPageView.tsx:49 fmtAmount` — نطاقات زمنية/إدخال مختلفة عمدًا.
 
 **خلاصة (أ):** المطابق الذي سيُستبدل = 8 تعريفات في 8 ملفات (#1,2,3,4,12,13,14,15). المختلف عمدًا = 13 (#5–11، 16، 22–26). المكتمل من 12A = 5 (#17–21). المشبوه = صفر (لا اختلاف سلوكي غير مقصود رُصد؛ فروق NaN المدوّنة أعلاه نظرية وبلا مصدر استدعاء).
+
+**المتبقي بعد 12C-3 (تحقق 2026-12-09 على البصلة 1166e4a):** المطابق غير المنفّذ = **صفر** (الثمانية كلها منفّذة في 12B-4 ووُثّقت أعلاه، وفي 12C-2 وُحّدت مواضع التقريب r3 المتطابقة خارج هذا الجدول). المختلف عمدًا المتبقي = **13** (#5–11، 16، 22–26 — فُحصت وما زالت كما هي). المشبوه المتبقي = **صفر**.
 
 ═══════════════════════════════════════════
 ## (ب) مواضع «ملغى/ملغي» في src — قيم حالة ومقارنات ومصفوفات وعرض
