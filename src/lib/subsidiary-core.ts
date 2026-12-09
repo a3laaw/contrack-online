@@ -10,7 +10,7 @@
 
 // ==================== الثوابت ====================
 
-/** الحساب الأب لذمم العملاء — من بذرة الدليل الكويتي (Task 102) */
+/** الحساب الأب لذمم العملاء — القيمة الافتراضية لمفتاح accounts.receivable (S2-2) */
 export const AR_PARENT_CODE = "1121";
 
 /** حساب التحكم الجديد للأعمال تحت التنفيذ — ابن 1120 في البذرة */
@@ -30,9 +30,9 @@ export const SUBSIDIARY_KIND_LABEL: Record<SubsidiaryKind, string> = {
   wip: "أعمال تحت التنفيذ",
 };
 
-/** كود الحساب الفرعي الحتمي للعقد — 1121 + pad4(id) / 1125 + pad4(id) */
-export function subsidiaryCode(kind: SubsidiaryKind, contractId: number): string {
-  const parent = kind === "ar" ? AR_PARENT_CODE : WIP_CONTROL_CODE;
+/** كود الحساب الفرعي الحتمي للعقد — {كود الأب} + pad4(id) — الكود الافتراضي 1121 (S2-2 يحسم الأب من المفتاح) */
+export function subsidiaryCode(kind: SubsidiaryKind, contractId: number, arParentCode: string = AR_PARENT_CODE): string {
+  const parent = kind === "ar" ? arParentCode : WIP_CONTROL_CODE;
   const id = Math.trunc(Number(contractId) || 0);
   if (id <= 0) return "";
   return `${parent}${String(id).padStart(PAD, "0")}`;
@@ -76,14 +76,14 @@ export interface SubsidiaryContractRef {
   contractNumber?: string | null;
 }
 
-/** مواصفتا الحسابين (ذمم + WIP) لعقد واحد — مرتبتان: الذمم أولًا */
-export function buildSubsidiarySpecs(contract: SubsidiaryContractRef): SubsidiarySpec[] {
+/** مواصفتا الحسابين (ذمم + WIP) لعقد واحد — مرتبتان: الذمم أولًا — كود الأب الافتراضي 1121 وS2-2 يحسمه من المفتاح */
+export function buildSubsidiarySpecs(contract: SubsidiaryContractRef, arParentCode: string = AR_PARENT_CODE): SubsidiarySpec[] {
   const kinds: SubsidiaryKind[] = ["ar", "wip"];
   return kinds.map((kind) => ({
     kind,
-    code: subsidiaryCode(kind, contract.id),
+    code: subsidiaryCode(kind, contract.id, arParentCode),
     name: subsidiaryName(kind, contract),
-    parentCode: kind === "ar" ? AR_PARENT_CODE : WIP_CONTROL_CODE,
+    parentCode: kind === "ar" ? arParentCode : WIP_CONTROL_CODE,
   }));
 }
 

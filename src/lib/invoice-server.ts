@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { EPS, r3 } from "@/lib/contrack-core";
+import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
 import {
   resolvePostingSide,
   type RuleChartAccount,
@@ -319,10 +320,8 @@ export async function postInvoiceIssueEntry(
   const adv = r3(Math.max(0, Number(invoice.advanceRecovered ?? 0)));
   let advanceSide: { accountId: number | null; name: string } | null = null;
   if (adv > EPS && invoice.contractId) {
-    const acc2140 = await tx.account.findFirst({
-      where: { code: "2140", isActive: true },
-      select: { id: true, name: true },
-    });
+    // S2-2 — حساب الدفعات المقدمة من المفتاح accounts.customerAdvances بسقوط 2140 حرفيًا
+    const acc2140 = await resolveDefaultAccountRow(tx, "customerAdvances", { isActive: true });
     const advanceId = await resolveNamedSide(
       tx,
       { name: acc2140?.name || "دفعات مقدمة من العملاء", accountId: acc2140?.id ?? null },
@@ -449,10 +448,8 @@ export async function computeInvoiceAdvanceRecoveryForContract(
   const scheduled = await computeAdvanceRecoveryForContract(client, contractId, total);
   const netSpace = r3(total - Math.max(0, Number(retentionAmount || 0)));
   if (netSpace <= EPS) return 0;
-  const acc2140 = await client.account.findFirst({
-    where: { code: "2140", isActive: true },
-    select: { id: true },
-  });
+  // S2-2 — حساب الدفعات المقدمة من المفتاح accounts.customerAdvances بسقوط 2140 حرفيًا
+  const acc2140 = await resolveDefaultAccountRow(client, "customerAdvances", { isActive: true });
   if (!acc2140) return r3(Math.min(scheduled, netSpace));
   const agg = await client.journalLine.aggregate({
     where: { accountId: acc2140.id, contractId, entry: { status: "posted" } },

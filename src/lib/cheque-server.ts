@@ -8,19 +8,17 @@ import {
   reverseJournalEntry,
 } from "@/lib/journal-server";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
+import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import {
   CHEQUE_ACCOUNT_INVALID,
   CHEQUE_ACCOUNT_REQUIRED,
-  CHEQUE_BANK_COMMISSION_CODE,
   CHEQUE_BANK_COMMISSION_NAME,
   CHEQUE_CANCELLED,
   CHEQUE_COLLECTED,
   CHEQUE_ENTRY_SOURCE,
   CHEQUE_ISSUED,
   CHEQUE_NOT_FOUND,
-  CHEQUE_PAYABLE_CODE,
   CHEQUE_PAYABLE_NAME,
-  CHEQUE_RECEIVABLE_CODE,
   CHEQUE_RECEIVABLE_NAME,
   CHEQUE_RETURNED,
   CHEQUE_RETURN_FEE_INVALID,
@@ -257,11 +255,11 @@ export async function applyChequeTransition(
       if (!bank) throw new ChequeError(CHEQUE_ACCOUNT_INVALID, 400);
       const receivableId =
         cheque.direction === "receipt"
-          ? await ensureAccountByCode(tx, CHEQUE_RECEIVABLE_CODE, CHEQUE_RECEIVABLE_NAME)
+          ? await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesReceivable"), CHEQUE_RECEIVABLE_NAME) // S2-2 — سقوط 1130
           : null;
       const payableId =
         cheque.direction === "payment"
-          ? await ensureAccountByCode(tx, CHEQUE_PAYABLE_CODE, CHEQUE_PAYABLE_NAME)
+          ? await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesPayable"), CHEQUE_PAYABLE_NAME) // S2-2 — سقوط 2130
           : null;
       const built = buildChequeTransitionLines(cheque.direction as "receipt" | "payment", to, {
         amount: Number(cheque.amount),
@@ -337,7 +335,7 @@ export async function applyChequeTransition(
           select: { id: true, name: true },
         });
         if (!bank) throw new ChequeError(CHEQUE_ACCOUNT_INVALID, 400);
-        const feeAccId = await ensureAccountByCode(tx, CHEQUE_BANK_COMMISSION_CODE, CHEQUE_BANK_COMMISSION_NAME);
+        const feeAccId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "bankFees"), CHEQUE_BANK_COMMISSION_NAME); // S2-2 — سقوط 5260
         const builtFee = buildChequeReturnFeeLines({
           fee,
           feeAccId: feeAccId ?? 0,
