@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiGet, apiPost } from "./api";
 import { errMessage } from "./contrack-types";
+import { fmtLocalDateTime as fmtDateTime } from "@/lib/format";
 import { useToast } from "@/hooks/use-toast";
 
 /* ==================== الأنواع (مرآة الرد الخادمي) ==================== */
@@ -90,13 +91,8 @@ function deriveState(items: SignatureRowDTO[], now = Date.now(), needsResign = f
   return new Date(latest.expiresAt).getTime() > now ? "awaiting" : "expired";
 }
 
-function fmtDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
+/** تنسيق التاريخ والوقت بتوقيت بيئة العرض — موحّد في lib/format.ts كـfmtLocalDateTime
+ *  (جولة 12A-1: التعريفان المتطابقان مع SignPageView) */
 /* ==================== الشارة ==================== */
 
 export function SignatureBadge({ contractId }: { contractId: number }) {

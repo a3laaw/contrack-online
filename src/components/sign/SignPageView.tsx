@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { fmtLocalDateTime as fmtDateTime } from "@/lib/format";
 
 interface SignViewData {
   contractNumber: string;
@@ -51,13 +52,8 @@ function fmtAmount(raw: string): string {
   return new Intl.NumberFormat("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(n);
 }
 
-function fmtDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
+/** تنسيق التاريخ والوقت بتوقيت بيئة العرض — موحّد في lib/format.ts كـfmtLocalDateTime
+ *  (جولة 12A-1: التعريفان المتطابقان مع ContractSignSection) */
 export default function SignPageView({ token }: { token: string }) {
   const [data, setData] = React.useState<SignResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
