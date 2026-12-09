@@ -5,6 +5,8 @@
  * • وسائل الدفع الفوري للنقطة (ترمي على الحسابات النصية للسندات — صندوق/بنك — د7)
  */
 
+import { fmtQty } from "@/lib/format";
+
 /** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في بقية الثوابت) */
 export function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
@@ -56,13 +58,8 @@ export const POS_STATUS_LABELS: Record<string, string> = {
   void: "ملغاة",
 };
 
-// ===== منسقات عرض =====
-/** منسق الكميات — حتى 3 خانات وإزالة الأصفار الزائدة (0.500 ⇒ «0.5») */
-export function fmtQty(n: number): string {
-  const v = r3(n);
-  if (Object.is(v, -0)) return "0";
-  return String(v);
-}
+// ===== منسق الكميات — موحّد في lib/format.ts (جولة 12A-1: التعريفان المتطابقان مع warehouses-constants) =====
+export { fmtQty };
 
 /** فحص تاريخ ISO بسيط (YYYY-MM-DD) — الأنماط القائمة كلها تاريخ نصي */
 export function isIsoDate(s: string): boolean {

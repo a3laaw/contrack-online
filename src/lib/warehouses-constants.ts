@@ -5,6 +5,8 @@
  * • تسميات العرض العربية + منسق الكميات (حتى 3 خانات عشرية)
  */
 
+import { fmtQty } from "@/lib/format";
+
 /** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في hr-constants/contrack-core) */
 export function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
@@ -58,12 +60,8 @@ export const WAREHOUSE_ACCOUNTS = {
 export const STOCK_ENTRY_SOURCE_TYPES = ["inventory_entry", "inventory_issue", "inventory_count"] as const;
 export type StockJournalSourceType = (typeof STOCK_ENTRY_SOURCE_TYPES)[number];
 
-// ===== منسق الكميات — حتى 3 خانات وإزالة الأصفار الزائدة (0.500 ⇒ «0.5») =====
-export function fmtQty(n: number): string {
-  const v = r3(n);
-  if (Object.is(v, -0)) return "0";
-  return String(v);
-}
+// ===== منسق الكميات — موحّد في lib/format.ts (جولة 12A-1: التعريفان المتطابقان مع sales-constants) =====
+export { fmtQty };
 
 /** فحص تاريخ ISO بسيط (YYYY-MM-DD) — الأنماط القائمة كلها تاريخ نصي */
 export function isIsoDate(s: string): boolean {
