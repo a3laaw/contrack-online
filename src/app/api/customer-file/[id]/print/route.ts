@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { authGuard } from "@/lib/api-utils";
 import { EPS, r3, todayStr } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
+import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
 import { formatKWD as money } from "@/lib/format";
 
 type P = { params: Promise<{ id: string }> };
@@ -99,7 +100,7 @@ export async function GET(req: NextRequest, { params }: P) {
     const current = core?.current ?? 0;
     const collected = core?.collected ?? 0;
     const paid = paidByContract.get(c.id) || 0;
-    if (c.status !== "ملغى" && c.status !== "مسودة") {
+    if (c.status !== CONTRACT_STATUS_CANCELLED && c.status !== CONTRACT_STATUS_DRAFT) {
       tCurrent += current;
       tCollected += collected;
       tPaid += paid;

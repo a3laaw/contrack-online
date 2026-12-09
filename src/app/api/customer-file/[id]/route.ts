@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, r3, todayStr } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
+import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -110,7 +111,7 @@ export async function GET(req: NextRequest, { params }: P) {
     // لأن حساب الويب يترك daysDiff الحقيقي للخطوط المتخطاة بينما المكتبي يجعلها 999999)
     let daysLate = 0;
     let title = "";
-    if (c.status !== "مغلق" && c.status !== "ملغى") {
+    if (c.status !== CONTRACT_STATUS_CLOSED && c.status !== CONTRACT_STATUS_CANCELLED) {
       for (const line of core.computed.lines) {
         if (line.remaining > EPS && line.daysDiff < 0 && line.state !== "skipped") {
           const late = -line.daysDiff;
@@ -149,7 +150,7 @@ export async function GET(req: NextRequest, { params }: P) {
     tPaid = 0,
     tAdvanceUnapplied = 0;
   for (const c of contracts) {
-    if (c.status !== "ملغى" && c.status !== "مسودة") {
+    if (c.status !== CONTRACT_STATUS_CANCELLED && c.status !== CONTRACT_STATUS_DRAFT) {
       tCurrent += c.current;
       tCollected += c.collected;
       tPaid += c.paid;

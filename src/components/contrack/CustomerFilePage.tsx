@@ -66,6 +66,7 @@ import type {
 } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
+import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
 
 // ==================== أدوات محلية ====================
 
@@ -1188,13 +1189,13 @@ function ContractsMasterDetail({
   if (q) items = items.filter((c) => (c.name || "").includes(q) || (c.contractNumber || "").includes(q));
   if (filterKey === "active") items = items.filter((c) => c.status === "نشط");
   else if (filterKey === "remaining") items = items.filter((c) => c.remaining > 0.001);
-  else if (filterKey === "closed") items = items.filter((c) => ["مغلق", "منتهي", "ملغى"].includes(c.status));
+  else if (filterKey === "closed") items = items.filter((c) => [CONTRACT_STATUS_CLOSED, "منتهي", CONTRACT_STATUS_CANCELLED].includes(c.status));
 
   // الملخص: المتبقي المعروض — القيمة والمحصّل لغير الملغى/المسودة (كالمصدر)
   let total = 0;
   let collected = 0;
   for (const c of items) {
-    if (c.status !== "ملغى" && c.status !== "مسودة") {
+    if (c.status !== CONTRACT_STATUS_CANCELLED && c.status !== CONTRACT_STATUS_DRAFT) {
       total += c.current;
       collected += c.collected;
     }
@@ -1356,7 +1357,7 @@ function statusBadgeClassLite(status: string): string {
   switch (status) {
     case "نشط":
       return "bg-status-done-bg text-status-done";
-    case "مسودة":
+    case CONTRACT_STATUS_DRAFT:
       return "bg-status-done-bg text-status-done";
     case "تحت المراجعة":
     case "متوقف":
@@ -1365,9 +1366,9 @@ function statusBadgeClassLite(status: string): string {
       return "bg-primary/10 text-primary-ink";
     case "منتهي":
       return "bg-status-done-bg text-status-done";
-    case "مغلق":
+    case CONTRACT_STATUS_CLOSED:
       return "bg-status-done-bg text-status-done";
-    case "ملغى":
+    case CONTRACT_STATUS_CANCELLED:
       return "bg-status-danger-bg text-status-danger";
     default:
       return "bg-status-done-bg text-status-done";

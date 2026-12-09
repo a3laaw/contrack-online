@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
 import { nextNumberByKey } from "@/lib/contrack-server";
+import { CONTRACT_STATUS_CANCELLED } from "@/lib/contract-status-constants";
 
 /** قائمة العملاء — بحث بالاسم/الهاتف/الكود بتطبيع عربي + count عقود */
 export async function GET(req: NextRequest) {
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest) {
   // (جولة 5 — P1-6) عدّاد العقود يحسب فعليًا عقود العميل بأي حالة غير ملغاة
   // (كان العدّ الكلي بلا فلتر ويقرأه الواجهة من مفتاح خاطئ فتظهر أصفار — دليل حي mg #28)
   const customers = await db.customer.findMany({
-    include: { _count: { select: { contracts: { where: { status: { not: "ملغى" } } } } } },
+    include: { _count: { select: { contracts: { where: { status: { not: CONTRACT_STATUS_CANCELLED } } } } } },
     orderBy: { id: "desc" },
   });
   const nq = normalizeArabic(q);
