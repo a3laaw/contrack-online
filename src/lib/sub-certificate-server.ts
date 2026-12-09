@@ -7,7 +7,7 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { EPS, r3 } from "@/lib/contrack-core";
-import { buildSubCertApprovalLines } from "@/lib/phase-a-core";
+import { buildSubCertApprovalLines, SUBCERT_CANCELLED } from "@/lib/phase-a-core";
 import {
   buildAccountResolver,
   postJournalEntry,
@@ -32,7 +32,7 @@ export async function loadSubCertAvailability(
     by: ["subItemId"],
     where: {
       subItemId: { not: null },
-      certificate: { subContractId, status: { not: "ملغي" } },
+      certificate: { subContractId, status: { not: SUBCERT_CANCELLED } },
     },
     _sum: { qty: true },
   });
@@ -246,7 +246,7 @@ export async function computeSubAdvanceRecovery(
   });
   if (!sc) return 0;
   const agg = await client.subCertificate.aggregate({
-    where: { subContractId, status: { not: "ملغي" } },
+    where: { subContractId, status: { not: SUBCERT_CANCELLED } },
     _sum: { advanceRecovery: true },
   });
   return computeAdvanceRecovery(

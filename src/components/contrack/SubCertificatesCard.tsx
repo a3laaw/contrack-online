@@ -53,6 +53,7 @@ import { ApiError, apiDelete, apiGet, apiPost } from "./api";
 import type { User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
+import { SUBCERT_CANCELLED } from "@/lib/phase-a-core";
 import { isManagerRole } from "./contrack-types";
 
 // ==================== الأنواع ====================
@@ -116,7 +117,7 @@ const CERT_STATUS_CLS: Record<string, string> = {
   مقدم: "bg-status-warn/15 text-status-warn",
   معتمد: "bg-primary/15 text-primary-ink",
   مدفوع: "bg-status-done/15 text-status-done",
-  ملغي: "bg-status-danger/10 text-status-danger",
+  [SUBCERT_CANCELLED]: "bg-status-danger/10 text-status-danger",
 };
 
 interface DraftLine {
@@ -320,7 +321,7 @@ export function SubCertificatesCard({
   let paidCum = 0;
   let pendingRetention = 0;
   for (const c of certificates) {
-    if (c.status === "ملغي") continue;
+    if (c.status === SUBCERT_CANCELLED) continue;
     if (c.status === "معتمد" || c.status === "مدفوع") {
       approvedCum += c.netAmount;
       pendingRetention += c.retentionAmount;
@@ -393,7 +394,7 @@ export function SubCertificatesCard({
                     <TableCell className="text-end text-xs font-bold tabular-nums text-primary-ink" dir="ltr">{formatKWD(c.netAmount)}</TableCell>
                     <TableCell>
                       <Badge className={`border-0 text-[11px] ${CERT_STATUS_CLS[c.status] ?? "bg-muted"}`}>{c.status}</Badge>
-                      {c.status === "ملغي" && c.cancelReason && (
+                      {c.status === SUBCERT_CANCELLED && c.cancelReason && (
                         <p className="mt-1 max-w-28 truncate text-[10px] text-muted-foreground" title={c.cancelReason}>{c.cancelReason}</p>
                       )}
                       {c.paidVoucherNumber && (
@@ -429,7 +430,7 @@ export function SubCertificatesCard({
                             <Banknote className="size-3" /> صرف
                           </Button>
                         )}
-                        {c.status !== "مدفوع" && c.status !== "ملغي" && (
+                        {c.status !== "مدفوع" && c.status !== SUBCERT_CANCELLED && (
                           <Button
                             size="sm"
                             variant="ghost"
