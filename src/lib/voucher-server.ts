@@ -36,6 +36,8 @@ import {
 } from "@/lib/voucher-describe";
 import { postNamedEntry, postJournalEntry } from "@/lib/journal-server";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
+import { ensureChequeForVoucherTx, markChequeCancelledTx } from "@/lib/cheque-server";
+import { isChequeInitialStatus, isChequeMethod, isChequeSettledStatus } from "@/lib/cheque-constants";
 import { RECEIVE_ENTRY_SOURCE, supplierOverpayDecision } from "@/lib/purchase-core";
 import { insertVoucherJournal } from "@/lib/posting-rules-server";
 import { reallocateVoucherInvoiceLinks } from "@/lib/invoice-server";
@@ -797,6 +799,9 @@ export interface CreateVoucherInput {
    *  (إعادة بناء التاريخ — وليست حركة جديدة). الملغى يبقى ممنوعًا دائمًا. */
   allowClosedContract?: boolean;
   chequeDueDate?: string;
+  /** جولة 12 — 12-1: بيانات الشيك عند طريقة «شيك» — تُنشأ به صف دورة الحياة */
+  chequeNumber?: string;
+  chequeBankName?: string;
   allocation?: string;
   fromAccount?: string;
   toAccount?: string;
@@ -823,6 +828,8 @@ interface PreparedVoucher {
   custodyAccountId: number | null;
   advanceEmployeeId: number | null;
   chequeDueDate: string;
+  chequeNumber: string;
+  chequeBankName: string;
   allocation: string;
   description: string;
   notes: string;
@@ -887,6 +894,8 @@ export async function prepareVoucher(input: CreateVoucherInput, user: { id: numb
     custodyAccountId: null,
     advanceEmployeeId: null,
     chequeDueDate: "",
+    chequeNumber: String(input.chequeNumber || "").trim(),
+    chequeBankName: String(input.chequeBankName || "").trim(),
     allocation: String(input.allocation || ""),
     description: String(input.description || ""),
     notes: String(input.notes || ""),
@@ -1190,6 +1199,24 @@ export async function createVoucherTx(
     },
   });
 
+  // جولة 12 — 12-1: سند بطريقة «شيك» ⇒ صف دورة حياة الشيك (القبض «تحت التحصيل»/الصرف «صادر»)
+  let hasChequeRow = false;
+  if (isChequeMethod(prep.method) && (prep.vtype === "receipt" || prep.vtype === "payment")) {
+    await ensureChequeForVoucherTx(
+      tx,
+      {
+        id: voucher.id,
+        voucherNumber: voucher.voucherNumber,
+        vtype: prep.vtype,
+        amount: prep.amount,
+        vdate: prep.vdate,
+        chequeDueDate: prep.chequeDueDate,
+      },
+      { chequeNumber: prep.chequeNumber, chequeBankName: prep.chequeBankName }
+    );
+    hasChequeRow = true;
+  }
+
   // الروابط الصريحة (قبض على payment_plan / صرف على sub_payment_plan)
   if ((prep.vtype === "receipt" || prep.vtype === "payment") && prep.lines) {
     if ((input.links || []).length > 0) {
@@ -1245,6 +1272,8 @@ export async function createVoucherTx(
     costCenter: prep.costCenter,
     // تخصيص السداد على الفواتير (Task 107) — يفتح دائنًا إضافيًا على الذمم
     invoiceAllocations,
+    // جولة 12 — 12-1: صف الشيك موجود ⇒ طرف النقد يتحول 1130/2130
+    hasChequeRow,
   });
 
   // الرسوم البنكية للقبض
@@ -1409,6 +1438,21 @@ export async function updateVoucher(
       : v.chequeDueDate
     : "";
 
+  // جولة 12 — 12-1: سند مربوط بشيك نشط — منع تغيير الطريقة ومنع التعديل بعد مرحلة مستقرة،
+  // ومزامنة قيمة/استحقاق الشيك مع السند ما دام في حالته الابتدائية
+  const chequeRow = await db.cheque.findUnique({ where: { voucherId: v.id } });
+  if (chequeRow && chequeRow.status !== "ملغى") {
+    if (!isChequeMethod(newMethod)) {
+      throw new VoucherError("السند مربوط بشيك — لا يمكن تغيير طريقة الدفع؛ ألغِ السند وأنشئ بديلًا", 409);
+    }
+    if (!isChequeInitialStatus(chequeRow.status)) {
+      throw new VoucherError(
+        `الشيك ${chequeRow.chequeNumber || String(chequeRow.id)} بحالة «${chequeRow.status}» — لا يمكن تعديل السند`,
+        409
+      );
+    }
+  }
+
   // فحوص السقوف مع استثناء السند نفسه
   if (v.vtype === "receipt" && v.contractId) {
     const core = await loadContractCore(v.contractId, { excludeVoucherId: v.id });
@@ -1513,6 +1557,14 @@ export async function updateVoucher(
         chequeDueDate: newCheque,
       },
     });
+
+    // جولة 12 — 12-1: مزامنة صف الشيك مع قيمة/استحقاق السند في حالته الابتدائية
+    if (chequeRow && chequeRow.status !== "ملغى") {
+      await tx.cheque.update({
+        where: { id: chequeRow.id },
+        data: { amount: newAmount, dueDate: newCheque || chequeRow.dueDate },
+      });
+    }
 
     if (newLinks && lines) {
       if (newLinks.length > 0) {
@@ -1677,6 +1729,11 @@ export async function voucherCancelBarrier(voucherId: number): Promise<string | 
       return "لا يمكن إلغاء سلفة عليها ردود/خصومات سارية تتجاوز رصيدها";
     }
   }
+  // (د) جولة 12 — 12-1: سند مربوط بشيك في حالة مستقرة — الشيك مرحّل محاسبيًا ولا يُلغى السند
+  const chq = await db.cheque.findUnique({ where: { voucherId } });
+  if (chq && isChequeSettledStatus(chq.status)) {
+    return `الشيك ${chq.chequeNumber || String(chq.id)} بحالة «${chq.status}» — لا يمكن إلغاء السند (الشيك مرحّل محاسبيًا)`;
+  }
   return null;
 }
 
@@ -1721,6 +1778,9 @@ export async function cancelVoucherTx(
 
   // عكس قيود الأب
   await reverseVoucherJournals(tx, v.id, reason);
+
+  // جولة 12 — 12-1: تعليم الشيك المرتبط «ملغى» بعد عكس قيود السند
+  await markChequeCancelledTx(tx, v.id, reason);
 
   // Task 107 — مسح تخصيص الفواتير وإعادة فتح المسدد عليها (المصدر الوحيد لحالة السداد)
   await reallocateVoucherInvoiceLinks(tx, {

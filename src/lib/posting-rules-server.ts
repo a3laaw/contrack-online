@@ -14,6 +14,7 @@ import {
   type VoucherRuleContext,
 } from "@/lib/posting-rules-core";
 import {
+  ensureAccountByCode,
   buildAccountResolver,
   ensureEmployeeAdvanceLeafAccount,
   postNamedEntry,
@@ -25,6 +26,13 @@ import { r3 } from "@/lib/contrack-core";
 import { routeAllocations } from "@/lib/subsidiary-core";
 import { resolveContractSubsidiaryId } from "@/lib/subsidiary-server";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
+import {
+  CHEQUE_PAYABLE_CODE,
+  CHEQUE_PAYABLE_NAME,
+  CHEQUE_RECEIVABLE_CODE,
+  CHEQUE_RECEIVABLE_NAME,
+  isChequeMethod,
+} from "@/lib/cheque-constants";
 
 /**
  * تسميات أنواع السندات لوصف القيد — نسخة محلية لكسر دورة الاستيراد
@@ -231,6 +239,11 @@ export interface VoucherJournalInput {
    * ثم سداد (دائن ذمم) فلا ازدواج إيراد ولا ذمم معلقة.
    */
   invoiceAllocations?: VoucherJournalInvoiceAllocation[];
+  /**
+   * جولة 12 — 12-1: السند له صف دورة حياة شيك (cheques) ⇒ طرف النقد في القيد يتحول
+   * أوراق قبض/دفع (1130/2130). السندات القديمة بطريقة «شيك» بلا صف تبقى بترحيلها السابق.
+   */
+  hasChequeRow?: boolean;
 }
 
 /**
@@ -330,7 +343,7 @@ export async function insertVoucherJournal(
     const subAcc = chart.find((c) => c.code === "2121");
     debitRes = subAcc ? { accountId: subAcc.id, source: "builtin", name: subAcc.name } : { accountId: null, source: "builtin", name: "مستحقات الباطن" };
   }
-  const creditRes = resolvePostingSide(
+  let creditRes = resolvePostingSide(
     {
       explicitAccountId: isCustodySettlement
         ? (v.custodyAccountId ?? null)
@@ -344,6 +357,18 @@ export async function insertVoucherJournal(
     },
     chart
   );
+
+  // جولة 12 — 12-1: سند «شيك» له صف دورة حياة ⇒ طرف النقد يتحول أوراق قبض/دفع (1130/2130)
+  // بالضمان idempotent بالكود (ensureAccountByCode). السندات القديمة بلا صف تبقى كما هي.
+  if (v.hasChequeRow && isChequeMethod(v.method)) {
+    if (v.vtype === "receipt") {
+      const nrId = await ensureAccountByCode(tx, CHEQUE_RECEIVABLE_CODE, CHEQUE_RECEIVABLE_NAME);
+      if (nrId) debitRes = { accountId: nrId, source: "builtin", name: CHEQUE_RECEIVABLE_NAME };
+    } else if (v.vtype === "payment" && !isCustodySettlement) {
+      const npId = await ensureAccountByCode(tx, CHEQUE_PAYABLE_CODE, CHEQUE_PAYABLE_NAME);
+      if (npId) creditRes = { accountId: npId, source: "builtin", name: CHEQUE_PAYABLE_NAME };
+    }
+  }
 
   const dims = {
     customerId: v.customerId ?? null,

@@ -48,6 +48,8 @@ import type { User, VoucherDetailResponse, VoucherItem, VoucherJournalRow, Vouch
 import { fmtDate, formatKWD, statusBadgeClass } from "@/lib/format";
 import { ScrollText, Landmark } from "lucide-react";
 import { VoucherPage } from "./VoucherPage";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ChequesPanel } from "./ChequesPanel";
 
 interface VouchersViewProps {
   user: User;
@@ -77,6 +79,8 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, pre
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  // جولة 12 — 12-1: تاب السندات/الشيكات
+  const [topTab, setTopTab] = React.useState<"vouchers" | "cheques">("vouchers");
 
   // ===== فلاتر =====
   const [vtype, setVtype] = React.useState(initialMode ?? "");
@@ -211,6 +215,17 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, pre
 
   return (
     <div className="space-y-4">
+      {/* جولة 12 — 12-1: تاب السندات/الشيكات */}
+      <Tabs value={topTab} onValueChange={(v) => setTopTab(v as "vouchers" | "cheques")}>
+        <TabsList className="h-9">
+          <TabsTrigger value="vouchers" className="px-3">السندات</TabsTrigger>
+          <TabsTrigger value="cheques" className="px-3">الشيكات</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {topTab === "cheques" ? (
+        <ChequesPanel user={user} onAuthError={onAuthError} />
+      ) : (
+      <>
       {/* رأس الصفحة — سطر واحد مضغوط */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-bold whitespace-nowrap">السندات</h1>
@@ -531,6 +546,8 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, pre
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>
+      )}
     </div>
   );
 }

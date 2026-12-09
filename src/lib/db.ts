@@ -34,6 +34,8 @@ if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = base
 const TENANT_MODELS = new Set<string>([
   "transactionParticipant", "stageMove", "numberSequence", "customer", "contract",
   "contractStage", "boqItem", "paymentPlanItem", "voucher", "project",
+  // جولة 12 — 12-1 دورة حياة الشيك: صف لكل سند بطريقة «شيك» — فصل الشركات من اليوم الأول (درس T111)
+  "cheque",
   // NOVA 5 — التنفيذ الميداني (docs/field-execution-design.md): سجلات الكميات الميدانية — FK عقود وبنود كميات
   "fieldExecution",
   // ب1 — البرنامج الزمني CPM (docs/schedule-import-design.md §2): دفعات الاستيراد والأنشطة — بنفس قاعدة درس T111

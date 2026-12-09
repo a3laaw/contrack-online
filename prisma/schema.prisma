@@ -509,6 +509,7 @@ model Voucher {
   parentVoucher         Voucher?             @relation("feeChildren", fields: [parentVoucherId], references: [id])
   feeChildren           Voucher[]            @relation("feeChildren")
   chequeDueDate         String               @default("") @map("cheque_due_date")
+  cheque                Cheque?              @relation("VoucherCheque")
   allocation            String               @default("") // تخصيص لأمر تغييري ADD-xxx
   receiptGroupRef       String               @default("") @map("receipt_group_ref")
   receiptGroupLine      Int?                 @map("receipt_group_line")
@@ -1515,10 +1516,43 @@ model Account {
   bankMaps               BankMap[] // Task 113 — مفاتيح كشوف البنك المرتبطة بهذا الحساب
   bankRecons             BankRecon[] // Task 113 — إقفالات التسوية البنكية الموثقة
   stockPayDocs           StockDoc[] // المخازن — أذون الإدخال النقدي الذي دفع من هذا الحساب (docs/warehouses-design.md §3)
+  chequeDeposits         Cheque[]     @relation("ChequeDepositAccount") // جولة 12 — الشيكات المودَعة إلى هذا الحساب
 
   @@unique([companyId, code])
   @@index([companyId, type])
   @@map("accounts")
+}
+
+/**
+ * جولة 12 — 12-1 دورة حياة الشيك: صف واحد لكل سند قبض/صرف بطريقة «شيك» (voucher_id فريد).
+ * الحالة لا تتغير إلا بأزرار الانتقال المسموحة في cheque-constants، وكل انتقال مالي
+ * يرحّل قيده عبر postJournalEntry (1130 أوراق القبض للقبض / 2130 أوراق الدفع للصرف) —
+ * لا تعديل حالة بلا قيدها. السندات القديمة بطريقة «شيك» قبل هذه الجولة بلا صف ولا ترحيل.
+ */
+model Cheque {
+  companyId        Int      @default(1) @map("company_id")
+  id               Int      @id @default(autoincrement())
+  voucherId        Int      @unique @map("voucher_id")
+  voucher          Voucher  @relation("VoucherCheque", fields: [voucherId], references: [id])
+  direction        String   // receipt | payment
+  chequeNumber     String   @default("") @map("cheque_number")
+  bankName         String   @default("") @map("bank_name")
+  dueDate          String   @map("due_date")
+  amount           Decimal  @db.Decimal(18, 3)
+  status           String   // «تحت التحصيل» | «مودَع» | «محصَّل» | «صادر» | «مصروف» | «مرتجع» | «ملغى»
+  statusChangedAt  String   @default("") @map("status_changed_at")
+  depositAccountId Int?     @map("deposit_account_id")
+  depositAccount   Account? @relation("ChequeDepositAccount", fields: [depositAccountId], references: [id])
+  collectedAt      String   @default("") @map("collected_at")
+  returnedAt       String   @default("") @map("returned_at")
+  returnFee        Decimal? @map("return_fee") @db.Decimal(18, 3)
+  notes            String   @default("")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([companyId, status])
+  @@index([companyId, direction])
+  @@index([dueDate])
+  @@map("cheques")
 }
 
 // ==================== التسوية البنكية (Task 113) ====================
