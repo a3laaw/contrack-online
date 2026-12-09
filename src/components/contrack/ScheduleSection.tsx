@@ -25,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiGet, apiPatch } from "./api";
 import { errMessage } from "./contrack-types";
-import { formatKWD } from "@/lib/format";
+import { formatKWD, fmtDateYY as fmtDate } from "@/lib/format";
 import { scheduleItemsView, type ScheduleItemRow, type ScheduleItemStatus } from "@/lib/schedule-items-core";
 import {
   buildActivityTree,
@@ -45,9 +45,8 @@ interface ScheduleSectionProps {
   onAuthError: (e: unknown) => void;
 }
 
-function fmtDate(d: string): string {
-  return d ? d.slice(2) : "—";
-}
+/** تنسيق التاريخ القصير «26-02-28» — موحّد في lib/format.ts كـfmtDateYY (جولة 12A-1:
+ *  التعريفان المتطابقان مع ScheduleImportDialog) */
 
 function todayStr(): string {
   return new Date().toISOString().slice(0, 10);

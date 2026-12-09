@@ -22,7 +22,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiPostForm } from "./api";
 import { errMessage } from "./contrack-types";
-import { formatKWD } from "@/lib/format";
+import { formatKWD, fmtDateYY as fmtDate } from "@/lib/format";
 import type { ScheduleImportPreviewDTO } from "@/lib/schedule-types";
 
 interface ScheduleImportDialogProps {
@@ -35,11 +35,8 @@ interface ScheduleImportDialogProps {
   onAuthError: () => void;
 }
 
-/** تنسيق تاريخ ISO قصير «2026-02-28» للعرض */
-function fmtDate(d: string): string {
-  return d ? d.slice(2) : "—";
-}
-
+/** تنسيق التاريخ القصير «26-02-28» — موحّد في lib/format.ts كـfmtDateYY (جولة 12A-1:
+ *  التعريفان المتطابقان مع ScheduleSection) */
 export function ScheduleImportDialog({
   contractId, contractNumber, open, onOpenChange, onImported, onAuthError,
 }: ScheduleImportDialogProps) {
