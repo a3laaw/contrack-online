@@ -196,9 +196,9 @@ export async function buildEosSettlementLines(
   const eosBooked = await bookedCreditBalance(tx, acc.eosProvision.id);
 
   const leaveFromProvision = Math.min(calc.leaveEncashment, Math.max(0, leaveBooked));
-  const leaveDiff = Math.round((calc.leaveEncashment - leaveFromProvision) * 1000) / 1000;
+  const leaveDiff = round3(calc.leaveEncashment - leaveFromProvision);
   const eosFromProvision = Math.min(calc.gratuity, Math.max(0, eosBooked));
-  const eosDiff = Math.round((calc.gratuity - eosFromProvision) * 1000) / 1000;
+  const eosDiff = round3(calc.gratuity - eosFromProvision);
 
   const lines: { accountId: number; debit: number; credit: number; description: string }[] = [];
   if (calc.leaveEncashment > 0) {

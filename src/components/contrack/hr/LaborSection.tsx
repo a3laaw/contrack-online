@@ -33,6 +33,7 @@ import { apiDelete, apiGet, apiPatch, apiPost } from "../api";
 import { errMessage } from "../contrack-types";
 import { SearchableSelect } from "../SearchableSelect";
 import { monthLabelAr, PAYROLL_BATCH_LABELS } from "@/lib/hr-constants";
+import { round3 } from "@/lib/format";
 
 // ==================== مساعدات محلية صغيرة (ذاتية — مرآة HRView) ====================
 
@@ -897,7 +898,7 @@ export function AllocationDialog({
     return opt ? opt.label : `#${id}`;
   };
   const rateOf = (employeeId: number) => view?.employeesSummary.find((e) => e.employeeId === employeeId)?.rate ?? 0;
-  const rowAmount = (r: { employeeId: number; sharePercent: number }) => Math.round(rateOf(r.employeeId) * (r.sharePercent / 100) * 1000) / 1000;
+  const rowAmount = (r: { employeeId: number; sharePercent: number }) => round3(rateOf(r.employeeId) * (r.sharePercent / 100));
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>

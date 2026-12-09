@@ -112,7 +112,7 @@ import type {
   User,
 } from "./contrack-types";
 import { STATUS_CHANGE_OPTIONS, STATUS_REASON_REQUIRED, errMessage, isManagerRole } from "./contrack-types";
-import { PAYMENT_STATUS_LABEL, fmtDate, formatKWD, moneyWithCurrency } from "@/lib/format";
+import { PAYMENT_STATUS_LABEL, fmtDate, formatKWD, moneyWithCurrency, round3 } from "@/lib/format";
 import { formatStageHistoryLine, noteChip, pathPrefix, pctSuffix } from "@/lib/stage-panel";
 import { VoucherPage } from "./VoucherPage";
 import { SubContractDialog } from "./SubContractDialog";
@@ -767,7 +767,7 @@ export function ContractDetailView({
     if (l.stageId == null) continue;
     const entry = stagePayMap.get(l.stageId) ?? { count: 0, sum: 0 };
     entry.count += 1;
-    entry.sum = Math.round((entry.sum + l.amountN) * 1000) / 1000;
+    entry.sum = round3(entry.sum + l.amountN);
     stagePayMap.set(l.stageId, entry);
   }
   const stageNameById = new Map(stages.map((s) => [s.id, s.name] as const));

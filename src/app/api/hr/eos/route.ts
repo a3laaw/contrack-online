@@ -5,6 +5,7 @@ import { EOS_SCENARIOS, computeEos, eosScenarioByValue } from "@/lib/hr-eos-core
 import { leaveBalanceAtEnd } from "@/lib/hr-server";
 import { monthLabelAr } from "@/lib/hr-constants";
 import { employeeAdvanceOutstanding } from "@/lib/custody-server";
+import { round3 } from "@/lib/format";
 
 /** GET: قائمة توثيقات نهاية الخدمة (الأحدث أولًا — 200) */
 export async function GET(req: NextRequest) {
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
   const notes = String(body.notes || "").trim();
   // (جولة 4 — P1-9): خصم السلف القائمة من الإجمالي الموثق — بنفس مصدر المعاينة
   const advancesOutstanding = await employeeAdvanceOutstanding(db, employeeId);
-  const netTotal = Math.max(0, Math.round((calc.total - advancesOutstanding) * 1000) / 1000);
+  const netTotal = Math.max(0, round3(calc.total - advancesOutstanding));
   const advanceNote = advancesOutstanding > 0
     ? `${notes ? notes + " — " : ""}خصم سلف قائمة: ${advancesOutstanding} د.ك (الصافي ${netTotal})`
     : notes;

@@ -58,7 +58,7 @@ export function scalePlanAmounts(
     }
     seen += 1;
     if (seen < count) {
-      const next = Math.round((Number(a) / total) * target * 1000) / 1000;
+      const next = r3((Number(a) / total) * target);
       acc = r3(acc + next);
       out.push(next);
     } else {

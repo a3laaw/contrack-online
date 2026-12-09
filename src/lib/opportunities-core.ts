@@ -56,7 +56,7 @@ export function pipelineKpis(rows: OpportunityKpiRow[]): PipelineKpis {
     closedCount,
     wonCount,
     lostCount,
-    conversionRate: closedCount > 0 ? Math.round((wonCount / closedCount) * 1000) / 1000 : 0,
+    conversionRate: closedCount > 0 ? r3(wonCount / closedCount) : 0,
   };
 }
 

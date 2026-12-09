@@ -16,6 +16,8 @@
  *    الافتتاحية يتحقق أن المجموع صفر (Task 103).
  */
 
+import { r3 } from "./contrack-core";
+
 // ==================== الأنواع ====================
 
 export type AccountType = "asset" | "liability" | "equity" | "revenue" | "expense";
@@ -382,7 +384,7 @@ export function checkOpeningBalance(rows: OpeningBalanceRow[]): OpeningBalanceCh
     if (r.openingBalance >= 0) totalDebit += r.openingBalance;
     else totalCredit += -r.openingBalance;
   }
-  const diff = Math.round((totalDebit - totalCredit) * 1000) / 1000;
+  const diff = r3(totalDebit - totalCredit);
   return { totalDebit, totalCredit, diff, balanced: Math.abs(diff) < 0.001 };
 }
 

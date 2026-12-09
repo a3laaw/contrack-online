@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { authGuard, ok } from "@/lib/api-utils";
 import { otherDailySettlement } from "@/lib/gateway-server";
+import { round3 } from "@/lib/format";
 
 /** GET ?from&to — التسوية اليومية للشركة الأخرى: لكل يوم مستحق اليوم/المسدد له/الفرق التراكمي */
 export async function GET(req: NextRequest) {
@@ -12,9 +13,9 @@ export async function GET(req: NextRequest) {
   let cumDue = 0;
   let cumPaid = 0;
   const days = (result.days as Record<string, unknown>[]).map((d) => {
-    cumDue = Math.round((cumDue + Number(d.net || 0)) * 1000) / 1000;
-    cumPaid = Math.round((cumPaid + Number(d.paid || 0)) * 1000) / 1000;
-    return { ...d, cumulative_due: cumDue, cumulative_paid: cumPaid, cumulative_diff: Math.round((cumDue - cumPaid) * 1000) / 1000 };
+    cumDue = round3(cumDue + Number(d.net || 0));
+    cumPaid = round3(cumPaid + Number(d.paid || 0));
+    return { ...d, cumulative_due: cumDue, cumulative_paid: cumPaid, cumulative_diff: round3(cumDue - cumPaid) };
   });
   return ok({ days, totals: result.totals, transfers: result.transfers, transfersTotal: result.transfersTotal });
 }

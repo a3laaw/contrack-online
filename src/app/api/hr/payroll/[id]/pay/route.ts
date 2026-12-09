@@ -5,6 +5,7 @@ import { insertVoucherJournal } from "@/lib/posting-rules-server";
 import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { monthLabelAr } from "@/lib/hr-constants";
 import { splitWriteError } from "@/lib/domain-errors";
+import { round3 } from "@/lib/format";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest, { params }: P) {
   if (batch.status === "cancelled") return jsonError("المسير ملغى — لا دفع عليه");
   if (batch.paymentVoucherId) return jsonError("يوجد سند دفع مرتبط بالمسير");
 
-  const netTotal = Math.round(Number(batch.netTotal) * 1000) / 1000;
+  const netTotal = round3(Number(batch.netTotal));
   if (netTotal <= 0) return jsonError("صافي المسير صفر — لا دفع");
 
   const acc2160 = await db.account.findFirst({ where: { code: "2160", type: "liability" }, select: { id: true, code: true, name: true } });

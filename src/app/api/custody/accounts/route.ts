@@ -5,6 +5,7 @@ import { adminGuard, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { intOr } from "@/lib/contrack-server";
 import { VoucherError } from "@/lib/voucher-server";
 import { custodyBreakdown } from "@/lib/custody-server";
+import { round3 } from "@/lib/format";
 
 /**
  * حسابات العُهد على الدليل الموحد (Task 105 — Account.accountRole='custody'):
@@ -94,10 +95,10 @@ export async function GET(req: NextRequest) {
     });
   }
   const totals = {
-    handed: Math.round(items.reduce((s, a) => s + a.handed, 0) * 1000) / 1000,
-    spent: Math.round(items.reduce((s, a) => s + a.spent, 0) * 1000) / 1000,
-    returned: Math.round(items.reduce((s, a) => s + a.returned, 0) * 1000) / 1000,
-    balance: Math.round(items.reduce((s, a) => s + a.balance, 0) * 1000) / 1000,
+    handed: round3(items.reduce((s, a) => s + a.handed, 0)),
+    spent: round3(items.reduce((s, a) => s + a.spent, 0)),
+    returned: round3(items.reduce((s, a) => s + a.returned, 0)),
+    balance: round3(items.reduce((s, a) => s + a.balance, 0)),
   };
   return ok({ accounts: items, totals });
 }

@@ -6,7 +6,7 @@ import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { ensureEmployeeAdvanceAccount } from "@/lib/custody-server";
 import { postPayrollProvisions } from "@/lib/hr-server";
 import { monthLabelAr } from "@/lib/hr-constants";
-import { kwTodayStr } from "@/lib/format";
+import { kwTodayStr, round3 } from "@/lib/format";
 import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: P) {
   if (!acc5210) return jsonError("حساب «رواتب وأجور» (5210) غير موجود في دليل الحسابات");
   if (!acc2160) return jsonError("حساب «رواتب مستحقة» (2160) غير موجود في دليل الحسابات");
 
-  const earnedGross = Math.round((Number(batch.grossTotal) - Number(batch.deductionTotal)) * 1000) / 1000;
+  const earnedGross = round3(Number(batch.grossTotal) - Number(batch.deductionTotal));
   if (earnedGross <= 0) return jsonError("مستحقات المسير صفر — لا شيء للاعتماد");
   // (جولة 4 — P1-4): تاريخ قيد الاعتماد = تاريخ الاعتماد الفعلي بتوقيت الكويت،
   // لا نهاية الشهر من monthEndDate (كان القيدان #5/#6 مؤرخين 2026-12-31

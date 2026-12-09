@@ -70,7 +70,7 @@ export async function GET(req: NextRequest, { params }: P) {
     })),
     current: core.current,
     collected: core.collected,
-    remaining: Math.round((core.current - core.collected) * 1000) / 1000,
+    remaining: r3(core.current - core.collected),
     isSupervision: Boolean(core.sup),
     sup: core.sup,
   });

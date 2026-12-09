@@ -217,7 +217,7 @@ export interface DeriveEvmResult {
 /** القسمة الآمنة: القسمة على صفر ⇒ null لا صفر (§8.2.5) — بدقة كاملة والتقريب للعرض */
 export function safeDiv(a: number, b: number): number | null {
   if (!(b > 0)) return null;
-  return Math.round((a / b) * 1000) / 1000;
+  return r3(a / b);
 }
 
 // ==================== المحرك الرئيس ====================
@@ -309,8 +309,8 @@ export function deriveEvm(input: {
   const cpiFieldRaw = ac > 0 ? evField / ac : null;
   const cpiOfficial = cpiOfficialRaw !== null ? r3(cpiOfficialRaw) : null;
   const cpiField = cpiFieldRaw !== null ? r3(cpiFieldRaw) : null;
-  const eacOfficial = cpiOfficialRaw !== null ? Math.round((bac / cpiOfficialRaw) * 1000) / 1000 : null;
-  const eacField = cpiFieldRaw !== null ? Math.round((bac / cpiFieldRaw) * 1000) / 1000 : null;
+  const eacOfficial = cpiOfficialRaw !== null ? r3(bac / cpiOfficialRaw) : null;
+  const eacField = cpiFieldRaw !== null ? r3(bac / cpiFieldRaw) : null;
 
   // ===== البنود المتأخرة (§8.2.7) — الميداني هو الحقيقة الفيزيائية =====
   const delayedItems: EvmDelayedItem[] = [];
