@@ -24,6 +24,7 @@
  * نقية بلا db (نمط parse-core.ts القائم) — تُختبر على حافظة عمل ExcelJS تركيبية.
  */
 import ExcelJS from "exceljs";
+import { round3 } from "@/lib/format";
 
 // ---------------- الأنواع ----------------
 
@@ -583,10 +584,6 @@ function appendDesc(item: BoqParsedItem, lines: string[]) {
   const tail = lines.map((l) => l.slice(0, LINE_CAP)).join(" — ");
   const base = item.description;
   item.description = base.length + tail.length > 900 ? `${base} — ${tail.slice(0, 900 - base.length)}` : `${base} — ${tail}`;
-}
-
-function round3(n: number): number {
-  return Math.round(n * 1000) / 1000;
 }
 
 function fmtNum(n: number): string {

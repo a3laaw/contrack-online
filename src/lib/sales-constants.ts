@@ -7,10 +7,8 @@
 
 import { fmtQty } from "@/lib/format";
 
-/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في بقية الثوابت) */
-export function r3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
+/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في بقية الثوابت) — المصدر الموحد contrack-core (12C-2) */
+export { r3 } from "@/lib/contrack-core";
 
 /** حسابات البذر المؤجل للمبيعات (د4 — نمط ensureOne في hr-server وwarehouses-server) */
 export const SALES_ACCOUNTS = {

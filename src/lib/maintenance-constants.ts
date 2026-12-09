@@ -6,10 +6,8 @@
  * • الحالات الاشتقاقية للأحداث الوقائية (د6 — G9: لا عمود حالة مخزن)
  */
 
-/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في بقية الثوابت) */
-export function r3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
+/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في بقية الثوابت) — المصدر الموحد contrack-core (12C-2) */
+export { r3 } from "@/lib/contrack-core";
 
 /** فحص تاريخ ISO بسيط (YYYY-MM-DD) — الأنماط القائمة كلها تاريخ نصي */
 export function isIsoDate(s: string): boolean {

@@ -7,10 +7,8 @@
 
 import { fmtQty } from "@/lib/format";
 
-/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في hr-constants/contrack-core) */
-export function r3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
+/** تقريب مالي موحد — د.ك ثلاثي العشرة (نفس r3 في hr-constants/contrack-core) — المصدر الموحد contrack-core (12C-2) */
+export { r3 } from "@/lib/contrack-core";
 
 // ===== أنواع الأذون الأربعة (د3) =====
 export const DOC_KINDS = ["entry", "issue", "transfer", "count"] as const;

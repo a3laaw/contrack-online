@@ -48,7 +48,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatKWD as fmtK } from "@/lib/format";
+import { formatKWD as fmtK, round3 as r3 } from "@/lib/format";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPost } from "./api";
 import { useFeatureFlags } from "./FeatureFlagsProvider";
@@ -108,7 +108,6 @@ interface BundleRowState {
   monthly: string;
 }
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const addDays = (day: string, days: number): string => {
   if (!day) return "";
   const d = new Date(`${day}T00:00:00`);

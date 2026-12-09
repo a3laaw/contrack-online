@@ -12,6 +12,7 @@ import { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { audit } from "@/lib/api-utils";
+import { r3 } from "@/lib/contrack-core";
 import { loadContractCore, nextNumberByKey } from "@/lib/contrack-server";
 import { createVoucher, VoucherError } from "@/lib/voucher-server";
 
@@ -43,7 +44,6 @@ export interface ImportRunStats {
   overpaid: string[];
 }
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const contractFallback = (amount: number) => `عقد بقيمة ${Number.isInteger(amount) ? `${amount}.0` : amount}`;
 const supFallback = (monthly: number, months: number) =>
   `إشراف ${Number.isInteger(monthly) ? `${monthly}.0` : monthly}x${months}`;

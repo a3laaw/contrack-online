@@ -307,8 +307,8 @@ export function deriveEvm(input: {
   const spiField = safeDiv(evField, pv);
   const cpiOfficialRaw = ac > 0 ? evOfficial / ac : null;
   const cpiFieldRaw = ac > 0 ? evField / ac : null;
-  const cpiOfficial = cpiOfficialRaw !== null ? Math.round(cpiOfficialRaw * 1000) / 1000 : null;
-  const cpiField = cpiFieldRaw !== null ? Math.round(cpiFieldRaw * 1000) / 1000 : null;
+  const cpiOfficial = cpiOfficialRaw !== null ? r3(cpiOfficialRaw) : null;
+  const cpiField = cpiFieldRaw !== null ? r3(cpiFieldRaw) : null;
   const eacOfficial = cpiOfficialRaw !== null ? Math.round((bac / cpiOfficialRaw) * 1000) / 1000 : null;
   const eacField = cpiFieldRaw !== null ? Math.round((bac / cpiFieldRaw) * 1000) / 1000 : null;
 

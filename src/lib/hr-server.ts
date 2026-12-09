@@ -8,6 +8,7 @@ import { postJournalEntry } from "@/lib/journal-server";
 import { HR_PROVISION_ACCOUNTS, sumProvisions, type ProvisionEmployee } from "@/lib/hr-provision-core";
 import { scheduleMinutesFromPunches, monthEndDate, recountAnnualBalance, r3 } from "@/lib/hr-constants";
 import { eosServiceYears, computeEos } from "@/lib/hr-eos-core";
+import { round3 } from "@/lib/format";
 // HR-3 — تكلفة العمالة: نواة التخصيص النقية + كاتب الأسطر (د1/د3/د5/د7)
 import { allocationAmountOf, effectiveMonthlyRate, buildAllocationPlan } from "@/lib/hr-labor-core";
 
@@ -234,7 +235,8 @@ async function bookedCreditBalance(tx: Tx, accountId: number): Promise<number> {
     select: { debit: true, credit: true },
   });
   for (const l of lines) credit += Number(l.credit) - Number(l.debit);
-  return Math.round(credit * 1000) / 1000;
+  // round3 من format (12C-2) — التعريف المحلي r3 أعلاه نسخة hr-constants المختلفة (EPSILON) فلا يصلح للاستبدال هنا
+  return round3(credit);
 }
 
 /** رصيد الإجازة السنوي المتبقي لحظة النهاية — نفس النواة المعتمدة (لا تخزين — G9) */

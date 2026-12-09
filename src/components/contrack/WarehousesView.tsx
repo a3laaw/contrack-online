@@ -22,7 +22,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { fmtMoney, fmtNum } from "@/lib/format";
+import { fmtMoney, fmtNum, round3 } from "@/lib/format";
 import { ApiError, apiGet } from "./api";
 import { errMessage, type User } from "./contrack-types";
 import { ItemsSection } from "./warehouses/ItemsSection";
@@ -75,7 +75,7 @@ export { fmtNum, fmtMoney };
 /** منسق الكميات — إزالة الأصفار الزائدة (0.500 ⇒ 0.5) — بفواصل آلاف (مختلف عن fmtQty
  *  في format.ts عمدًا — عرض كميات المخازن) */
 export function fmtQty(n: number): string {
-  const v = Math.round(n * 1000) / 1000;
+  const v = round3(n);
   return fmtNum(Object.is(v, -0) ? 0 : v);
 }
 

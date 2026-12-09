@@ -5,7 +5,7 @@
  * (تمر بأوامر التغيير). النواة نقية حصراً — بلا Prisma ولا IO.
  */
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
+import { r3 } from "./contrack-core";
 
 /** بند في وثيقة BOQ المستقلة (الأرقام محوَّلة من Decimal قبل التمرير) */
 export interface DocItemLike {

@@ -10,6 +10,7 @@ import {
   opportunityTransitionBlockedMessage,
   opportunityTransitionAllowed,
 } from "./opportunities-constants";
+import { r3 } from "./contrack-core";
 
 /** صف مختصر للفرصة يكفي للمؤشرات (المبالغ تصل أرقامًا من الخلفي) */
 export interface OpportunityKpiRow {
@@ -51,7 +52,7 @@ export function pipelineKpis(rows: OpportunityKpiRow[]): PipelineKpis {
   const closedCount = wonCount + lostCount;
   return {
     byStage,
-    openExpected: Math.round(openExpected * 1000) / 1000,
+    openExpected: r3(openExpected),
     closedCount,
     wonCount,
     lostCount,

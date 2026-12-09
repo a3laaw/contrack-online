@@ -720,7 +720,7 @@ export async function employeeAdvanceOutstanding(
     else if (v.vtype === "custody_return") balance -= amt;
     else if (v.vtype === "salary_deduction") balance -= amt;
   }
-  return Math.max(0, Math.round(balance * 1000) / 1000);
+  return Math.max(0, r3(balance));
 }
 
 /**
