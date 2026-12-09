@@ -72,19 +72,19 @@ describe("eosFullGratuity — صيغة م53 (د4)", () => {
   });
 });
 
-// ==================== سلالم الاستقالة م51 ====================
+// ==================== سلالم الاستقالة م53 ====================
 
-describe("resignationFraction — سلالم م51", () => {
+describe("resignationFraction — سلالم م53", () => {
   test("أقل من 3 سنوات ⇒ صفر", () => {
     expect(resignationFraction(2.999)).toBe(0);
   });
 
-  test("3 سنوات ⇒ الثلث", () => {
-    expect(resignationFraction(3)).toBeCloseTo(1 / 3);
+  test("3 سنوات بالضبط ⇒ النصف", () => {
+    expect(resignationFraction(3)).toBeCloseTo(1 / 2);
   });
 
-  test("أقل من 5 بقليل ⇒ الثلث", () => {
-    expect(resignationFraction(4.99)).toBeCloseTo(1 / 3);
+  test("4.999 (أقل من 5 بقليل) ⇒ النصف", () => {
+    expect(resignationFraction(4.999)).toBeCloseTo(1 / 2);
   });
 
   test("5 سنوات ⇒ الثلثان", () => {
@@ -132,6 +132,14 @@ describe("computeEos — السيناريوهات", () => {
     // بدل الإجازات يبقى مستحقًا حتى مع صفر المكافأة
     expect(r.leaveEncashment).toBeGreaterThan(0);
     expect(r.total).toBe(r.leaveEncashment);
+  });
+
+  test("استقالة بعد 4 سنوات بالضبط (أجر 1000) ⇒ الكامل 2000 × النصف ← المستحق 1000", () => {
+    const r = computeEos({ wage: 1000, hireDate: "2021-01-01", endDate: "2024-12-31", scenario: "استقالة", leaveBalanceDays: 0 });
+    expect(r.years).toBe(4);
+    expect(r.fullGratuity).toBe(2000);
+    expect(r.fractionApplied).toBe(0.5);
+    expect(r.gratuity).toBe(1000);
   });
 
   test("استقالة بعد 10 سنوات ⇒ كامل", () => {
