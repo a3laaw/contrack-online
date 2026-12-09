@@ -162,3 +162,48 @@ export function fmtKwDateTime(iso: string | null | undefined): string {
 export function kwTodayStr(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(new Date());
 }
+
+// ==================== جولة 12A-1 — توحيد دوال التنسيق (الإضافات فقط — بلا مساس بالموجود) ====================
+
+/** رقم بأرقام لاتينية وفواصل آلاف حتى 3 خانات — توحيد المرآة الثلاثية المتطابقة
+ *  (MaintenanceView/WarehousesView/HRView بنفس الوسيطات حرفيًا) */
+const KW_NUM_FMT = new Intl.NumberFormat("ar-KW-u-nu-latn", { maximumFractionDigits: 3 });
+
+export function fmtNum(n: number): string {
+  return KW_NUM_FMT.format(Number.isFinite(n) ? n : 0);
+}
+
+/** مبلغ «1,234.5 د.ك» — توحيد المرآة الثلاثية المتطابقة (مرآة fmtNum أعلاه) */
+export function fmtMoney(n: number): string {
+  return `${fmtNum(n)} د.ك`;
+}
+
+/** منسق الكميات — حتى 3 خانات وإزالة الأصفار الزائدة (0.500 ⇒ «0.5») — توحيد التعريفين
+ *  المتطابقين في warehouses-constants/sales-constants (بلا فواصل آلاف — كميات) */
+export function fmtQty(n: number): string {
+  const v = round3(n);
+  if (Object.is(v, -0)) return "0";
+  return String(v);
+}
+
+/** تاريخ قصير بلا قرن «26-02-28» — توحيد التعريفين المتطابقين
+ *  (ScheduleSection/ScheduleImportDialog) — مختلف عمدًا عن fmtDate (بلا قرن) */
+export function fmtDateYY(s: string): string {
+  return s ? s.slice(2) : "—";
+}
+
+/** تاريخ ووقت بتوقيت بيئة العرض «YYYY-MM-DD HH:MM» — توحيد التعريفين المتطابقين
+ *  في e-sign (SignPageView/ContractSignSection) — مختلف عمدًا عن fmtDateTime الخام
+ *  (slice على نص ISO بلا تحويل توقيت): هنا مكوّنات التاريخ المحلية بيئة التشغيل */
+export function fmtLocalDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** مبلغ منسق ملحقًا برمز العملة — توحيد تعريفات money الثلاثة المتطابقة
+ *  (ContractDetailView ×2 وcontracts/[id]/pay-export) */
+export function moneyWithCurrency(n: number | string | null | undefined, cur: string): string {
+  return `${formatKWD(n)} ${cur}`;
+}
