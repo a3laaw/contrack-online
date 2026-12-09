@@ -117,6 +117,9 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   const [description, setDescription] = React.useState("");
   const [methodId, setMethodId] = React.useState("");
   const [chequeDueDate, setChequeDueDate] = React.useState("");
+  // جولة 12 — 12-1: بيانات الشيك (الرقم والبنك المسحوب عليه)
+  const [chequeNumber, setChequeNumber] = React.useState("");
+  const [chequeBankName, setChequeBankName] = React.useState("");
 
   // قبض
   const [customerId, setCustomerId] = React.useState<string>(preset?.customerId ? String(preset.customerId) : "none");
@@ -357,6 +360,8 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
     const method = selectedMethod?.name || "";
     if (method) base.method = method;
     if (isCheque && chequeDueDate) base.chequeDueDate = chequeDueDate;
+    if (isCheque && chequeNumber.trim()) base.chequeNumber = chequeNumber.trim();
+    if (isCheque && chequeBankName.trim()) base.chequeBankName = chequeBankName.trim();
 
     if (vtype === "receipt") {
       if (customerId !== "none") base.partyId = Number(customerId);
@@ -1044,6 +1049,10 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                 <div className="space-y-1.5">
                   <Label htmlFor="vp-cheque">تاريخ استحقاق الشيك</Label>
                   <Input id="vp-cheque" className="h-9" dir="ltr" type="date" value={chequeDueDate} onChange={(e) => setChequeDueDate(e.target.value)} />
+                  <Label htmlFor="vp-cheque-no">رقم الشيك</Label>
+                  <Input id="vp-cheque-no" className="h-9" dir="ltr" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} placeholder="الرقم كما هو على الشيك" />
+                  <Label htmlFor="vp-cheque-bank">بنك الشيك</Label>
+                  <Input id="vp-cheque-bank" className="h-9" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} placeholder="اسم البنك المسحوب عليه" />
                 </div>
               )}
               <div className={"space-y-1.5 " + (vtype !== "transfer" && !isCheque ? "md:col-span-2 lg:col-span-3" : "")}>

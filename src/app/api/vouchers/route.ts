@@ -164,6 +164,9 @@ export async function POST(req: NextRequest) {
       : [],
     allowOverpay: Boolean(body.allowOverpay),
     chequeDueDate: String(body.chequeDueDate || ""),
+    // جولة 12 — 12-1: بيانات الشيك — تُنشئ صف دورة الحياة برقمه وبنكه
+    chequeNumber: String(body.chequeNumber || ""),
+    chequeBankName: String(body.chequeBankName || ""),
     allocation: String(body.allocation || ""),
     fromAccount: String(body.fromAccount || ""),
     toAccount: String(body.toAccount || ""),
