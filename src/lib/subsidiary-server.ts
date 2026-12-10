@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   AR_PARENT_CODE,
   SUBSIDIARY_NATURE,
@@ -60,15 +60,18 @@ export async function ensureWipControl(tx: DbClient): Promise<{ id: number } | n
  * ضمان الحساب الفرعي الواحد لعقد (ar تحت 1121 / wip تحت 1125) — بالكود الحتمي.
  * isSystem: false — الحساب مُدار من المدير إن لزم، وحذفه بلا حركة يعيد
  * إنشاؤه آليًا عند أول ترحيل (self-healing).
+ * (إعادة الصياغة): كود أب الذمم يصل محسومًا في accCodes.receivable من قبل المعاملة —
+ * لا قراءة مخزن داخل المعاملة إطلاقًا.
  */
 export async function ensureContractSubsidiary(
   tx: DbClient,
   kind: SubsidiaryKind,
-  contract: SubsidiaryContractRef
+  contract: SubsidiaryContractRef,
+  accCodes: ResolvedAccountCodes
 ): Promise<number | null> {
-  // S2-2 — كود أب الذمم من المفتاح accounts.receivable بسقوط الكود القديم 1121 حرفيًا
-  // (بلا إعداد = نفس الاشتقاق القديم) — والأب للـWIP كما هو ثابت
-  const arParentCode = kind === "ar" ? await resolveDefaultAccountCode(tx, "receivable") : AR_PARENT_CODE;
+  // S2-2 — كود أب الذمم من المفتاح accounts.receivable (سقوط الكود القديم 1121 حرفيًا)
+  // محسوم قبل المعاملة — والأب للـWIP كما هو ثابت
+  const arParentCode = kind === "ar" ? accCodes.receivable : AR_PARENT_CODE;
   const spec = buildSubsidiarySpecs(contract, arParentCode).find((s) => s.kind === kind);
   if (!spec || !spec.code) return null;
 
@@ -112,11 +115,12 @@ export async function ensureContractSubsidiary(
  */
 export async function ensureContractSubsidiaries(
   tx: DbClient,
-  contract: SubsidiaryContractRef
+  contract: SubsidiaryContractRef,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ arId: number | null; wipId: number | null }> {
-  const arId = await ensureContractSubsidiary(tx, "ar", contract);
+  const arId = await ensureContractSubsidiary(tx, "ar", contract, accCodes);
   if (arId === null) return { arId: null, wipId: null };
-  const wipId = await ensureContractSubsidiary(tx, "wip", contract);
+  const wipId = await ensureContractSubsidiary(tx, "wip", contract, accCodes);
   return { arId, wipId };
 }
 
@@ -127,7 +131,8 @@ export async function ensureContractSubsidiaries(
 export async function resolveContractSubsidiary(
   tx: DbClient,
   contractId: number,
-  kind: SubsidiaryKind
+  kind: SubsidiaryKind,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; name: string } | null> {
   if (!Number.isInteger(contractId) || contractId <= 0) return null;
   const contract = await tx.contract.findUnique({
@@ -135,7 +140,7 @@ export async function resolveContractSubsidiary(
     select: { id: true, contractName: true, contractNumber: true },
   });
   if (!contract) return null;
-  const id = await ensureContractSubsidiary(tx, kind, contract);
+  const id = await ensureContractSubsidiary(tx, kind, contract, accCodes);
   if (id === null) return null;
   const spec = buildSubsidiarySpecs(contract).find((s) => s.kind === kind);
   return { id, name: spec?.name || "" };
@@ -145,7 +150,8 @@ export async function resolveContractSubsidiary(
 export async function resolveContractSubsidiaryId(
   tx: DbClient,
   contractId: number,
-  kind: SubsidiaryKind
+  kind: SubsidiaryKind,
+  accCodes: ResolvedAccountCodes
 ): Promise<number | null> {
-  return (await resolveContractSubsidiary(tx, contractId, kind))?.id ?? null;
+  return (await resolveContractSubsidiary(tx, contractId, kind, accCodes))?.id ?? null;
 }

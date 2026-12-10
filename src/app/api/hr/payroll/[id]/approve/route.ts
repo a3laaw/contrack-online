@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, adminGuard, jsonError, moduleGuard, nextNumber, ok } from "@/lib/api-utils";
 import { TX_OPTS, postJournalEntry, postNamedEntry } from "@/lib/journal-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { ensureEmployeeAdvanceAccount } from "@/lib/custody-server";
 import { postPayrollProvisions } from "@/lib/hr-server";
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest, { params }: P) {
   const actor = guard.user.username;
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(
       async (tx) => {
         // 1) قيد الاعتماد عبر المحرك الموحد (يفحص التوازن والفترة المفتوحة)
@@ -130,7 +133,7 @@ export async function POST(req: NextRequest, { params }: P) {
             sourceType: "voucher",
             sourceId: voucher.id,
             dims: { employeeId: rec.employeeId },
-          });
+          }, accCodes);
           await tx.payrollRecord.update({ where: { id: rec.id }, data: { deductionVoucherId: voucher.id } });
           await audit(tx, {
             username: actor,

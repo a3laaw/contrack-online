@@ -8,7 +8,7 @@ import {
   reverseJournalEntry,
 } from "@/lib/journal-server";
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import {
   CHEQUE_ACCOUNT_INVALID,
   CHEQUE_ACCOUNT_REQUIRED,
@@ -181,6 +181,11 @@ export async function applyChequeTransition(
   const fee = Math.round(Number(body.returnFee ?? 0) * 1000) / 1000;
   if (!(fee >= 0) || !Number.isFinite(fee)) throw new ChequeError(CHEQUE_RETURN_FEE_INVALID, 400);
 
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة حصرًا — قراءة مخزن واحدة على
+  // الاتصال العادي ثم تُمرَّر الأكواد لداخل المعاملة كقيم جاهزة؛ سبب الإعادة: القراءة
+  // داخل المعاملة على جدول غير مُطبَّق تقتل المعاملة (25P02) فلا يعيد الـcatch شيئًا.
+  const accCodes = await resolvePostingAccountCodes();
+
   return db.$transaction(async (tx) => {
     const cheque = await tx.cheque.findUnique({
       where: { id: chequeId },
@@ -255,11 +260,11 @@ export async function applyChequeTransition(
       if (!bank) throw new ChequeError(CHEQUE_ACCOUNT_INVALID, 400);
       const receivableId =
         cheque.direction === "receipt"
-          ? await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesReceivable"), CHEQUE_RECEIVABLE_NAME) // S2-2 — سقوط 1130
+          ? await ensureAccountByCode(tx, accCodes.chequesReceivable, CHEQUE_RECEIVABLE_NAME) // S2-2 — سقوط 1130 (كود محسوم قبل المعاملة)
           : null;
       const payableId =
         cheque.direction === "payment"
-          ? await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesPayable"), CHEQUE_PAYABLE_NAME) // S2-2 — سقوط 2130
+          ? await ensureAccountByCode(tx, accCodes.chequesPayable, CHEQUE_PAYABLE_NAME) // S2-2 — سقوط 2130 (كود محسوم قبل المعاملة)
           : null;
       const built = buildChequeTransitionLines(cheque.direction as "receipt" | "payment", to, {
         amount: Number(cheque.amount),
@@ -335,7 +340,7 @@ export async function applyChequeTransition(
           select: { id: true, name: true },
         });
         if (!bank) throw new ChequeError(CHEQUE_ACCOUNT_INVALID, 400);
-        const feeAccId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "bankFees"), CHEQUE_BANK_COMMISSION_NAME); // S2-2 — سقوط 5260
+        const feeAccId = await ensureAccountByCode(tx, accCodes.bankFees, CHEQUE_BANK_COMMISSION_NAME); // S2-2 — سقوط 5260 (كود محسوم قبل المعاملة)
         const builtFee = buildChequeReturnFeeLines({
           fee,
           feeAccId: feeAccId ?? 0,

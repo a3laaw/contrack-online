@@ -12,6 +12,7 @@ import {
   guardInvoiceBoqAvailability,
   postInvoiceIssueEntry,
 } from "@/lib/invoice-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { INV_STATE_APPROVED, INV_STATE_DRAFT, INV_STATE_SUBMITTED, isInvoiceState } from "@/lib/invoice-state-core";
 import { isDomainError, splitWriteError } from "@/lib/domain-errors";
 
@@ -251,6 +252,8 @@ export async function POST(req: NextRequest) {
   }
 
   let lastError: unknown = null;
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء أي معاملة — قراءة مخزن واحدة ثم تمرير الأكواد.
+  const accCodes = await resolvePostingAccountCodes();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const created = await db.$transaction(
@@ -264,7 +267,7 @@ export async function POST(req: NextRequest) {
           // (جولة 5 — P0-1) اللقطة تشمل تصفية المقبوضات غير المُصفّاة على 2140 مع آلية advanceAmount
           const advanceRecovered =
             contractId && !asDraft
-              ? await computeInvoiceAdvanceRecoveryForContract(tx, contractId, built.total, retentionAmount)
+              ? await computeInvoiceAdvanceRecoveryForContract(tx, contractId, built.total, retentionAmount, accCodes)
               : 0;
           // ز1 — حارس المتاح لحظة الحقيقة داخل المعاملة (سباق متوازي يتراجع كليًا)
           let boqTxMap = new Map<number, number>();
@@ -326,7 +329,8 @@ export async function POST(req: NextRequest) {
               advanceRecovered,
             },
             customer.name,
-            guard.user.username
+            guard.user.username,
+            accCodes
           );
 
           if (contractId && contract) {

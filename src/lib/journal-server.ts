@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   buildReversalLines,
   isDateInOpenPeriod,
@@ -382,8 +382,14 @@ export async function ensureEmployeeAdvanceLeafAccount(
  * مثل معالجة «صندوق» — لا بالمطابقة النصية التي قد تجد المصروف القديم 530001.
  * يعيد null إن لم يكن الاسم من الأسماء القياسية — والمستدعي يسجل استثناء التسوية.
  * (جولة 5 — P1-4): أي فشل في الضمان يُسجل بالتدقيق — لا فشل صامت.
+ * (جولة S2 — إعادة الصياغة): أكواد النقد/البنك تصل محسومة كمعامل (ResolvedAccountCodes)
+ * من قبل بدء المعاملة — لا قراءة مخزن داخل المعاملة إطلاقًا.
  */
-async function ensureStandardAccountForName(tx: DbClient, rawName: string): Promise<number | null> {
+async function ensureStandardAccountForName(
+  tx: DbClient,
+  rawName: string,
+  accCodes: ResolvedAccountCodes
+): Promise<number | null> {
   const norm = normalizeMatchAr(rawName);
   if (!norm) return null;
   // (جولة 5 — P0-3-أ) سلف الموظفين بالكود: ورقة أصل تحت 1140 حصرًا
@@ -394,6 +400,7 @@ async function ensureStandardAccountForName(tx: DbClient, rawName: string): Prom
   // توحيد حساب النقدية الافتراضي (م11 — S2-2): أي اسم يحوي صندوق/نقد ⇒ حساب المفتاح
   // accounts.cash، وبنك ⇒ accounts.bank — والسقوط على الأكواد القديمة 1111/1112 حرفيًا
   // (بلا إعداد = نفس السلوك القديم) — بقية الأسماء من الخريطة الثابتة كما هي
+  // (إعادة الصياغة: الكود واصل محسومًا في accCodes قبل المعاملة — لا قراءة مخزن هنا)
   const term = norm.includes("صندوق") || norm.includes("نقد")
     ? "صندوق"
     : norm.includes("بنك")
@@ -401,9 +408,9 @@ async function ensureStandardAccountForName(tx: DbClient, rawName: string): Prom
       : norm;
   const code =
     term === "صندوق"
-      ? await resolveDefaultAccountCode(tx, "cash")
+      ? accCodes.cash
       : term === "بنك"
-        ? await resolveDefaultAccountCode(tx, "bank")
+        ? accCodes.bank
         : LEGACY_ACCOUNT_MAP_NORM[term];
   if (!code) return null;
   try {
@@ -436,6 +443,7 @@ export async function resolveNamedSide(
   tx: DbClient,
   side: NamedEntrySide,
   resolver: AccountResolver,
+  accCodes: ResolvedAccountCodes,
   context?: string
 ): Promise<number> {
   // الحساب المحسوم مباشرة من الدليل (Task 105) — يُقبل إن كان حسابًا فعليًا نشطًا فقط
@@ -446,7 +454,7 @@ export async function resolveNamedSide(
   }
   const resolved = resolver.resolve(side.name);
   if (resolved != null) return resolved;
-  const ensured = await ensureStandardAccountForName(tx, side.name);
+  const ensured = await ensureStandardAccountForName(tx, side.name, accCodes);
   if (ensured != null) return ensured;
   // آخر ملجأ: حساب التسوية المؤقت — استثناء مسجّل بسبب واضح (ممنوع الصمت — P0-1)
   await tx.auditLog.create({
@@ -466,12 +474,17 @@ export async function resolveNamedSide(
  * نشر قيد بطرفين معروفي الحساب (آلية السندات) عبر المحرك الموحد —
  * يحسم كل طرف (الحساب المباشر → الدليل/الخريطة الثابتة → التسوية)
  * ويبنِ سطرين بأبعاد المستند. كل المواضع التشغيلية تستدعي هذا بدل journalEntry.create.
+ * (إعادة الصياغة): accCodes الأكواد المحسومة قبل المعاملة — مطلوب لا اختياري.
  */
-export async function postNamedEntry(tx: Tx, params: NamedEntryParams): Promise<PostEntryResult> {
+export async function postNamedEntry(
+  tx: Tx,
+  params: NamedEntryParams,
+  accCodes: ResolvedAccountCodes
+): Promise<PostEntryResult> {
   const resolver = await buildAccountResolver(tx);
   const amount = r3(params.amount);
-  const debitId = await resolveNamedSide(tx, params.debit, resolver, params.description);
-  const creditId = await resolveNamedSide(tx, params.credit, resolver, params.description);
+  const debitId = await resolveNamedSide(tx, params.debit, resolver, accCodes, params.description);
+  const creditId = await resolveNamedSide(tx, params.credit, resolver, accCodes, params.description);
   // (إصلاح م1-الجولة الثانية — الحارس النهائي): ممنوع قيد طرفاه على الحساب نفسه —
   // متوازن شكلًا وأباطل محاسبيًا (الصندوق لا ينقص والمصروف لا يظهر أثره).
   // المسار الوحيد المتعمد لمطابقة الأطراف هو عكس قيد قديم معطوب (إلغاء/تراجع)

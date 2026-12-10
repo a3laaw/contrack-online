@@ -262,7 +262,9 @@ async function contractStatementSummaryRaw(
   contractId: number,
   input: { billed: number; contractValue: number; invoices: { retentionAmount: unknown; retentionReleased: boolean; advanceRecovered: unknown; status: string }[] }
 ): Promise<ContractStatementSummary> {
-  const arCode = await resolveDefaultAccountCode(client, "receivable"); // S2-2 — سقوط 1121
+  // (إعادة الصياغة): دوال الحسم بلا عميل — تقرأ المخزن على الاتصال العادي حصرًا
+  // (هذا التقرير قراءة فقط وليس معاملة ترحيل، لكن القاعدة موحدة: الحسم خارج أي معاملة).
+  const arCode = await resolveDefaultAccountCode("receivable"); // S2-2 — سقوط 1121
   const arAccounts = await client.account.findMany({
     where: { code: { startsWith: arCode }, isActive: true },
     select: { id: true },
@@ -271,7 +273,7 @@ async function contractStatementSummaryRaw(
     where: { code: { startsWith: "1122" }, isActive: true },
     select: { id: true },
   });
-  const advCode = await resolveDefaultAccountCode(client, "customerAdvances"); // S2-2 — سقوط 2140
+  const advCode = await resolveDefaultAccountCode("customerAdvances"); // S2-2 — سقوط 2140
   const advanceAccounts = await client.account.findMany({
     where: { code: { startsWith: advCode }, isActive: true },
     select: { id: true },

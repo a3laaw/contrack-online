@@ -11,6 +11,7 @@ import {
   ensureContractSubsidiaries,
   ensureWipControl,
 } from "@/lib/subsidiary-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 
 /**
  * الذمم الفرعية الآلية لكل عقد + WIP — البند الثالث NOVA.
@@ -132,6 +133,9 @@ export async function POST(req: NextRequest) {
     select: { id: true, contractName: true, contractNumber: true },
   });
 
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
+
   const result = await db.$transaction(
     async (tx) => {
       let accountsCreated = 0;
@@ -140,7 +144,7 @@ export async function POST(req: NextRequest) {
           where: { code: { in: buildSubsidiarySpecs(c).map((s) => s.code) } },
           select: { id: true },
         });
-        const res = await ensureContractSubsidiaries(tx, c);
+        const res = await ensureContractSubsidiaries(tx, c, accCodes);
         if (res.arId !== null && res.wipId !== null) accountsCreated += 2 - before.length;
       }
       await audit(tx, {

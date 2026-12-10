@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { EPS, r3 } from "@/lib/contrack-core";
-import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   resolvePostingSide,
   type RuleChartAccount,
@@ -247,7 +247,8 @@ export const RETENTION_ACCOUNT_CODE = "1122";
 
 /** حسم حساب المحتجزات: الدليل بالكود ← بوابة الأسماء (الدليل/الخريطة ← التسوية) */
 export async function resolveRetentionSide(
-  tx: DbClient
+  tx: DbClient,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ accountId: number | null; name: string }> {
   const acc = await tx.account.findFirst({
     where: { code: RETENTION_ACCOUNT_CODE, isActive: true },
@@ -255,7 +256,7 @@ export async function resolveRetentionSide(
   });
   const name = acc?.name || "محتجزات العملاء";
   const resolver = await buildAccountResolver(tx);
-  const accountId = await resolveNamedSide(tx, { name, accountId: acc?.id ?? null }, resolver);
+  const accountId = await resolveNamedSide(tx, { name, accountId: acc?.id ?? null }, resolver, accCodes);
   return { accountId, name };
 }
 
@@ -279,7 +280,8 @@ export async function postInvoiceIssueEntry(
     advanceRecovered?: number;
   },
   customerName: string,
-  actor = "النظام (آلي)"
+  actor = "النظام (آلي)",
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; entryNo: number }> {
   const sides = await resolveInvoiceIssueSides(tx);
   // البند الثالث NOVA — مدين الإصدار يذهب إلى الفرعي الآلي لعقد الفاتورة
@@ -288,7 +290,7 @@ export async function postInvoiceIssueEntry(
   let debitSide = sides.debit;
   if (invoice.contractId) {
     try {
-      const sub = await resolveContractSubsidiary(tx, invoice.contractId, "ar");
+      const sub = await resolveContractSubsidiary(tx, invoice.contractId, "ar", accCodes);
       if (sub) debitSide = { accountId: sub.id, name: sub.name };
     } catch {
       // الفرعي غير متاح — مدين الحساب الأب كما كان
@@ -301,13 +303,13 @@ export async function postInvoiceIssueEntry(
   // الحسم المسبق لطرفي القيد، وفشل أي طرف (حساب ناقص من الدليل) يرفع رسالة عربية
   // تسمي الحساب المطلوب بكوده — بدل قيد على حساب التسوية أو 500 عام.
   const resolver = await buildAccountResolver(tx);
-  const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver);
+  const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver, accCodes);
   if (debitId === resolver.suspenseId) {
     throw new Error(
       "حساب ذمم العملاء (1121) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
     );
   }
-  const creditId = await resolveNamedSide(tx, { name: sides.credit.name, accountId: sides.credit.accountId }, resolver);
+  const creditId = await resolveNamedSide(tx, { name: sides.credit.name, accountId: sides.credit.accountId }, resolver, accCodes);
   if (creditId === resolver.suspenseId) {
     throw new Error(
       "حساب إيرادات العقود (4100) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
@@ -321,11 +323,16 @@ export async function postInvoiceIssueEntry(
   let advanceSide: { accountId: number | null; name: string } | null = null;
   if (adv > EPS && invoice.contractId) {
     // S2-2 — حساب الدفعات المقدمة من المفتاح accounts.customerAdvances بسقوط 2140 حرفيًا
-    const acc2140 = await resolveDefaultAccountRow(tx, "customerAdvances", { isActive: true });
+    // (إعادة الصياغة): الكود واصل محسومًا في accCodes قبل المعاملة — قراءة دليل عادية هنا.
+    const acc2140 = await tx.account.findFirst({
+      where: { code: accCodes.customerAdvances, isActive: true },
+      select: { id: true, code: true, name: true, type: true, isActive: true, isLeaf: true, allowPosting: true },
+    });
     const advanceId = await resolveNamedSide(
       tx,
       { name: acc2140?.name || "دفعات مقدمة من العملاء", accountId: acc2140?.id ?? null },
       resolver,
+      accCodes,
       `فاتورة ${invoice.invoiceNumber}`
     );
     if (advanceId !== resolver.suspenseId) {
@@ -333,8 +340,8 @@ export async function postInvoiceIssueEntry(
     }
   }
   if (retention > EPS && invoice.contractId && amount - retention > EPS) {
-    const retentionSide = await resolveRetentionSide(tx);
-    const retentionId = await resolveNamedSide(tx, { name: retentionSide.name, accountId: retentionSide.accountId }, resolver);
+    const retentionSide = await resolveRetentionSide(tx, accCodes);
+    const retentionId = await resolveNamedSide(tx, { name: retentionSide.name, accountId: retentionSide.accountId }, resolver, accCodes);
     if (retentionId === resolver.suspenseId) {
       throw new Error(
         "حساب محتجزات العملاء (1122) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا."
@@ -443,13 +450,18 @@ export async function computeInvoiceAdvanceRecoveryForContract(
   client: DbClient,
   contractId: number,
   total: number,
-  retentionAmount = 0
+  retentionAmount = 0,
+  accCodes: ResolvedAccountCodes
 ): Promise<number> {
   const scheduled = await computeAdvanceRecoveryForContract(client, contractId, total);
   const netSpace = r3(total - Math.max(0, Number(retentionAmount || 0)));
   if (netSpace <= EPS) return 0;
   // S2-2 — حساب الدفعات المقدمة من المفتاح accounts.customerAdvances بسقوط 2140 حرفيًا
-  const acc2140 = await resolveDefaultAccountRow(client, "customerAdvances", { isActive: true });
+  // (إعادة الصياغة): الكود واصل محسومًا في accCodes قبل المعاملة — قراءة دليل عادية هنا.
+  const acc2140 = await client.account.findFirst({
+    where: { code: accCodes.customerAdvances, isActive: true },
+    select: { id: true },
+  });
   if (!acc2140) return r3(Math.min(scheduled, netSpace));
   const agg = await client.journalLine.aggregate({
     where: { accountId: acc2140.id, contractId, entry: { status: "posted" } },
@@ -476,12 +488,13 @@ export async function repostInvoiceEntry(
   },
   customerName: string,
   reason: string,
-  actor = "النظام (آلي)"
+  actor = "النظام (آلي)",
+  accCodes: ResolvedAccountCodes
 ): Promise<void> {
   if (invoice.entryId) {
     await reverseJournalEntry(tx, invoice.entryId, reason, actor);
   }
-  await postInvoiceIssueEntry(tx, invoice, customerName, actor);
+  await postInvoiceIssueEntry(tx, invoice, customerName, actor, accCodes);
 }
 
 // ==================== تخصيص السداد (المصدر الوحيد لحالة الفاتورة) ====================
@@ -728,7 +741,8 @@ export async function invoicedTotalForContract(client: DbClient, contractId: num
 export async function approveInvoiceTx(
   tx: Tx,
   invoiceId: number,
-  actor: string
+  actor: string,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ invoiceNumber: string; entryNo: number; advanceRecovered: number }> {
   const inv = await tx.invoice.findUnique({
     where: { id: invoiceId },
@@ -792,7 +806,8 @@ export async function approveInvoiceTx(
         tx,
         inv.contractId,
         r3(Number(inv.total)),
-        r3(Number(inv.retentionAmount))
+        r3(Number(inv.retentionAmount)),
+        accCodes
       )
     : 0;
 
@@ -810,7 +825,8 @@ export async function approveInvoiceTx(
       advanceRecovered,
     },
     inv.customer.name,
-    actor
+    actor,
+    accCodes
   );
 
   await tx.invoice.update({

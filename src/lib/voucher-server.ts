@@ -1,7 +1,8 @@
 import "server-only";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import {
   EPS,
   r3,
@@ -597,10 +598,14 @@ export async function reverseVoucherJournals(tx: Tx, voucherId: number, reason: 
 
 // ==================== الرسوم البنكية ====================
 
-export async function ensureBankCommissionAccount(tx: Tx): Promise<{ id: number; name: string }> {
+export async function ensureBankCommissionAccount(tx: Tx, accCodes: ResolvedAccountCodes): Promise<{ id: number; name: string }> {
   // S2-2: حساب المفتاح accounts.bankFees أولًا (نشط مصروف) — ثم السقوط الحرفي للقديم:
   // الدليل الموحد (Task 105): 5260 «رسوم وعمولات بنكية» نظامي من البذرة — ضمانه فقط
-  const configured = await resolveDefaultAccountRow(tx, "bankFees", { isActive: true, type: "expense" });
+  // (إعادة الصياغة): الكود واصل محسومًا في accCodes.bankFees قبل المعاملة — قراءة دليل عادية فقط هنا.
+  const configured = await tx.account.findFirst({
+    where: { code: accCodes.bankFees, isActive: true, type: "expense" },
+    select: { id: true, code: true, name: true, type: true, isActive: true, isLeaf: true, allowPosting: true },
+  });
   if (configured) return { id: configured.id, name: configured.name };
   const byCode = await tx.account.findFirst({ where: { code: "5260", type: "expense" }, select: { id: true, name: true } });
   if (byCode) return { id: byCode.id, name: byCode.name };
@@ -634,9 +639,10 @@ export async function createFeeChildVoucher(
     parent: { id: number; voucherNumber: string; vdate: string; method: string; account: string; contractId: number | null };
     fee: number;
     allocationRows?: { contractId: number; amount: number }[];
-  }
+  },
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; voucherNumber: string; amount: number }> {
-  const acc = await ensureBankCommissionAccount(tx);
+  const acc = await ensureBankCommissionAccount(tx, accCodes);
   const voucherNumber = await nextNumber("PV", 4, tx);
   const child = await tx.voucher.create({
     data: {
@@ -669,7 +675,7 @@ export async function createFeeChildVoucher(
         dims: { contractId: row.contractId },
         sourceType: "bank_fee_alloc",
         sourceId: child.id,
-      });
+      }, accCodes);
     }
   } else {
     await postNamedEntry(tx, {
@@ -681,7 +687,7 @@ export async function createFeeChildVoucher(
       dims: { contractId: params.parent.contractId },
       sourceType: "voucher",
       sourceId: child.id,
-    });
+    }, accCodes);
   }
   return { id: child.id, voucherNumber: child.voucherNumber, amount: params.fee };
 }
@@ -1172,7 +1178,8 @@ export async function createVoucherTx(
   tx: Tx,
   prep: PreparedVoucher,
   user: { id: number; username: string; role: string },
-  input: { links?: { lineId: number; amount: number }[] } = {}
+  input: { links?: { lineId: number; amount: number }[] } = {},
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; voucherNumber: string }> {
   const voucherNumber = await nextNumber(VOUCHER_PREFIX[prep.vtype], 4, tx);
   const voucher = await tx.voucher.create({
@@ -1278,7 +1285,7 @@ export async function createVoucherTx(
     invoiceAllocations,
     // جولة 12 — 12-1: صف الشيك موجود ⇒ طرف النقد يتحول 1130/2130
     hasChequeRow,
-  });
+  }, accCodes);
 
   // الرسوم البنكية للقبض
   if (prep.vtype === "receipt") {
@@ -1306,7 +1313,7 @@ export async function createVoucherTx(
             contractId: prep.contractId,
           },
           fee,
-        });
+        }, accCodes);
       } else {
         // قبض بلا عقد: سند ابن واحد + توزيع بالقيمة في القيود
         const child = await createFeeChildVoucher(tx, {
@@ -1320,11 +1327,11 @@ export async function createVoucherTx(
           },
           fee,
           allocationRows: [],
-        });
+        }, accCodes);
         const allocContracts = await activeContractsForAllocation(tx);
         const rows = allocateByValue(fee, allocContracts);
         // S2-2 — مدين الرسوم بالحساب المُحسم من المفتاح accounts.bankFees لا بالاسم
-        const feeAcc = await ensureBankCommissionAccount(tx);
+        const feeAcc = await ensureBankCommissionAccount(tx, accCodes);
         for (const row of rows) {
           await postNamedEntry(tx, {
             entryDate: prep.vdate,
@@ -1335,7 +1342,7 @@ export async function createVoucherTx(
             dims: { contractId: row.contractId },
             sourceType: "bank_fee_alloc",
             sourceId: child.id,
-          });
+          }, accCodes);
         }
       }
     }
@@ -1378,10 +1385,13 @@ export async function createVoucher(
   user: { id: number; username: string; role: string }
 ): Promise<{ id: number; voucherNumber: string }> {
   const prep = await prepareVoucher(input, user);
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء أي معاملة — قراءة مخزن واحدة على
+  // الاتصال العادي ثم تُمرَّر الأكواد لدوال الترحيل؛ لا قراءة companySetting داخل المعاملة.
+  const accCodes = await resolvePostingAccountCodes();
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const created = await db.$transaction((tx) => createVoucherTx(tx, prep, user, input));
+      const created = await db.$transaction((tx) => createVoucherTx(tx, prep, user, input, accCodes));
       return created;
     } catch (e) {
       if (e instanceof VoucherError) throw e;
@@ -1550,6 +1560,8 @@ export async function updateVoucher(
   }
   if (newLinks && !lines) throw new VoucherError("لا توجد خطة دفعات مرتبطة بهذا السند لربطها");
 
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   await db.$transaction(async (tx) => {
     await tx.voucher.update({
       where: { id: v.id },
@@ -1626,7 +1638,7 @@ export async function updateVoucher(
       costCenter: v.costCenter,
       // تخصيص السداد على الفواتير (Task 107)
       invoiceAllocations,
-    });
+    }, accCodes);
 
     // إعادة موازنة رسوم الأبناء عند تغيّر method/amount
     if (v.vtype === "receipt" && (methodChanged || amountChanged)) {
@@ -1655,17 +1667,17 @@ export async function updateVoucher(
           await createFeeChildVoucher(tx, {
             parent: { id: v.id, voucherNumber: v.voucherNumber, vdate: newVdate, method: newMethod, account: newAccount, contractId: v.contractId },
             fee,
-          });
+          }, accCodes);
         } else {
           const child = await createFeeChildVoucher(tx, {
             parent: { id: v.id, voucherNumber: v.voucherNumber, vdate: newVdate, method: newMethod, account: newAccount, contractId: null },
             fee,
             allocationRows: [],
-          });
+          }, accCodes);
           const allocContracts = await activeContractsForAllocation(tx);
           const rows = allocateByValue(fee, allocContracts);
           // S2-2 — مدين الرسوم بالحساب المُحسم من المفتاح accounts.bankFees لا بالاسم
-          const feeAcc = await ensureBankCommissionAccount(tx);
+          const feeAcc = await ensureBankCommissionAccount(tx, accCodes);
           for (const row of rows) {
             await postNamedEntry(tx, {
               entryDate: newVdate,
@@ -1676,7 +1688,7 @@ export async function updateVoucher(
               dims: { contractId: row.contractId },
               sourceType: "bank_fee_alloc",
               sourceId: child.id,
-            });
+            }, accCodes);
           }
         }
       }

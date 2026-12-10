@@ -1,10 +1,22 @@
 /**
- * default-accounts-server.ts — دالة الحسم الواحدة للحسابات الافتراضية (الجولة S2-2).
- * resolveDefaultAccountCode(client, role) تقرأ مفتاح accounts.<role> من مخزن الإعدادات
- * (settings-store-server — الجدول غير المُطبَّق يعيد الافتراضي) وتسقط على الكود الثابت
- * الحالي حرفيًا (ACCOUNT_FALLBACK_CODES) — فشركة لم تلمس الإعدادات تعمل كما كانت.
- * دوال الحسم (resolveDefaultAccountCode/Row) لا تستورد db — العميل يمرر من المستدعي
- * داخل معاملته؛ وتحقق الحفظ (validateAccountDefaultChange) وحده يستخدم db محصور الجلسة.
+ * default-accounts-server.ts — دالة الحسم الواحدة للحسابات الافتراضية (الجولة S2 — إعادة الصياغة).
+ *
+ * القاعدة الصارمة من المالك (لا استثناء): ممنوع أي قراءة من company_settings أو
+ * settings_audit داخل معاملة ترحيل ($transaction أو tx ممرَّر). سبب الإعادة: القراءة
+ * داخل المعاملة على جدول غير مُطبَّق ترمي P2021، والـcatch في جافاسكربت لا يرجّع
+ * معاملة بوستجرس ميتة (25P02 current transaction is aborted) — فكل استعلام بعدها
+ * في المعاملة نفسها يفشل وكل ترحيل يرجع 500.
+ *
+ * لذلك الفصل هنا بنيوي لا اتفاقي:
+ *  • دوال الحسم (resolvePostingAccountCodes / resolveDefaultAccountCode / Row)
+ *    لا تستقبل عميل قاعدة بيانات إطلاقًا — تقرأ المخزن على اتصال عادي (db الجذري
+ *    خارج أي معاملة) وتسقط على الأكواد الثابتة حرفيًا عند غياب الجدول (P2021/P2022)
+ *    أو المفتاح — تُنادى في بداية مسار الترحيل أو قبل سطر $transaction مباشرة.
+ *  • دوال الترحيل (voucher/cheque/invoice/subsidiary/journal/fiscal-close/posting-rules)
+ *    تستقبل الأكواد المحسومة كمعامل (ResolvedAccountCodes) — ولا تستدعي داخلها أي
+ *    دالة حسم أو companySetting. تمرير tx لدالة حسم صار خطأ ترجيعة (لا باراميتر عميل).
+ *  • قراءة صفوف الحسابات نفسها (account.findFirst بالكود المحسوم) تبقى داخل المعاملة
+ *    كما هي — قراءة دليل عادية لا علاقة لها بالمخزن.
  */
 
 import "server-only";
@@ -24,33 +36,50 @@ import { accountFitsRole, movementChangeWarning } from "./default-accounts-core"
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
-/** قراءة مفاتيح accounts.* المخزنة عبر أي عميل (معاملة أو قاعدة) — غير مُطبَّق ⇒ {} */
-async function storedMap(client: DbClient): Promise<Record<string, unknown>> {
+/** الأكواد المحسومة للأدوار الثمانية — تُبنى قبل المعاملة وتُمرَّر لدوال الترحيل */
+export type ResolvedAccountCodes = Record<AccountDefaultRole, string>;
+
+/**
+ * خريطة المخزن من الاتصال العادي حصرًا — هذه الدالة لا تُنادى بعميل معاملة أبدًا
+ * (لا باراميتر عميل أصلًا في توقيعها) — الجدول غير مُطبَّق ⇒ {} فترجع الافتراضيات.
+ */
+async function storedMap(): Promise<Record<string, unknown>> {
   try {
-    const rows = await client.companySetting.findMany({ select: { key: true, value: true } });
-    const out: Record<string, unknown> = {};
-    for (const r of rows) out[r.key] = r.value;
-    return out;
+    return storedRowsToMap(await readStoredSettingRows());
   } catch (e) {
     if (isStoreNotApplied(e)) return {};
     throw e;
   }
 }
 
-/** كود الحساب الافتراضي لدور — المخزن يفوز وإلا الكود الثابت القديم حرفيًا */
-export async function resolveDefaultAccountCode(client: DbClient, role: AccountDefaultRole): Promise<string> {
-  const { code } = resolveAccountCodeFromStore(role, await storedMap(client));
-  return code;
+/**
+ * حسم أكواد الأدوار الثمانية دفعة واحدة بقراءة مخزن واحدة على الاتصال العادي —
+ * نقطة الدخول الوحيدة لمسارات الترحيل: تُنادى في بداية مسار الترحيل أو قبل سطر
+ * $transaction مباشرة، ثم تُمرَّر قيمتها لدوال الترحيل كمعامل.
+ */
+export async function resolvePostingAccountCodes(): Promise<ResolvedAccountCodes> {
+  const map = await storedMap();
+  const out = {} as ResolvedAccountCodes;
+  for (const role of ACCOUNT_DEFAULT_ROLES) out[role] = resolveAccountCodeFromStore(role, map).code;
+  return out;
 }
 
-/** الصف المُحسم للدور — بلا إعداد نفس استعلام الكود القديم حرفيًا */
+/** كود الحساب الافتراضي لدور — المخزن يفوز وإلا الكود الثابت القديم حرفيًا (اتصال عادي حصرًا) */
+export async function resolveDefaultAccountCode(role: AccountDefaultRole): Promise<string> {
+  return resolveAccountCodeFromStore(role, await storedMap()).code;
+}
+
+/**
+ * الصف المُحسم للدور على الاتصال العادي حصرًا — خارج المعاملات (للقراءات التقريرية
+ * والتحقق قبل المعاملة). دوال الترحيل تبحث عن صف الحساب بنفسها داخل المعاملة
+ * بالكود المحسوم الممرَّر (قراءة دليل عادية).
+ */
 export async function resolveDefaultAccountRow(
-  client: DbClient,
   role: AccountDefaultRole,
   opts?: { isActive?: boolean; type?: string }
 ): Promise<Prisma.AccountGetPayload<{ select: { id: true; code: true; name: true; type: true; isActive: true; isLeaf: true; allowPosting: true } }> | null> {
-  const code = await resolveDefaultAccountCode(client, role);
-  return client.account.findFirst({
+  const code = await resolveDefaultAccountCode(role);
+  return db.account.findFirst({
     where: {
       code,
       ...(opts?.isActive === undefined ? {} : { isActive: opts.isActive }),
@@ -82,10 +111,10 @@ export interface AccountDefaultChangeValidation {
 }
 
 /**
- * تحقق حفظ مفتاح accounts.* واحد فوق تحقق المخطط الشكلي:
- * الحساب موجود، نشط، ورقة، يقبل الترحيل، ونوعه مناسب للدور (accountFitsRole) —
- * وعند تغيير حساب عليه حركة منشورة: تحذير صريح بلا أثر رجعي (movementChangeWarning).
- * المفاتيح غير الحسابية تمر (ok=true) — تحققها المخطط في النواة.
+ * تحقق حفظ مفتاح accounts.* واحد فوق تحقق المخطط الشكلي — على الاتصال العادي حصرًا
+ * (مسار /api/company-settings قبل أي كتابة): الحساب موجود، نشط، ورقة، يقبل الترحيل،
+ * ونوعه مناسب للدور (accountFitsRole) — وعند تغيير حساب عليه حركة منشورة: تحذير
+ * صريح بلا أثر رجعي (movementChangeWarning). المفاتيح غير الحسابية تمر (ok=true).
  */
 export async function validateAccountDefaultChange(key: string, rawValue: unknown): Promise<AccountDefaultChangeValidation> {
   const role = ACCOUNT_DEFAULT_ROLES.find((r) => accountSettingKey(r) === key);

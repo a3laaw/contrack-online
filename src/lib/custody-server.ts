@@ -17,6 +17,7 @@ import {
 } from "@/lib/voucher-server";
 import { audit, nextNumber, normalizeArabic, parseDay, todayStr } from "@/lib/api-utils";
 import { postNamedEntry } from "@/lib/journal-server";
+import { resolvePostingAccountCodes, type ResolvedAccountCodes } from "@/lib/default-accounts-server";
 
 /**
  * مكتبة العُهد والسلف (Task 12-a) — القواعد الحاكمة:
@@ -197,7 +198,8 @@ export async function createSettlementVoucherInTx(
     line: CleanSettlementLine;
     groupDescription: string;
     username: string;
-  }
+  },
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; voucherNumber: string; amount: number }> {
   const { line } = params;
   const tag = `تصفية عهدة من حساب: ${params.custodyAccount.name}`;
@@ -235,7 +237,7 @@ export async function createSettlementVoucherInTx(
     dims: { contractId: line.contractId },
     sourceType: "voucher",
     sourceId: voucher.id,
-  });
+  }, accCodes);
   if (line.contractId) {
     await tx.contractEvent.create({
       data: {
@@ -269,6 +271,8 @@ export async function createCustodySettlement(
   }
   const { lines, total } = await validateSettlementLines(input.lines);
   const groupDescription = String(input.description || "").trim();
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   return withNumberRetry(async () =>
     db.$transaction(async (tx) => {
       const unsettled = await custodyBreakdown(tx, acc.id);
@@ -287,7 +291,7 @@ export async function createCustodySettlement(
             line: lines[i],
             groupDescription,
             username: user.username,
-          })
+          }, accCodes)
         );
       }
       return { groupRef, vouchers, total };
@@ -838,7 +842,8 @@ async function createAdvanceVoucherInTx(
     advanceAccount: { id: number; name: string };
     description: string;
     username: string;
-  }
+  },
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; voucherNumber: string }> {
   const vtype = params.kind === "grant" ? "payment" : "custody_return";
   const voucherNumber = await nextNumber(VOUCHER_PREFIX[vtype], 4, tx);
@@ -876,7 +881,7 @@ async function createAdvanceVoucherInTx(
       accountSnapshot: params.advanceAccount.name,
       partyType: "",
       employeeId: params.employee.id,
-    });
+    }, accCodes);
   } else {
     // مدين الصندوق دائن سلف موظفين — يدخل الخزينة ويخفض المصروف بلا إيراد ولا رسوم (test_v453)
     await postNamedEntry(tx, {
@@ -887,7 +892,7 @@ async function createAdvanceVoucherInTx(
       amount: params.amount,
       sourceType: "voucher",
       sourceId: voucher.id,
-    });
+    }, accCodes);
   }
   await audit(tx, {
     username: params.username,
@@ -911,6 +916,8 @@ export async function createEmployeeAdvance(
   if (!Number.isFinite(amount) || !(amount > 0)) throw new VoucherError("مبلغ السلفة يجب أن يكون أكبر من صفر");
   const vdate = parseDay(input.vdate);
   if (!vdate) throw new VoucherError("تاريخ السند مطلوب بصيغة YYYY-MM-DD");
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   const method = String(input.method || "");
   const account = normalizeAccount(input.account, method);
 
@@ -924,6 +931,7 @@ export async function createEmployeeAdvance(
   const created = await withNumberRetry(() =>
     db.$transaction(async (tx) => {
       const advanceAccount = await ensureEmployeeAdvanceAccount(tx);
+      // (إعادة الصياغة — قاعدة المالك): الحسم تم قبل المعاملة (أعلاه) — الأكواد تمرر جاهزة.
       return createAdvanceVoucherInTx(tx, {
         kind,
         employee: { id: emp.id, name: emp.name },
@@ -936,7 +944,7 @@ export async function createEmployeeAdvance(
           String(input.description || "").trim() ||
           (kind === "grant" ? `صرف سلفة للموظف ${emp.name}` : `رد نقدي من سلفة الموظف ${emp.name}`),
         username: user.username,
-      });
+      }, accCodes);
     })
   );
   return { ...created, kind, amount, vdate, employeeId: emp.id, employeeName: emp.name };

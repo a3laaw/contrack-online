@@ -14,6 +14,7 @@ import { audit, nextNumber, todayStr } from "@/lib/api-utils";
 import { intOr, nextNumberByKey } from "@/lib/contrack-server";
 import { TX_OPTS, reverseJournalEntry, type Tx } from "@/lib/journal-server";
 import { buildInvoiceItems, postInvoiceIssueEntry } from "@/lib/invoice-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { cancelVoucherTx, createVoucherTx, prepareVoucher, VoucherError } from "@/lib/voucher-server";
 import { loadBalances, loadStockMovements, postStockDocJournal } from "@/lib/warehouses-server";
 import { DOC_PREFIXES } from "@/lib/warehouses-constants";
@@ -490,6 +491,8 @@ export async function executePosSale(input: ExecutePosSaleInput): Promise<PosSal
 
   // 10) المعاملة الواحدة الكبرى (فواتير + سند + إذن صرف + audit) مع إعادة محاولة P2002 ×5
   let lastError: unknown = null;
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const result = await db.$transaction(
@@ -536,13 +539,14 @@ export async function executePosSale(input: ExecutePosSaleInput): Promise<PosSal
               contractId: null,
             },
             customer.name,
-            input.user.username
+            input.user.username,
+            accCodes
           );
 
           // سند القبض الآلي (محرك السندات القائم — FIFO يخصص فورًا داخل نفس المعاملة)
           let voucherNumber: string | null = null;
           if (prep) {
-            const rv = await createVoucherTx(tx, prep, input.user, {});
+            const rv = await createVoucherTx(tx, prep, input.user, {}, accCodes);
             voucherNumber = rv.voucherNumber;
           }
 
@@ -650,6 +654,8 @@ export async function convertQuotationToInvoice(
   await syncInvoiceCounter();
 
   let lastError: unknown = null;
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const result = await db.$transaction(
@@ -690,7 +696,8 @@ export async function convertQuotationToInvoice(
             tx,
             { id: invoice.id, invoiceNumber, invoiceDate: vdate, total, customerId: q.customerId, contractId: null },
             q.customer.name,
-            user.username
+            user.username,
+            accCodes
           );
 
           // وسم العرض بملاحظة التحويل (علامة منع التكرار — د2) + التدقيق

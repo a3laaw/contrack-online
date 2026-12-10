@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { adminGuard, authGuard, featureGuard, jsonError, ok, parseDay, audit, todayStr } from "@/lib/api-utils";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { VoucherError } from "@/lib/voucher-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import {
   cancelSettlementLines,
   createSettlementVoucherInTx,
@@ -70,6 +71,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
       return Response.json({ error: `مجموع التصفية يتجاوز غير المصفّى من العهدة (${cap} د.ك فقط)` }, { status: 400 });
     }
 
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await withNumberRetry(async () =>
       db.$transaction(async (tx) => {
         const cancelled = await cancelSettlementLines(
@@ -90,7 +93,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
               line: lines[i],
               groupDescription: String(body.description || "").trim(),
               username: guard.user.username,
-            })
+            }, accCodes)
           );
         }
         await audit(tx, {

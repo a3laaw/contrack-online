@@ -8,6 +8,7 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { buildSubCertApprovalLines, SUBCERT_CANCELLED } from "@/lib/phase-a-core";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   buildAccountResolver,
   postJournalEntry,
@@ -92,7 +93,8 @@ async function resolveCertAccount(
   tx: Tx,
   code: string,
   fallbackName: string,
-  context: string
+  context: string,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; name: string }> {
   const acc = await tx.account.findFirst({
     where: { code: { startsWith: code }, isActive: true },
@@ -104,6 +106,7 @@ async function resolveCertAccount(
     tx,
     { name: acc?.name || fallbackName, accountId: acc?.id ?? null },
     resolver,
+    accCodes,
     context
   );
   if (accountId === resolver.suspenseId) {
@@ -134,7 +137,8 @@ export async function postSubCertApprovalEntry(
     netAmount: unknown;
   },
   context: { subContractId: number; contractId: number | null; subcontractorName: string },
-  actor: string
+  actor: string,
+  accCodes: ResolvedAccountCodes
 ): Promise<{ id: number; entryNo: number } | null> {
   const built = buildSubCertApprovalLines({
     grossAmount: Number(cert.grossAmount),
@@ -146,10 +150,10 @@ export async function postSubCertApprovalEntry(
   if (!built.ok) throw new Error(built.error);
   if (built.lines.length === 0) return null;
 
-  const cost = await resolveCertAccount(tx, "5120", "عمالة ومقاولو باطن", `اعتماد مستخلص ${cert.certNumber}`);
-  const payable = await resolveCertAccount(tx, "2121", "مستحقات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`);
-  const retentionAcc = await resolveCertAccount(tx, "2122", "محتجزات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`);
-  const deductions = await resolveCertAccount(tx, "4300", "إيرادات أخرى", `اعتماد مستخلص ${cert.certNumber}`);
+  const cost = await resolveCertAccount(tx, "5120", "عمالة ومقاولو باطن", `اعتماد مستخلص ${cert.certNumber}`, accCodes);
+  const payable = await resolveCertAccount(tx, "2121", "مستحقات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`, accCodes);
+  const retentionAcc = await resolveCertAccount(tx, "2122", "محتجزات مقاولي الباطن", `اعتماد مستخلص ${cert.certNumber}`, accCodes);
+  const deductions = await resolveCertAccount(tx, "4300", "إيرادات أخرى", `اعتماد مستخلص ${cert.certNumber}`, accCodes);
   const byCode = new Map([
     ["5120", cost],
     ["2121", payable],

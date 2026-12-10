@@ -4,6 +4,7 @@ import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { approveInvoiceTx } from "@/lib/invoice-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
 import { splitWriteError } from "@/lib/domain-errors";
 
@@ -46,9 +47,11 @@ export async function POST(req: NextRequest, { params }: P) {
       }
     }
 
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(
       async (tx) => {
-        const res = await approveInvoiceTx(tx, id, guard.user.username);
+        const res = await approveInvoiceTx(tx, id, guard.user.username, accCodes);
         const inv = await tx.invoice.findUnique({
           where: { id },
           select: { contractId: true, total: true, state: true },
