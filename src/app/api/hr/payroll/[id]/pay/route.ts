@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, adminGuard, jsonError, moduleGuard, nextNumber, ok, parseDay } from "@/lib/api-utils";
 import { insertVoucherJournal } from "@/lib/posting-rules-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { VOUCHER_PREFIX, VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { monthLabelAr } from "@/lib/hr-constants";
 import { splitWriteError } from "@/lib/domain-errors";
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest, { params }: P) {
   const actor = guard.user.username;
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const payment = await db.$transaction(async (tx) => {
       const voucherNumber = await nextNumber(VOUCHER_PREFIX.payment, 4, tx);
       const voucher = await tx.voucher.create({
@@ -76,7 +79,7 @@ export async function POST(req: NextRequest, { params }: P) {
         custodyAccountId: null,
         accountSnapshot: acc2160.name,
         partyType: "",
-      });
+      }, accCodes);
       await tx.payrollBatch.update({
         where: { id: batch.id },
         data: { status: "paid", paidAt: new Date(), paymentVoucherId: voucher.id },

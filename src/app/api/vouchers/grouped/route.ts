@@ -11,6 +11,7 @@ import {
   splitEven,
   normalizeAccount,
 } from "@/lib/voucher-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 
 interface GroupLine {
   contractId: number;
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest) {
   const totalAmount = r3(lines.reduce((s, l) => s + l.amount, 0));
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(async (tx) => {
       // فحص السقف لكل سطر أولًا — قبل أي حفظ
       for (let i = 0; i < lines.length; i++) {
@@ -123,7 +126,7 @@ export async function POST(req: NextRequest) {
           accountSnapshot: "",
           partyType: "customer",
           customerId: core.contract.customerId,
-        });
+        }, accCodes);
         await tx.contractEvent.create({
           data: {
             contractId: line.contractId,
@@ -162,7 +165,7 @@ export async function POST(req: NextRequest) {
             fee,
             lines.map((l) => l.contractId)
           ),
-        });
+        }, accCodes);
         // صحّح بيانات الابن لتخص المجموعة كاملة
         await tx.voucher.update({
           where: { id: feeChild.id },

@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { audit, nextNumber, todayStr } from "@/lib/api-utils";
 import { TX_OPTS } from "@/lib/journal-server";
 import { buildInvoiceItems, postInvoiceIssueEntry } from "@/lib/invoice-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
 import { createStockDocTx, loadBalances, loadStockMovements } from "@/lib/warehouses-server";
@@ -961,6 +962,8 @@ export async function invoiceWorkOrder(
   await syncInvoiceCounter();
 
   let lastError: unknown = null;
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const result = await db.$transaction(async (tx) => {
@@ -1003,7 +1006,8 @@ export async function invoiceWorkOrder(
             contractId: contract.id,
           },
           contract.customer.name,
-          actor
+          actor,
+          accCodes
         );
         await tx.contractEvent.create({
           data: {

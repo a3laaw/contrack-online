@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import { r3 } from "@/lib/accounting-journal";
 import {
   buildClosingLines,
@@ -29,17 +29,26 @@ import { audit } from "@/lib/api-utils";
 type Tx = Prisma.TransactionClient;
 type DbClient = Tx | PrismaClient;
 
-/** حساب الأرباح المحتجزة: حساب المفتاح accounts.retainedEarnings (S2-2) ثم بالكود 3300 ثم بعنصر XBRL ثم خطأ صريح */
-export async function resolveRetainedEarnings(client: DbClient): Promise<{ id: number; name: string }> {
-  // S2-2 — حساب المفتاح أولًا (نشط) بسقوط السلسلة القديمة كاملة عند غياب الإعداد
-  const configured = await resolveDefaultAccountRow(client, "retainedEarnings", { isActive: true });
+/**
+ * حساب الأرباح المحتجزة: حساب المفتاح accounts.retainedEarnings (S2-2 — الكود واصل
+ * محسومًا في accCodes من قبل المعاملة — إعادة الصياغة: لا قراءة مخزن هنا) ثم بالكود
+ * 3300 ثم بعنصر XBRL ثم خطأ صريح.
+ */
+export async function resolveRetainedEarnings(
+  tx: DbClient,
+  accCodes: ResolvedAccountCodes
+): Promise<{ id: number; name: string }> {
+  const configured = await tx.account.findFirst({
+    where: { code: accCodes.retainedEarnings, isActive: true },
+    select: { id: true, code: true, name: true, type: true, isActive: true, isLeaf: true, allowPosting: true },
+  });
   if (configured) return { id: configured.id, name: configured.name };
-  const byCode = await client.account.findFirst({
+  const byCode = await tx.account.findFirst({
     where: { code: "3300", isActive: true },
     select: { id: true, name: true },
   });
   if (byCode) return byCode;
-  const byXbrl = await client.account.findFirst({
+  const byXbrl = await tx.account.findFirst({
     where: { xbrlElement: "ifrs-full:RetainedEarnings", isActive: true },
     select: { id: true, name: true },
   });
@@ -108,7 +117,8 @@ export async function closeFiscalYearTx(
   tx: Tx,
   year: number,
   actor: string,
-  notes: string
+  notes: string,
+  accCodes: ResolvedAccountCodes
 ): Promise<CloseYearOutcome> {
   const badYear = validateYearForClose(year);
   if (badYear) throw new Error(badYear);
@@ -139,7 +149,7 @@ export async function closeFiscalYearTx(
   let linesCount = 0;
 
   if (pnl.rows.length) {
-    const retained = await resolveRetainedEarnings(tx);
+    const retained = await resolveRetainedEarnings(tx, accCodes);
     const built = buildClosingLines(pnl.rows, retained);
     if (built) {
       // ديسمبر يجب أن يقبل قيد الإغلاق — يعاد فتحه مؤقتًا داخل المعاملة ثم تُقفل السنة كلها بعده

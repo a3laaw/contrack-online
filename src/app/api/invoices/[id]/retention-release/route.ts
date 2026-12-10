@@ -7,6 +7,7 @@ import { canInvoiceReleaseRetention } from "@/lib/invoice-state-core";
 import { ensurePeriodForDate, buildAccountResolver, postNamedEntry, resolveNamedSide } from "@/lib/journal-server";
 import { resolveContractSubsidiary } from "@/lib/subsidiary-server";
 import { resolveInvoiceIssueSides, resolveRetentionSide } from "@/lib/invoice-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { splitWriteError } from "@/lib/domain-errors";
 
 type P = { params: Promise<{ id: string }> };
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest, { params }: P) {
   const releaseDate = parseDay(body.releaseDate) || todayStr();
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(
       async (tx) => {
         const inv = await tx.invoice.findUnique({
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest, { params }: P) {
         let debitSide: { name: string; accountId: number | null } | null = null;
         if (inv.contractId) {
           try {
-            const sub = await resolveContractSubsidiary(tx, inv.contractId, "ar");
+            const sub = await resolveContractSubsidiary(tx, inv.contractId, "ar", accCodes);
             if (sub) debitSide = { accountId: sub.id, name: sub.name };
           } catch {
             // الفرعي غير متاح — الطرف المعلن كما هو
@@ -82,15 +85,15 @@ export async function POST(req: NextRequest, { params }: P) {
           const sides = await resolveInvoiceIssueSides(tx);
           debitSide = sides.debit;
         }
-        const creditSide = await resolveRetentionSide(tx);
+        const creditSide = await resolveRetentionSide(tx, accCodes);
 
         // (إصلاح عطل M2) بوابة الحسابات الحقيقية — لا سقوط صامت على 2999: رسالة تسمي الحساب الناقص
         const resolver = await buildAccountResolver(tx);
-        const creditId = await resolveNamedSide(tx, { name: creditSide.name, accountId: creditSide.accountId }, resolver);
+        const creditId = await resolveNamedSide(tx, { name: creditSide.name, accountId: creditSide.accountId }, resolver, accCodes);
         if (creditId === resolver.suspenseId) {
           throw new Error("حساب محتجزات العملاء (1122) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا.");
         }
-        const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver);
+        const debitId = await resolveNamedSide(tx, { name: debitSide.name, accountId: debitSide.accountId }, resolver, accCodes);
         if (debitId === resolver.suspenseId) {
           throw new Error("حساب ذمم العملاء (1121) غير موجود في دليل الحسابات — بذِر الدليل القياسي من شاشة دليل الحسابات أولًا.");
         }
@@ -105,7 +108,7 @@ export async function POST(req: NextRequest, { params }: P) {
           sourceType: "invoice_retention_release",
           sourceId: inv.id,
           actor: guard.user.username,
-        });
+        }, accCodes);
 
         await tx.invoice.update({
           where: { id: inv.id },

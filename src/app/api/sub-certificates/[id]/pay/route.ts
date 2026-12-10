@@ -4,6 +4,7 @@ import { audit, authGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-u
 import { r3 } from "@/lib/contrack-core";
 import { canSubCertPay, SUBCERT_APPROVED, SUBCERT_PAID } from "@/lib/phase-a-core";
 import { createVoucherTx, prepareVoucher, VoucherError } from "@/lib/voucher-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -60,6 +61,8 @@ export async function POST(req: NextRequest, { params }: P) {
   }
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(
       async (tx) => {
         // إعادة الفحص داخل المعاملة (سباق تقديم/إلغاء متزامن)
@@ -67,7 +70,7 @@ export async function POST(req: NextRequest, { params }: P) {
         if (!fresh || !canSubCertPay(fresh.status)) {
           throw new VoucherError(`المستخلص لم يبقَ «${SUBCERT_APPROVED}» — حدث تغيير متزامن`, 400);
         }
-        const voucher = await createVoucherTx(tx, prep, guard.user, {});
+        const voucher = await createVoucherTx(tx, prep, guard.user, {}, accCodes);
         await tx.subCertificate.update({
           where: { id },
           data: { status: SUBCERT_PAID, paidVoucherId: voucher.id },

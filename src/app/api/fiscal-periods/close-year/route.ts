@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, jsonError, ok } from "@/lib/api-utils";
 import { closeFiscalYearTx, reopenFiscalYearTx, TX_OPTS } from "@/lib/fiscal-close-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 
 /**
  * الإقفال السنوي الموثق — Task 109 (للمدير فقط).
@@ -26,8 +27,10 @@ export async function POST(req: NextRequest) {
 
   try {
     if (body.action === "close") {
+      // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+      const accCodes = await resolvePostingAccountCodes();
       const result = await db.$transaction(
-        (tx) => closeFiscalYearTx(tx, year, guard.user.username, String(body.notes || "")),
+        (tx) => closeFiscalYearTx(tx, year, guard.user.username, String(body.notes || ""), accCodes),
         TX_OPTS
       );
       return ok({ closed: true, ...result });

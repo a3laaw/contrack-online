@@ -5,6 +5,7 @@ import { audit, authGuard, featureOn, jsonError, normalizeArabic, ok, parseDay, 
 import { EPS, r3, contractCurrentValue, supervisionExtension } from "@/lib/contrack-core";
 import { actualSupervisionEnd, intOr, nextNumberByKey, numOr } from "@/lib/contrack-server";
 import { ensureContractSubsidiaries } from "@/lib/subsidiary-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 import { QUOTE_CONVERT_MARKER, QUOTE_TO_CONTRACT_MARKER } from "@/lib/sales-constants";
 import {
   AMOUNT_POLICIES,
@@ -300,6 +301,8 @@ export async function POST(req: NextRequest) {
 
   let created: { id: number; contractNumber: string } | null = null;
   let lastError: unknown = null;
+  // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+  const accCodes = await resolvePostingAccountCodes();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       created = await db.$transaction(async (tx) => {
@@ -331,7 +334,7 @@ export async function POST(req: NextRequest) {
         // في نفس المعاملة — ضمان رخو: أي فشل لا يُسقط إنشاء العقد، وأول ترحيل
         // يعيد المحاولة خاملًا (self-healing — docs/subsidiary-wip-design.md §1.2)
         try {
-          await ensureContractSubsidiaries(tx, contract);
+          await ensureContractSubsidiaries(tx, contract, accCodes);
         } catch {
           // بلا شيء — الضمان الخامل في نقاط الترحيل يغطيها
         }

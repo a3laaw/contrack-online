@@ -23,7 +23,7 @@ import {
   type JournalLineInput,
 } from "@/lib/journal-server";
 import { r3 } from "@/lib/contrack-core";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
+import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import { routeAllocations } from "@/lib/subsidiary-core";
 import { resolveContractSubsidiaryId } from "@/lib/subsidiary-server";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
@@ -254,7 +254,8 @@ export interface VoucherJournalInput {
  */
 export async function insertVoucherJournal(
   tx: Tx,
-  v: VoucherJournalInput
+  v: VoucherJournalInput,
+  accCodes: ResolvedAccountCodes
 ): Promise<void> {
   const ruleCtx: VoucherRuleContext = {
     vtype: v.vtype,
@@ -360,12 +361,13 @@ export async function insertVoucherJournal(
   // جولة 12 — 12-1: سند «شيك» له صف دورة حياة ⇒ طرف النقد يتحول أوراق قبض/دفع —
   // S2-2: الكود من المفتاحين accounts.chequesReceivable/chequesPayable بسقوط 1130/2130 حرفيًا
   // بالضمان idempotent بالكود (ensureAccountByCode). السندات القديمة بلا صف تبقى كما هي.
+  // (إعادة الصياغة): الكودان واصلا محسومين في accCodes قبل المعاملة — لا قراءة مخزن هنا.
   if (v.hasChequeRow && isChequeMethod(v.method)) {
     if (v.vtype === "receipt") {
-      const nrId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesReceivable"), CHEQUE_RECEIVABLE_NAME);
+      const nrId = await ensureAccountByCode(tx, accCodes.chequesReceivable, CHEQUE_RECEIVABLE_NAME);
       if (nrId) debitRes = { accountId: nrId, source: "builtin", name: CHEQUE_RECEIVABLE_NAME };
     } else if (v.vtype === "payment" && !isCustodySettlement) {
-      const npId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesPayable"), CHEQUE_PAYABLE_NAME);
+      const npId = await ensureAccountByCode(tx, accCodes.chequesPayable, CHEQUE_PAYABLE_NAME);
       if (npId) creditRes = { accountId: npId, source: "builtin", name: CHEQUE_PAYABLE_NAME };
     }
   }
@@ -399,12 +401,14 @@ export async function insertVoucherJournal(
     const debitId = await resolveNamedSide(
       tx,
       { name: debitRes?.name || builtinDebitName(v.vtype, sideCtx), accountId: debitRes?.accountId ?? null },
-      resolver
+      resolver,
+      accCodes
     );
     const arId = await resolveNamedSide(
       tx,
       { name: arRes?.name || "العملاء", accountId: arRes?.accountId ?? null },
-      resolver
+      resolver,
+      accCodes
     );
     const creditId = await resolveNamedSide(
       tx,
@@ -412,7 +416,8 @@ export async function insertVoucherJournal(
         name: creditRes?.name || (isCustodySettlement ? v.accountSnapshot || "العهد" : builtinCreditName(v.vtype, sideCtx)),
         accountId: creditRes?.accountId ?? null,
       },
-      resolver
+      resolver,
+      accCodes
     );
     // (م1-الجولة الثانية — الحارس النهائي في المسار متعدد الأسطر أيضًا):
     // مدين النقد لا يساوي طرف الدائن الأساسي أبدًا — وإلا قيد باطل يُرفض قبل الحفظ.
@@ -435,7 +440,7 @@ export async function insertVoucherJournal(
       for (const inv of invRows) contractIdByInvoiceId.set(inv.id, inv.contractId);
       const contractIds = [...new Set(invRows.map((i) => i.contractId).filter((x): x is number => x != null))];
       for (const cid of contractIds) {
-        const subId = await resolveContractSubsidiaryId(tx, cid, "ar");
+        const subId = await resolveContractSubsidiaryId(tx, cid, "ar", accCodes);
         if (subId) subIdByContractId.set(cid, subId);
       }
     } catch {
@@ -495,5 +500,5 @@ export async function insertVoucherJournal(
     dims,
     sourceType: "voucher",
     sourceId: v.id,
-  });
+  }, accCodes);
 }

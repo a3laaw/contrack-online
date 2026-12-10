@@ -4,6 +4,7 @@ import { audit, authGuard, jsonError, ok, todayStr } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
 import { canSubCertApprove, SUBCERT_APPROVED, SUBCERT_SUBMITTED } from "@/lib/phase-a-core";
 import { postSubCertApprovalEntry } from "@/lib/sub-certificate-server";
+import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -19,6 +20,8 @@ export async function POST(req: NextRequest, { params }: P) {
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");
 
   try {
+    // (إعادة الصياغة — قاعدة المالك): الحسم قبل بدء المعاملة — لا قراءة companySetting داخلها.
+    const accCodes = await resolvePostingAccountCodes();
     const result = await db.$transaction(
       async (tx) => {
         const cert = await tx.subCertificate.findUnique({
@@ -53,7 +56,8 @@ export async function POST(req: NextRequest, { params }: P) {
             contractId: subContract.contractId,
             subcontractorName: subContract.subcontractor.name,
           },
-          guard.user.username
+          guard.user.username,
+          accCodes
         );
 
         // لقطة التراكمي: gross هذا المستخلص + Σ gross للمعتمد والمدفوع قبله (غير الملغاة)
