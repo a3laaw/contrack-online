@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
 import { r3 } from "@/lib/accounting-journal";
 import {
   buildClosingLines,
@@ -28,8 +29,11 @@ import { audit } from "@/lib/api-utils";
 type Tx = Prisma.TransactionClient;
 type DbClient = Tx | PrismaClient;
 
-/** حساب الأرباح المحتجزة: بالكود 3300 ثم بعنصر XBRL ثم خطأ صريح */
+/** حساب الأرباح المحتجزة: حساب المفتاح accounts.retainedEarnings (S2-2) ثم بالكود 3300 ثم بعنصر XBRL ثم خطأ صريح */
 export async function resolveRetainedEarnings(client: DbClient): Promise<{ id: number; name: string }> {
+  // S2-2 — حساب المفتاح أولًا (نشط) بسقوط السلسلة القديمة كاملة عند غياب الإعداد
+  const configured = await resolveDefaultAccountRow(client, "retainedEarnings", { isActive: true });
+  if (configured) return { id: configured.id, name: configured.name };
   const byCode = await client.account.findFirst({
     where: { code: "3300", isActive: true },
     select: { id: true, name: true },

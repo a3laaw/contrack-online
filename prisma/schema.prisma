@@ -1461,6 +1461,38 @@ model Setting {
   @@map("settings")
 }
 
+// ==================== الجولة S2 — مخزن الإعدادات الموحد (مقترح — لم يُطبَّق على أي قاعدة) ====================
+// ملف المايجريشن المقترح: prisma/migrations-proposed/20261210000000_company_settings_s2.sql
+// (additive/idempotent بلا DROP) — يُطبَّق بقرار المالك ونسخة احتياطية فقط، ولا db push.
+// القراءة من الكود تسقط على القيم الافتراضية المعلنة (settings-store-core.ts) حتى يُطبَّق
+// فلا ينكسر النشر قبل المايجريشن — والكتابة ترجع رسالة عربية صريحة (لا حفظ صامت).
+// جدول settings يبقى حرفيًا كما هو — التعايش: كل إعداد قائم بمساره القديم، والمفاتيح
+// الجديدة فقط تمر من هنا (docs/proposals/settings-store-proposal.md).
+model CompanySetting {
+  companyId Int      @default(1) @map("company_id")
+  key       String // مفتاح معلن حصرًا في COMPANY_SETTING_DEFS — غير المعلن يُرفض 400
+  value     Json // قيمة مطبَّقة بنوع المفتاح المعلن (string|boolean|number) من مخطط التحقق
+  updatedBy String   @default("") @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([companyId, key])
+  @@map("company_settings")
+}
+
+/** سجل تدقيق كل كتابة في company_settings — صف لكل تغيير قبل/بعد داخل المعاملة نفسها */
+model SettingsAudit {
+  id        Int      @id @default(autoincrement())
+  companyId Int      @default(1) @map("company_id")
+  key       String
+  before    Json? // القيمة المخزنة السابقة — null = أول ضبط للمفتاح
+  after     Json // القيمة الجديدة المطبَّقة
+  by        String // من قام بالتغيير (اسم المستخدم من الجلسة)
+  at        DateTime @default(now()) @map("at")
+
+  @@index([companyId, key])
+  @@map("settings_audit")
+}
+
 model PaymentMethod {
   companyId   Int        @default(1) @map("company_id")
   id          Int        @id @default(autoincrement())
