@@ -41,6 +41,8 @@ interface PostingRulesResponse {
 
 interface PostingRulesTabProps {
   onAuthError: () => void;
+  /** شارة مفتاح القاعدة الإنجليزي (ruleKey) للمطور حصرًا — تُخفى عن غيره (R1) */
+  isDeveloper?: boolean;
 }
 
 interface DraftRule {
@@ -58,7 +60,7 @@ const GROUP_LABELS: Record<string, string> = {
 };
 const GROUP_ORDER = ["receipt", "payment", "custody", "invoice", "other"] as const;
 
-export function PostingRulesTab({ onAuthError }: PostingRulesTabProps) {
+export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -178,7 +180,8 @@ export function PostingRulesTab({ onAuthError }: PostingRulesTabProps) {
                   <div key={r.ruleKey} className={`rounded-lg border p-3 transition-opacity ${d.enabled ? "" : "opacity-60"}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold">{r.label}</span>
-                      <span className="text-[11px] text-muted-foreground" dir="ltr">{r.ruleKey}</span>
+                      {/* مفتاح القاعدة الإنجليزي — للمطور حصرًا (R1) */}
+                      {isDeveloper && <span className="text-[11px] text-muted-foreground" dir="ltr">{r.ruleKey}</span>}
                       {!d.enabled && <Badge className="bg-status-warn-bg text-status-warn">معطلة — المنطق المدمج</Badge>}
                       <div className="ms-auto flex items-center gap-1.5">
                         <Switch

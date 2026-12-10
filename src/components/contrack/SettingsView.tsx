@@ -281,7 +281,7 @@ export function SettingsView({
       case "accounting.payment-methods":
         return <PaymentMethodsCard methodsQuery={methodsQuery} onAuthError={onAuthError} />;
       case "accounting.posting-rules":
-        return <PostingRulesTab onAuthError={onAuthError} />;
+        return <PostingRulesTab onAuthError={onAuthError} isDeveloper={isDeveloper} />;
       case "contracts.evm":
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <EvmThresholdsCard form={form!} upd={upd} /> : formBox;
       case "operations.visits":
@@ -312,7 +312,7 @@ export function SettingsView({
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-bold whitespace-nowrap">الإعدادات العامة</h1>
           <span className="hidden xl:inline text-xs text-muted-foreground">
-            مجالات على نمط Odoo — البحث بالأعلى والحفظ الدفعي بالشريط الثابت؛ جدول الزيارات والترحيل ببنية الشاشات نفسها
+            عام والمستخدمون والبيانات والمطور — وإعدادات المحاسبة والعقود والعمليات داخل وحداتها على نمط Odoo
           </span>
         </div>
       )}

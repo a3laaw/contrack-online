@@ -137,7 +137,7 @@ export function FinancialSettingsCard({ form, upd, methodsQuery }: FinancialSett
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
               <div className="text-sm font-medium">بوابة صرف الباطن</div>
-              <div className="text-xs text-muted-foreground">إيقاف خط الباطن حتى تحصيل دفعة العميل (subPayClientGate)</div>
+              <div className="text-xs text-muted-foreground">إيقاف خط الباطن حتى تحصيل دفعة العميل</div>
             </div>
             <Switch checked={form.subPayClientGate} onCheckedChange={(v) => upd({ subPayClientGate: v })} />
           </div>
@@ -186,7 +186,7 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          ج3 §9.3 — عتبات تحذيرات اللوحة لكل شركة: المؤشر تحت العتبة يُلوّن وينشئ تحذيرًا، والبنود المتأخرة فوق عتبة الأيام تُجمع في تحذير واحد. خارج النطاق يُسقط للقيمة الافتراضية عند القراءة.
+          عتبات تحذيرات اللوحة لكل شركة: المؤشر تحت العتبة يُلوّن وينشئ تحذيرًا، والبنود المتأخرة فوق عتبة الأيام تُجمع في تحذير واحد. خارج النطاق يُسقط للقيمة الافتراضية عند القراءة.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
