@@ -1,7 +1,6 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import {
   AR_PARENT_CODE,
   SUBSIDIARY_NATURE,
@@ -66,10 +65,7 @@ export async function ensureContractSubsidiary(
   kind: SubsidiaryKind,
   contract: SubsidiaryContractRef
 ): Promise<number | null> {
-  // S2-2 — كود أب الذمم من المفتاح accounts.receivable بسقوط الكود القديم 1121 حرفيًا
-  // (بلا إعداد = نفس الاشتقاق القديم) — والأب للـWIP كما هو ثابت
-  const arParentCode = kind === "ar" ? await resolveDefaultAccountCode(tx, "receivable") : AR_PARENT_CODE;
-  const spec = buildSubsidiarySpecs(contract, arParentCode).find((s) => s.kind === kind);
+  const spec = buildSubsidiarySpecs(contract).find((s) => s.kind === kind);
   if (!spec || !spec.code) return null;
 
   const found = await tx.account.findFirst({
@@ -80,7 +76,7 @@ export async function ensureContractSubsidiary(
 
   let parentId: number | null = null;
   if (kind === "ar") {
-    const p = await tx.account.findFirst({ where: { code: arParentCode }, select: { id: true } });
+    const p = await tx.account.findFirst({ where: { code: AR_PARENT_CODE }, select: { id: true } });
     parentId = p?.id ?? null;
   } else {
     const wip = await ensureWipControl(tx);

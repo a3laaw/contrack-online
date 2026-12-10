@@ -1,7 +1,6 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import { cancelledVariantsMutable } from "@/lib/status-constants";
 import { formatKWD as fmt3 } from "@/lib/format";
 import {
@@ -262,18 +261,16 @@ async function contractStatementSummaryRaw(
   contractId: number,
   input: { billed: number; contractValue: number; invoices: { retentionAmount: unknown; retentionReleased: boolean; advanceRecovered: unknown; status: string }[] }
 ): Promise<ContractStatementSummary> {
-  const arCode = await resolveDefaultAccountCode(client, "receivable"); // S2-2 — سقوط 1121
   const arAccounts = await client.account.findMany({
-    where: { code: { startsWith: arCode }, isActive: true },
+    where: { code: { startsWith: "1121" }, isActive: true },
     select: { id: true },
   });
   const retentionAccounts = await client.account.findMany({
     where: { code: { startsWith: "1122" }, isActive: true },
     select: { id: true },
   });
-  const advCode = await resolveDefaultAccountCode(client, "customerAdvances"); // S2-2 — سقوط 2140
   const advanceAccounts = await client.account.findMany({
-    where: { code: { startsWith: advCode }, isActive: true },
+    where: { code: { startsWith: "2140" }, isActive: true },
     select: { id: true },
   });
   const netOf = async (accountIds: number[]): Promise<number> => {

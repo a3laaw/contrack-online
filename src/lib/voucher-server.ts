@@ -1,7 +1,6 @@
 import "server-only";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountRow } from "@/lib/default-accounts-server";
 import {
   EPS,
   r3,
@@ -598,10 +597,7 @@ export async function reverseVoucherJournals(tx: Tx, voucherId: number, reason: 
 // ==================== الرسوم البنكية ====================
 
 export async function ensureBankCommissionAccount(tx: Tx): Promise<{ id: number; name: string }> {
-  // S2-2: حساب المفتاح accounts.bankFees أولًا (نشط مصروف) — ثم السقوط الحرفي للقديم:
   // الدليل الموحد (Task 105): 5260 «رسوم وعمولات بنكية» نظامي من البذرة — ضمانه فقط
-  const configured = await resolveDefaultAccountRow(tx, "bankFees", { isActive: true, type: "expense" });
-  if (configured) return { id: configured.id, name: configured.name };
   const byCode = await tx.account.findFirst({ where: { code: "5260", type: "expense" }, select: { id: true, name: true } });
   if (byCode) return { id: byCode.id, name: byCode.name };
   const byName = await tx.account.findFirst({ where: { name: "عمولات بنكية", type: "expense" }, select: { id: true, name: true } });
@@ -1323,13 +1319,11 @@ export async function createVoucherTx(
         });
         const allocContracts = await activeContractsForAllocation(tx);
         const rows = allocateByValue(fee, allocContracts);
-        // S2-2 — مدين الرسوم بالحساب المُحسم من المفتاح accounts.bankFees لا بالاسم
-        const feeAcc = await ensureBankCommissionAccount(tx);
         for (const row of rows) {
           await postNamedEntry(tx, {
             entryDate: prep.vdate,
             description: `توزيع رسوم بنكية بالقيمة عن ${voucher.voucherNumber}`,
-            debit: { name: feeAcc.name, accountId: feeAcc.id },
+            debit: { name: "عمولات بنكية" },
             credit: { name: prep.account || "البنك" },
             amount: row.amount,
             dims: { contractId: row.contractId },
@@ -1664,13 +1658,11 @@ export async function updateVoucher(
           });
           const allocContracts = await activeContractsForAllocation(tx);
           const rows = allocateByValue(fee, allocContracts);
-          // S2-2 — مدين الرسوم بالحساب المُحسم من المفتاح accounts.bankFees لا بالاسم
-          const feeAcc = await ensureBankCommissionAccount(tx);
           for (const row of rows) {
             await postNamedEntry(tx, {
               entryDate: newVdate,
               description: `توزيع رسوم بنكية بالقيمة عن ${v.voucherNumber}`,
-              debit: { name: feeAcc.name, accountId: feeAcc.id },
+              debit: { name: "عمولات بنكية" },
               credit: { name: newAccount || "البنك" },
               amount: row.amount,
               dims: { contractId: row.contractId },

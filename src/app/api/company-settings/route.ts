@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
-import { validateAccountDefaultChange } from "@/lib/default-accounts-server";
 import { readCompanySettingsResolved, writeCompanySettings } from "@/lib/settings-store-server";
 
 /**
@@ -9,11 +8,9 @@ import { readCompanySettingsResolved, writeCompanySettings } from "@/lib/setting
  * الذي يبقى حرفيًا كما هو — التعايش وفق docs/proposals/settings-store-proposal.md).
  *   GET  ⇒ كل المفاتيح المعلنة بحسمها (المخزن يفوز وإلا الافتراضي) + applied يبيّن إن كان
  *          جدول company_settings مُطبَّقًا — القراءة تعمل قبل المايجريشن (الافتراضي).
- *   PUT  ⇒ للمدير/المطور — دفعة جزئية { changes: { key: value } } بتحقق مخطط النواة
- *          (غير المعلن/النوع المخالف يرفض 400 بلا أي كتابة)، ومفاتيح accounts.* فوقها
- *          التحقق الحقلي (S2-2: موجود/نشط/ورقة/يقبل الترحيل/النوع يناسب الدور) وتحذير
- *          صريح في الاستجابة عند تغيير حساب عليه حركة (بلا أثر رجعي) — وسجل تدقيق
- *          قبل/بعد داخل المعاملة نفسها. الجدول غير المُطبَّق ⇒ 503 برسالة عربية صريحة.
+ *   PUT  ⇒ للمدير/المطور — دفعة جزئية { changes: { key: value } } بتحقق مخطط
+ *          النواة (غير المعلن/النوع المخالف يرفض 400 بلا أي كتابة) وسجل تدقيق قبل/بعد
+ *          داخل المعاملة نفسها. الجدول غير المُطبَّق ⇒ 503 برسالة عربية صريحة.
  */
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req);
@@ -38,18 +35,10 @@ export async function PUT(req: NextRequest) {
   if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
     return jsonError("أرسل التغييرات بالشكل { changes: { المفتاح: القيمة } }", 400);
   }
-  const changeMap = changes as Record<string, unknown>;
-  // تحقق مفاتيح الحسابات الحقلي (S2-2) قبل أي كتابة — أي رفق يرفض الدفعة كلها
-  const warnings: string[] = [];
-  for (const [key, raw] of Object.entries(changeMap)) {
-    const v = await validateAccountDefaultChange(key, raw);
-    if (!v.ok) return jsonError(v.error || `قيمة غير صالحة للمفتاح «${key}»`, 400);
-    warnings.push(...v.warnings);
-  }
   try {
-    const result = await writeCompanySettings(changeMap, guard.user.username);
+    const result = await writeCompanySettings(changes as Record<string, unknown>, guard.user.username);
     const after = await readCompanySettingsResolved();
-    return ok({ written: result.written, warnings, audits: result.audits, ...after });
+    return ok({ written: result.written, audits: result.audits, ...after });
   } catch (e) {
     const status = (e as { status?: number })?.status;
     if (status) return jsonError(e instanceof Error ? e.message : "خطأ في حفظ الإعدادات", status);

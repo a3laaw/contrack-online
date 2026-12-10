@@ -23,12 +23,13 @@ import {
   type JournalLineInput,
 } from "@/lib/journal-server";
 import { r3 } from "@/lib/contrack-core";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import { routeAllocations } from "@/lib/subsidiary-core";
 import { resolveContractSubsidiaryId } from "@/lib/subsidiary-server";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import {
+  CHEQUE_PAYABLE_CODE,
   CHEQUE_PAYABLE_NAME,
+  CHEQUE_RECEIVABLE_CODE,
   CHEQUE_RECEIVABLE_NAME,
   isChequeMethod,
 } from "@/lib/cheque-constants";
@@ -357,15 +358,14 @@ export async function insertVoucherJournal(
     chart
   );
 
-  // جولة 12 — 12-1: سند «شيك» له صف دورة حياة ⇒ طرف النقد يتحول أوراق قبض/دفع —
-  // S2-2: الكود من المفتاحين accounts.chequesReceivable/chequesPayable بسقوط 1130/2130 حرفيًا
+  // جولة 12 — 12-1: سند «شيك» له صف دورة حياة ⇒ طرف النقد يتحول أوراق قبض/دفع (1130/2130)
   // بالضمان idempotent بالكود (ensureAccountByCode). السندات القديمة بلا صف تبقى كما هي.
   if (v.hasChequeRow && isChequeMethod(v.method)) {
     if (v.vtype === "receipt") {
-      const nrId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesReceivable"), CHEQUE_RECEIVABLE_NAME);
+      const nrId = await ensureAccountByCode(tx, CHEQUE_RECEIVABLE_CODE, CHEQUE_RECEIVABLE_NAME);
       if (nrId) debitRes = { accountId: nrId, source: "builtin", name: CHEQUE_RECEIVABLE_NAME };
     } else if (v.vtype === "payment" && !isCustodySettlement) {
-      const npId = await ensureAccountByCode(tx, await resolveDefaultAccountCode(tx, "chequesPayable"), CHEQUE_PAYABLE_NAME);
+      const npId = await ensureAccountByCode(tx, CHEQUE_PAYABLE_CODE, CHEQUE_PAYABLE_NAME);
       if (npId) creditRes = { accountId: npId, source: "builtin", name: CHEQUE_PAYABLE_NAME };
     }
   }

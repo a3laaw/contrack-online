@@ -1,7 +1,6 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import {
   buildReversalLines,
   isDateInOpenPeriod,
@@ -391,20 +390,13 @@ async function ensureStandardAccountForName(tx: DbClient, rawName: string): Prom
     const leaf = await ensureEmployeeAdvanceLeafAccount(tx);
     if (leaf) return leaf.id;
   }
-  // توحيد حساب النقدية الافتراضي (م11 — S2-2): أي اسم يحوي صندوق/نقد ⇒ حساب المفتاح
-  // accounts.cash، وبنك ⇒ accounts.bank — والسقوط على الأكواد القديمة 1111/1112 حرفيًا
-  // (بلا إعداد = نفس السلوك القديم) — بقية الأسماء من الخريطة الثابتة كما هي
+  // توحيد حساب النقدية الافتراضي (م11): أي اسم يحوي صندوق/نقد ⇒ 1111، وبنك ⇒ 1112
   const term = norm.includes("صندوق") || norm.includes("نقد")
     ? "صندوق"
     : norm.includes("بنك")
       ? "بنك"
       : norm;
-  const code =
-    term === "صندوق"
-      ? await resolveDefaultAccountCode(tx, "cash")
-      : term === "بنك"
-        ? await resolveDefaultAccountCode(tx, "bank")
-        : LEGACY_ACCOUNT_MAP_NORM[term];
+  const code = LEGACY_ACCOUNT_MAP_NORM[term];
   if (!code) return null;
   try {
     return await ensureAccountByCode(tx, code, term);
