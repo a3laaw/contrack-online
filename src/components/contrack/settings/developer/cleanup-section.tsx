@@ -232,7 +232,7 @@ export function CleanupSection({ onAuthError }: { onAuthError: () => void }) {
           <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
             <span className="font-medium">🧹 إدارة البيانات (بحث + تقرير + حذف + موظفين)</span>
             <span className="text-xs text-muted-foreground">
-              الأداة الموحدة في شاشة «إدارة البيانات» — افتحها من بند «أدوات المطور» في القائمة الجانبية.
+              الأداة الموحدة في شاشة «إدارة البيانات» — افتحها من مربع «النسخ اليدوي والاستعادة» في مجال «البيانات» بصفحة الإعدادات.
             </span>
           </div>
 
