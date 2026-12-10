@@ -44,7 +44,7 @@ import {
   SettingsSidebar,
 } from "./settings/settings-parts";
 import { CompanyIdentityCard, EvmThresholdsCard, FinancialSettingsCard, PaymentMethodsCard } from "./settings/company-tab";
-import { PrintIdentityCard, PrintOptionsCard } from "./settings/appearance-tab";
+import { PrintIdentityCard } from "./settings/appearance-tab";
 import { AutoBackupCard } from "./settings/backup-tab";
 import { PasswordChangeCard } from "./settings/security-tab";
 import { CompaniesTab } from "./settings/companies-tab";
@@ -207,8 +207,6 @@ export function SettingsView({
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <CompanyIdentityCard form={form!} upd={upd} /> : formBox;
       case "general.print-identity":
         return <PrintIdentityCard />;
-      case "general.print-options":
-        return <PrintOptionsCard />;
       case "accounting.financial":
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <FinancialSettingsCard form={form!} upd={upd} methodsQuery={methodsQuery} /> : formBox;
       case "accounting.payment-methods":

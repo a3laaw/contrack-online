@@ -109,17 +109,6 @@ export const SETTINGS_BOXES: SettingsBoxDef[] = [
     kind: "group",
     legacySection: "appearance",
   },
-  {
-    key: "general.print-options",
-    domain: "general",
-    section: "الطباعة والعرض",
-    title: "خيارات الطباعة والعرض",
-    description: "وضع الطباعة الاقتصادي والوضع السريع — غير متاح في نسخة الويب الحالية",
-    keywords: ["الطباعة", "العرض", "الاقتصادي", "الوضع السريع", "توفير الحبر"],
-    roles: "all",
-    kind: "group",
-    legacySection: "appearance",
-  },
 
   // ===== المحاسبة =====
   {

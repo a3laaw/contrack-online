@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * كروت «الطباعة والعرض» القديمة بعد نقلها إلى مربعات الكتالوج — الجولة S1.
- * المركّب القديم AppearanceTab تفكك إلى كارتين يوزعهما مربعا الكتالوج:
- *   general.print-identity (هوية المطبوعات — خاص بالمكتبي) وgeneral.print-options
- *   (خيارات الطباعة والعرض) داخل مجال «عام / الطباعة والعرض» حسب
- * docs/proposals/settings-s1-map.md — النصوص الحرفية كما هي بلا أي تغيير.
+ * كارت «الطباعة والعرض» المنقول إلى مربع الكتالوج — الجولة S1، ونقّاه S3-1:
+ * مربع general.print-options (خيارات الطباعة والعرض) ومركّبه PrintOptionsCard
+ * حُذفا نهائيًا بقرار المالك — «وضع الطباعة الاقتصادي» و«الوضع السريع» كانا موسومين
+ * في الواجهة نفسها «غير متاح في نسخة الويب الحالية» فكان مربعًا ميتًا، والتحقق بـgrep
+ * قبل الحذف أثبت أن PrintOptionsCard لم يكن مستوردًا سوى SettingsView لمربع هذا.
+ * مربع «هوية المطبوعات» (general.print-identity) يبقى كما هو حرفيًا — لمسه لاحقًا
+ * قرار مالك (docs/proposals/settings-s1-map.md).
  */
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DesktopOnlyCard, UnavailableOption } from "./shared";
+import { DesktopOnlyCard } from "./shared";
 
 export function PrintIdentityCard() {
   return (
@@ -17,26 +18,5 @@ export function PrintIdentityCard() {
       <p>ارفع الهيدر والفوتر والتوقيع والختم وحدد موضع الختم.</p>
       <p>صورة الهيدر · صورة الفوتر · التوقيع · صورة الختم · مكان الختم (يمين/يسار · أعلى/أسفل · الحجم)</p>
     </DesktopOnlyCard>
-  );
-}
-
-export function PrintOptionsCard() {
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">خيارات الطباعة والعرض</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-xs text-muted-foreground">إعدادات الطباعة هنا؛ تبويب المطور للترخيص والترحيل.</p>
-        <UnavailableOption
-          title="🖨 وضع الطباعة الاقتصادي"
-          desc="طباعة أبيض وأسود لتوفير الحبر."
-        />
-        <UnavailableOption
-          title="⚡ الوضع السريع"
-          desc="يسرّع الأجهزة القديمة بإيقاف ظلال البطاقات. يُطبق بعد إعادة التشغيل."
-        />
-      </CardContent>
-    </Card>
   );
 }
