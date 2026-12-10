@@ -72,6 +72,12 @@ interface SettingsViewProps {
   onOpenDataManagement?: () => void;
   /** فتح شاشة المستخدمين المستقلة — مربع users.management */
   onOpenUsers?: () => void;
+  /** فتح قسم الإعدادات داخل الوحدة المالكة — نتيجة البحث الموحد لمربع منتقل (R1) */
+  onOpenModuleSettings?: (domainId: SettingsDomainId, focusBox?: string) => void;
+  /** مفتاح مربع يُفتح ويُمرَّر إليه بعد الانتقال (رابط عميق داخلي — R1) */
+  focusBox?: string;
+  /** استهلاك قيمة focusBox بعد تبنيها — نمط presetQ المعتاد */
+  onConsumeFocusBox?: () => void;
 }
 
 export function SettingsView({
@@ -81,6 +87,9 @@ export function SettingsView({
   onDirtyChange,
   onOpenDataManagement,
   onOpenUsers,
+  onOpenModuleSettings,
+  focusBox,
+  onConsumeFocusBox,
 }: SettingsViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -220,6 +229,45 @@ export function SettingsView({
     [onOpenDataManagement, onOpenUsers, roles]
   );
 
+  // ===== الرابط العميق الداخلي من البحث الموحد (R1) =====
+  const [focusKey, setFocusKey] = React.useState<string | null>(null);
+
+  // نتيجة بحث مربع منقول — قسم الإعدادات داخل الوحدة المالكة ويُفتح المربع نفسه
+  const openSearchBox = React.useCallback(
+    (box: SettingsBoxDef) => {
+      const def = SETTINGS_DOMAINS.find((d) => d.id === box.domain);
+      if (def?.ownerModule) {
+        onOpenModuleSettings?.(box.domain, box.key);
+      } else {
+        setDomain(box.domain);
+        setQuery("");
+        setFocusKey(box.key);
+      }
+    },
+    [onOpenModuleSettings]
+  );
+
+  // رابط عميق من الشل — تُستهلك قيمة focusBox بعد تبنيها (نمط presetQ المعتاد)
+  React.useEffect(() => {
+    if (focusBox) {
+      setFocusKey(focusBox);
+      onConsumeFocusBox?.();
+    }
+  }, [focusBox, onConsumeFocusBox]);
+
+  // تمرير إلى المربع المفتوح وتظليله مؤقتًا بعد الرسم
+  React.useEffect(() => {
+    if (!focusKey) return;
+    const scroll = window.setTimeout(() => {
+      document.getElementById(`settings-box-${focusKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    const clear = window.setTimeout(() => setFocusKey(null), 2200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
+  }, [focusKey]);
+
   // ===== محتوى المربع — المكوّن المنقول حرفيًا حسب مفتاح الكتالوج =====
   const renderBoxContent = (box: SettingsBoxDef): React.ReactNode => {
     const formBox = <BoxSkeleton />;
@@ -273,7 +321,7 @@ export function SettingsView({
       {!isModulePanel && <SettingsSearchBar query={query} onQueryChange={setQuery} resultCount={searchCount} />}
 
       {!isModulePanel && searching ? (
-        <SettingsSearchResults groups={searchGroups} query={query} onOpenLink={openLink} />
+        <SettingsSearchResults groups={searchGroups} query={query} onOpenLink={openLink} onOpenBox={openSearchBox} focusedBox={focusKey} />
       ) : isModulePanel && modulePanel ? (
         // لوحة الوحدة المنتقلة — أقسام مجالها بترتيب الكتالوج وبنيتها نفسها
         <div className="space-y-5">
@@ -282,7 +330,7 @@ export function SettingsView({
               <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{s.title}</h2>
               <div className="space-y-3">
                 {s.boxes.map((box) => (
-                  <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink}>
+                  <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink} focused={focusKey === box.key}>
                     {renderBoxContent(box)}
                   </SettingsBoxShell>
                 ))}
@@ -307,7 +355,7 @@ export function SettingsView({
                   <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{s.title}</h2>
                   <div className="space-y-3">
                     {s.boxes.map((box) => (
-                      <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink}>
+                      <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink} focused={focusKey === box.key}>
                         {renderBoxContent(box)}
                       </SettingsBoxShell>
                     ))}

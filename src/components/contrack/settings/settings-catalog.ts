@@ -525,8 +525,13 @@ export interface SettingsSearchGroup {
 }
 
 /**
- * البحث عبر كل المجالات المرئية للدور — يطابق العنوان والوصف والكلمات المفتاحية
- * بعد التطبيع العربي. غير المطابق يُخفى والمطابق يُظلَّل بمحارفه الأصلية.
+ * البحث الموحد عبر كل لوحات الإعدادات (R1 — سلوك Odoo الحرفي، addons/web
+ * settings_app.xml: اللوحة تُركّب عند اختيارها أو عند وجود استعلام بحث) —
+ * نطاقه كل مربعات الكتالوج بما فيها المنتقلة لوحداتها (searchableDomains:
+ * العامة + المحاسبة والعقود والعمليات) ويطابق العنوان والوصف والكلمات المفتاحية
+ * بعد التطبيع العربي. البحث لا يشمل سجلات الدليل/اليوميات/الضرائب — لوحات
+ * الإعدادات فقط. غير المطابق يُخفى والمطابق يُظلَّل بمحارفه الأصلية، ونتيجة
+ * المجال المنتقل تحمل domain.ownerModule لعرض الوحدة المالكة والانتقال إليها.
  * سلسلة فارغة ⇒ لا نتائج (العرض يعود للتصفح بالمجالات).
  */
 export function searchSettingsCatalog(query: string, roles: SettingsRoles): SettingsSearchGroup[] {
@@ -534,7 +539,7 @@ export function searchSettingsCatalog(query: string, roles: SettingsRoles): Sett
   const q = normalizeSearchText(trimmed);
   if (!q) return [];
   const groups: SettingsSearchGroup[] = [];
-  for (const g of visibleDomains(roles)) {
+  for (const g of searchableDomains(roles)) {
     const hits: SettingsSearchHit[] = [];
     for (const box of g.boxes) {
       // matchRange تُطبَّع وتُسقِط «ال» داخليًا — تُمرَّر النص الخام لا المُطبَّع

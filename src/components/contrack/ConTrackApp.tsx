@@ -20,7 +20,7 @@ import type { StatementTarget, User, ViewName, ProjectsSection } from "./contrac
 import { isManagerRole } from "./contrack-types";
 import type { NavChild } from "./nav-structure";
 import { NAV_MODULES } from "./nav-structure";
-import { LEGACY_SECTION_TO_DOMAIN } from "./settings/settings-catalog";
+import { LEGACY_SECTION_TO_DOMAIN, type SettingsDomainId } from "./settings/settings-catalog";
 import { NAVIGATE_DENIED_MSG, canOpenView, isChildVisible, permAllows, type PermsMap } from "./nav-perms";
 import { useToast } from "@/hooks/use-toast";
 import { DueItemsView } from "./DueItemsView";
@@ -149,6 +149,9 @@ function AppRoot() {
   // ===== وضع السندات وأقسام الإعدادات وإدارة البيانات والتقارير والاستشارات (هيكل التنقل المعتمد) =====
   const [vouchersMode, setVouchersMode] = React.useState<"receipt" | "payment">("receipt");
   const [settingsSection, setSettingsSection] = React.useState<string>("company");
+  // جولة R1 — مربع الإعداد الذي يُفتح بعد الانتقال إلى لوحة الوحدة المالكة من
+  // نتيجة البحث الموحد (رابط عميق داخلي) — تُستهلك قيمته بعد التمرير إليه
+  const [settingsFocusBox, setSettingsFocusBox] = React.useState<string | null>(null);
   // جولة S1 — تنبيه الخروج بتغيير غير محفوظ في الإعدادات: الصفحة ترفع حالة الاتساخ
   // (onDirtyChange) وحارس selectChild يوقف مغادرة الإعدادات لنافذة تأكيد قبل التبديل
   const [settingsDirty, setSettingsDirty] = React.useState(false);
@@ -298,6 +301,13 @@ function AppRoot() {
     setView("data-mgmt");
   }, []);
   const openUsersFromSettings = React.useCallback(() => setView("users"), []);
+  // جولة R1 — نتيجة البحث الموحد لمربع منتقل: فتح قسم الإعدادات داخل الوحدة
+  // المالكة (معرف المجال) مع المربع نفسه يُفتح ويُمرَّر إليه بعد الرسم
+  const openModuleSettingsFromSearch = React.useCallback((domainId: SettingsDomainId, focusBoxKey?: string) => {
+    setSettingsSection(domainId);
+    setSettingsFocusBox(focusBoxKey ?? null);
+  }, []);
+  const consumeSettingsFocusBox = React.useCallback(() => setSettingsFocusBox(null), []);
 
   // (إصلاح عطل M7) أي 402 من الخادم ⇒ شاشة «انتهت الفترة التجريبية» بدل أخطاء API المتفرقة
   const [subscriptionExpiredMsg, setSubscriptionExpiredMsg] = React.useState<string | null>(null);
@@ -716,6 +726,9 @@ function AppRoot() {
           onDirtyChange={handleSettingsDirty}
           onOpenDataManagement={openDataManagementFromSettings}
           onOpenUsers={openUsersFromSettings}
+          onOpenModuleSettings={openModuleSettingsFromSearch}
+          focusBox={settingsFocusBox ?? undefined}
+          onConsumeFocusBox={consumeSettingsFocusBox}
         />
       )}
       {view === "users" && <UsersView user={user} onAuthError={onAuthError} />}

@@ -21,6 +21,7 @@ import {
   matchRange,
   type VisibleDomainGroup,
 } from "./settings-catalog";
+import { navModuleLabel } from "../nav-structure";
 
 // ==================== تظليل المطابقة على المحارف الأصلية ====================
 
@@ -147,19 +148,49 @@ export function SettingsSidebar({
 /**
  * إطار مربع الإعداد — العنوان والوصف سطرًا ورابط «ضبط» حيث ينطبق (kind=link):
  * زر فتح وجهة الشل على جانب المربع. محتوى kind=group يُمرَّر كأبناء.
+ * R1 — الرابط العميق الداخلي من البحث الموحد: onOpenBox يجعل المربع نفسه
+ * قابلًا للنقر (نتائج البحث حصرًا) فينقل للمربع داخل لوحته، وfocused يظلّل
+ * المربع المفتوح بعد الانتقال، ومعرّفه الثابت settings-box-<key> مرساة التمرير.
  */
 export function SettingsBoxShell({
   box,
   children,
   onOpenLink,
+  onOpenBox,
+  focused,
 }: {
   box: SettingsBoxDef;
   children?: React.ReactNode;
   onOpenLink?: (view: string, section?: string) => void;
+  /** نقر المربع نفسه — من نتائج البحث الموحد فقط (R1) */
+  onOpenBox?: () => void;
+  /** تظليل المربع المفتوح لحظة الرابط العميق الداخلي (R1) */
+  focused?: boolean;
 }) {
   const isLink = box.kind === "link" && !!box.linkView;
   return (
-    <section aria-labelledby={`box-${box.key}`} className="rounded-xl border bg-card">
+    <section
+      id={`settings-box-${box.key}`}
+      aria-labelledby={`box-${box.key}`}
+      role={onOpenBox ? "button" : undefined}
+      tabIndex={onOpenBox ? 0 : undefined}
+      onClick={onOpenBox}
+      onKeyDown={
+        onOpenBox
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpenBox();
+              }
+            }
+          : undefined
+      }
+      className={cn(
+        "rounded-xl border bg-card",
+        onOpenBox && "cursor-pointer transition-shadow hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        focused && "ring-2 ring-primary/50"
+      )}
+    >
       <div className="flex items-start justify-between gap-3 p-4 pb-2">
         <div className="min-w-0">
           <h3 id={`box-${box.key}`} className="text-sm font-bold">{box.title}</h3>
@@ -170,7 +201,11 @@ export function SettingsBoxShell({
             variant="outline"
             size="sm"
             className="h-8 shrink-0 gap-1.5"
-            onClick={() => onOpenLink?.(box.linkView!, box.linkSection)}
+            onClick={(e) => {
+              // «ضبط» يفتح الوجهة مباشرة دون النقر-الانتقال للمربع نفسه
+              e.stopPropagation();
+              onOpenLink?.(box.linkView!, box.linkSection);
+            }}
           >
             ضبط
           </Button>
@@ -183,14 +218,25 @@ export function SettingsBoxShell({
 
 // ==================== نتائج البحث ====================
 
+/**
+ * نتائج البحث الموحد (R1): كل نتيجة تعرض مجالها ووحدته المالكة (شارة
+ * «الوحدة: …» للمجالات المنتقلة) والنقر على المربع نفسه ينقل للمربع داخل
+ * لوحته — رابط عميق داخلي عبر onOpenBox.
+ */
 export function SettingsSearchResults({
   groups,
   query,
   onOpenLink,
+  onOpenBox,
+  focusedBox,
 }: {
   groups: SettingsSearchGroup[];
   query: string;
   onOpenLink?: (view: string, section?: string) => void;
+  /** نقر نتيجة — الانتقال للمربع داخل لوحة مجاله (عامة أو وحدة منتقلة) */
+  onOpenBox?: (box: SettingsBoxDef) => void;
+  /** مفتاح المربع المظلَّل بعد الانتقال (R1) */
+  focusedBox?: string | null;
 }) {
   if (groups.length === 0) {
     return (
@@ -206,13 +252,24 @@ export function SettingsSearchResults({
     <div className="space-y-5">
       {groups.map((g) => (
         <div key={g.domain.id} className="space-y-2.5">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-primary-ink">
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-bold text-primary-ink">
             {g.domain.label}
             <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">{g.hits.length} مربع</span>
+            {g.domain.ownerModule && (
+              <span className="rounded-md border bg-background px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                الوحدة: {navModuleLabel(g.domain.ownerModule)}
+              </span>
+            )}
           </h2>
           <div className="space-y-3">
             {g.hits.map((hit) => (
-              <SettingsBoxShell key={hit.box.key} box={hit.box} onOpenLink={onOpenLink}>
+              <SettingsBoxShell
+                key={hit.box.key}
+                box={hit.box}
+                onOpenLink={onOpenLink}
+                onOpenBox={onOpenBox ? () => onOpenBox(hit.box) : undefined}
+                focused={focusedBox === hit.box.key}
+              >
                 <div className="flex flex-wrap items-center gap-1.5">
                   {hit.matchedKeywords.map((k) => (
                     <Badge key={k} variant="outline" className="bg-amber-50 text-[11px] dark:bg-amber-950/40">
