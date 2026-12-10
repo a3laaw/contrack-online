@@ -488,27 +488,18 @@ export const NAV_MODULES: NavModule[] = [
       // أدوات المطور — التابات الخمسة الحرفية: المزايا/الهوية/الترحيل/الشبكة/التنظيف (للمطور حصرًا كالمكتبي is_developer — البابان معًا)
       { id: "devtools", label: "أدوات المطور", icon: Wrench, view: "settings", section: "developer", adminOnly: true, developerOnly: true },
     ],
-    // الجلسة 15 ثم نقل BOQ إلى القوائم المرجعية (2026-11-15) — 10 بنود ← 6 أقسام للمطور
-    // (5 للمدير: قسم «أدوات المطور» يجفّ عن غيره فيختفي)
-    top: [
-      // S1-تتمة (ملاحظة المالك 4 — توضيح لا حذف): بنود «top» هذه أقسام الشل العلوية
-      // من nav-structure نفسه لا من الكتالوج الجديد، وكل بند يفتح view=settings بقيمة
-      // section القديمة (company/appearance/…) فتحوّلها SettingsView عبر
-      // resolveDomainFromLegacySection (LEGACY_SECTION_TO_DOMAIN) إلى المجال الجديد
-      // نفسه — التزامن قائم بالخريطة، وحذف البنود يكسر روابط الشل وخرائط
-      // التمييز النشط (topSectionIdForChild) وتصوّر الأبناء. الحل المقترح للمالك:
-      // إعادة تجميع هذه الأقسام الستة بمسميات المجالات الجديدة (عام · المحاسبة ·
-      // العمليات · المستخدمون · البيانات · المطور) بأبنائها نفسهم وبلا أي تغيير
-      // في معرّفات الأبناء أو صلاحياتهم — فيصير الشريط العلوي مرآة لمجالات
-      // صفحة الإعدادات بدل التابات القديمة؛ مجال «العقود والمقاولات» عتبات EVM
-      // بلا بند شل فيبقى داخل الصفحة فقط. لا حذف ولا إعادة تجميع في هذه الجولة.
-      { id: "t-set-company", children: ["settings-company"] },
-      { id: "t-set-print-sec", label: "الطباعة والأمان", children: ["settings-printing", "settings-security"] },
-      { id: "t-set-users", label: "المستخدمون", children: ["users"] },
-      { id: "t-set-rules", label: "الزيارات والترحيل", children: ["visits-config", "posting-rules"] },
-      { id: "t-set-backup", label: "النسخ والبيانات", children: ["backup", "data-mgmt"] },
-      { id: "t-set-dev", label: "أدوات المطور", children: ["settings-companies", "devtools"] },
-    ],
+    // S3-1 — قرار المالك: أقسام الشريط العلوي لوحدة الإعدادات حُذفت نهائيًا (كانت تكرر
+    // مجالات الكتالوج التسعة واحدًا لواحد وتربك المستخدم). مصدر التنقل الوحيد داخل
+    // الإعدادات هو الشريط الجانبي بمجالات الكتالوج (settings-catalog.ts على نمط Odoo).
+    // بنود children أعلاه تظل مقصدًا للروابط العميقة: view=settings بقيمة section
+    // القديمة (company/appearance/…) تتحول عبر resolveDomainFromLegacySection
+    // (LEGACY_SECTION_TO_DOMAIN) إلى المجال الصحيح، وشاشتا «المستخدمون» و«إدارة
+    // البيانات» تُفتحان من مربعَي الرابط داخل صفحة الإعدادات نفسها (users.management
+    // وdata.management)، و«أدوات المطور» من مجال المطور.
+    // top: [] مصفوفة فارغة صراحةً — ليست غيابًا: topSectionsFor لا تشتق أقسامًا
+    // افتراضية للمصفوفة الفارغة فالشريط يجف كليًا بلا أي قسم، وبنود الأبناء بلا
+    // قسم حاوي (topSectionIdForChild تعيد undefined) لأن لا شيء يُبرز في شريط محذوف.
+    top: [],
   },
 ];
 

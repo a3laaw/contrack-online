@@ -276,8 +276,10 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
               </div>
             )}
 
-            {/* منسدلة الوحدة الواحدة — الموبايل <900px (أهداف لمس ≥44px) */}
-            {current && !inDevConsole && (
+            {/* منسدلة الوحدة الواحدة — الموبايل <900px (أهداف لمس ≥44px)
+                S3-1: وحدة بلا أقسام علوية (الإعدادات — الشريط حُذف نهائيًا) بلا منسدلة
+                فارغة؛ التنقل داخلها من الشريط الجانبي بصفحة الإعدادات نفسها */}
+            {current && !inDevConsole && sections.length > 0 && (
               <div className="flex min-w-0 items-center min-[900px]:hidden">
                 <Dropdown
                   align="start"
