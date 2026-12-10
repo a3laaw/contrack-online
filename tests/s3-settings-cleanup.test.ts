@@ -43,30 +43,32 @@ describe("S3-1 المهمة 1 — شريط أقسام الإعدادات الق�
     expect(topSectionsFor(settingsModule, new Set())).toEqual([]);
   });
 
-  test("بقية الوحدات لم تُمس — شريط المحاسبة بأقسامه كما هو", () => {
+  test("بقية الوحدات لم تُمس سوى قسم «الإعدادات» الموثق — المحاسبة 7 أقسام (استثناء R1)", () => {
     const accounting = NAV_MODULES.find((m) => m.id === "accounting")!;
-    expect(topSectionsFor(accounting, new Set(accounting.children.map((c) => c.id))).length).toBe(6);
+    // R1 — كانت 6: قسم «الإعدادات» الجديد (لوحة مجال المحاسبة المنتقلة وقائمة
+    // «التهيئة» الفرعية) يرفع سقف أقسامها إلى 7 — الاستثناء الموثق الوحيد.
+    expect(topSectionsFor(accounting, new Set(accounting.children.map((c) => c.id))).length).toBe(7);
   });
 });
 
 describe("S3-1 المهمة 1 — الروابط العميقة القديمة تفتح مجالها الصحيح", () => {
-  test("كل بند شل في وحدة الإعدادات يحمل قسمًا قديمًا معروفًا في LEGACY_SECTION_TO_DOMAIN", () => {
+  test("بنود الشل الستة الباقية في وحدة الإعدادات تحمل أقسامًا قديمة معروفة في LEGACY_SECTION_TO_DOMAIN", () => {
     const settingsChildren = settingsModule.children.filter((c) => c.view === "settings");
-    // بنود view=settings الثمانية كلها بأقسامها القديمة (company/companies/appearance/security/visits/posting-rules/backup/developer)
-    expect(settingsChildren.length).toBe(8);
+    // R1: كانت 8 — بنودا «إعدادات الزيارات» و«قواعد الترحيل» انتقلا مع مجاليهما
+    // إلى وحدتيهما (العملاء حيث شاشات الزيارات والمحاسبة)، والستة الباقية كلها
+    // بأقسامها القديمة داخل «الإعدادات العامة».
+    expect(settingsChildren.length).toBe(6);
     for (const c of settingsChildren) {
       expect(LEGACY_SECTION_TO_DOMAIN[c.section!]).toBeDefined();
     }
   });
 
-  test("المربعات السبعة المذكورة بقرار المالك تفتح مجالها الصحيح للمدير", () => {
+  test("بنود الشل الباقية تفتح مجالها الصحيح للمدير — والمنقولة تُحلّ بمالكها الجديد", () => {
     // بند الشل ← قسمه القديم ← المجال الصحيح في الكتالوج
     const expectedByChildId: Record<string, string> = {
       "settings-company": "general", // بيانات الشركة
       "settings-printing": "general", // الطباعة والعرض
       "settings-security": "users", // الأمان وكلمة المرور
-      "visits-config": "operations", // إعدادات الزيارات
-      "posting-rules": "accounting", // قواعد الترحيل
       backup: "data", // النسخ الاحتياطي
     };
     for (const [childId, expected] of Object.entries(expectedByChildId)) {
@@ -74,6 +76,12 @@ describe("S3-1 المهمة 1 — الروابط العميقة القديمة �
       expect(child.section).toBeDefined();
       expect(resolveDomainFromLegacySection(child.section!, MANAGER)).toBe(expected);
     }
+    // R1 — البندان المنقولان لا بندي شل لهما في وحدة الإعدادات بعد اليوم،
+    // وروابطهما القديمة تظل تفتح مجاليهما الجديدين (لوحتيهما داخل وحدتيهما).
+    expect(settingsModule.children.find((c) => c.id === "visits-config")).toBeUndefined();
+    expect(settingsModule.children.find((c) => c.id === "posting-rules")).toBeUndefined();
+    expect(resolveDomainFromLegacySection("visits", MANAGER)).toBe("operations");
+    expect(resolveDomainFromLegacySection("posting-rules", MANAGER)).toBe("accounting");
   });
 
   test("أدوات المطور والشركات تفتح مجال المطور للمطور — والمدير محجوب منهما فيرجع لعام", () => {

@@ -86,16 +86,16 @@ describe("الكتالوج — المفاتيح والسمات", () => {
     ]);
   });
 
-  test("المجالات الفارغة حاليًا: الموارد البشرية والمخازن والمشتريات بلا مربعات — تعرض قريبًا ولا تُخفى", () => {
+  test("مجالا الموارد البشرية والمخازن والمشتريات مخفيان بخاصية hidden — لا يظهران لأي دور (R1)", () => {
+    // R1 — القرار المكتبي: Odoo لا يعرض وحدة غير مفعّلة — يبقيان في الكتالوج بخاصيتهما
+    const hr = SETTINGS_DOMAINS.find((d) => d.id === "hr")!;
+    const inv = SETTINGS_DOMAINS.find((d) => d.id === "inventory")!;
+    expect(hr.hidden).toBe(true);
+    expect(inv.hidden).toBe(true);
     for (const roles of [SECRETARY, MANAGER, DEVELOPER]) {
       const groups = visibleDomains(roles);
-      const hr = groups.find((g) => g.domain.id === "hr");
-      const inv = groups.find((g) => g.domain.id === "inventory");
-      expect(hr).toBeDefined();
-      expect(hr!.empty).toBe(true);
-      expect(hr!.boxes).toEqual([]);
-      expect(inv).toBeDefined();
-      expect(inv!.empty).toBe(true);
+      expect(groups.find((g) => g.domain.id === "hr")).toBeUndefined();
+      expect(groups.find((g) => g.domain.id === "inventory")).toBeUndefined();
     }
   });
 });
@@ -326,8 +326,9 @@ describe("الأدوار — السكرتير والمدير والمطور", ()
       "general.print-identity",
       "users.password",
     ]);
+    // R1 — مجالات صف «الإعدادات العامة» حصرًا: المنتقلة والمخفية خارج الشريط
     const domainIds = visibleDomains(SECRETARY).map((g) => g.domain.id);
-    expect(domainIds).toEqual(["general", "hr", "inventory", "users"]);
+    expect(domainIds).toEqual(["general", "users"]);
     expect(defaultDomain(SECRETARY)).toBe("general");
   });
 
@@ -339,14 +340,22 @@ describe("الأدوار — السكرتير والمدير والمطور", ()
     expect(keys).toContain("accounting.posting-rules");
     expect(keys).toContain("operations.visits");
     expect(keys).toContain("data.auto-backup");
+    // R1 — شريط «الإعدادات العامة»: مجالاتها الثلاثة المرئية للمدير (المحاسبة
+    // والعقود والعمليات داخل وحداتها والمخفيان خارج الشريطين كليهما)
     const domainIds = visibleDomains(MANAGER).map((g) => g.domain.id);
-    expect(domainIds).toEqual(["general", "accounting", "contracts", "hr", "inventory", "operations", "users", "data"]);
+    expect(domainIds).toEqual(["general", "users", "data"]);
     expect(defaultDomain(MANAGER)).toBe("general");
   });
 
-  test("المطور يرى كل المربعات والمجالات التسعة", () => {
+  test("المطور يرى كل المربعات ومجالات «الإعدادات العامة» الأربعة (R1)", () => {
     expect(visibleBoxes(DEVELOPER).map((b) => b.key)).toEqual(SETTINGS_BOXES.map((b) => b.key));
-    expect(visibleDomains(DEVELOPER)).toHaveLength(9);
+    // R1 — عام · المستخدمون · البيانات · المطور (كانت التسعة قبل توزيع الوحدات)
+    expect(visibleDomains(DEVELOPER).map((g) => g.domain.id)).toEqual([
+      "general",
+      "users",
+      "data",
+      "developer",
+    ]);
     expect(visibleBoxes(DEVELOPER).filter((b) => b.domain === "developer").map((b) => b.key)).toEqual([
       "developer.companies",
       "developer.tools",
