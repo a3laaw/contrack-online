@@ -18,7 +18,9 @@ import { describe, expect, test } from "bun:test";
 import { NAV_MODULES, topSectionsFor } from "@/components/contrack/nav-structure";
 import {
   LEGACY_SECTION_TO_DOMAIN,
+  SETTINGS_BOXES,
   resolveDomainFromLegacySection,
+  searchSettingsCatalog,
   type SettingsRoles,
 } from "@/components/contrack/settings/settings-catalog";
 
@@ -90,5 +92,28 @@ describe("S3-1 المهمة 1 — الروابط العميقة القديمة �
     expect(resolveDomainFromLegacySection("visits", SECRETARY)).toBe("general");
     expect(resolveDomainFromLegacySection("posting-rules", SECRETARY)).toBe("general");
     expect(resolveDomainFromLegacySection("backup", SECRETARY)).toBe("general");
+  });
+});
+
+describe("S3-1 المهمة 2 — مربع «خيارات الطباعة والعرض» الميت محذوف من الكتالوج", () => {
+  test("لا مربع general.print-options في الكتالوج ولا مربع بهذا العنوان ولا كلماته الميتة", () => {
+    expect(SETTINGS_BOXES.find((b) => b.key === "general.print-options")).toBeUndefined();
+    expect(SETTINGS_BOXES.find((b) => b.title === "خيارات الطباعة والعرض")).toBeUndefined();
+    // البحث لا يعيد المربع المحذوف لأي دور مهما كانت كلماته
+    for (const roles of [SECRETARY, MANAGER, DEVELOPER]) {
+      for (const q of ["الوضع السريع", "توفير الحبر", "الاقتصادي"]) {
+        const keys = searchSettingsCatalog(q, roles).flatMap((g) => g.hits.map((h) => h.box.key));
+        expect(keys).not.toContain("general.print-options");
+      }
+    }
+  });
+
+  test("مربع «هوية المطبوعات» يبقى كما هو حرفيًا — لمسه لاحقًا قرار مالك", () => {
+    const box = SETTINGS_BOXES.find((b) => b.key === "general.print-identity")!;
+    expect(box.domain).toBe("general");
+    expect(box.section).toBe("الطباعة والعرض");
+    expect(box.title).toBe("هوية المطبوعات: الهيدر والفوتر والختم");
+    expect(box.roles).toBe("all");
+    expect(box.legacySection).toBe("appearance");
   });
 });

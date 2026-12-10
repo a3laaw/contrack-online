@@ -240,7 +240,8 @@ describe("التطبيع العربي والبحث", () => {
     expect(searchSettingsCatalog("الشركات", SECRETARY)).toEqual([]);
     expect(searchSettingsCatalog("قواعد الترحيل", SECRETARY)).toEqual([]);
     const keys = searchSettingsCatalog("الطباعة", SECRETARY).flatMap((g) => g.hits.map((h) => h.box.key));
-    expect(keys).toContain("general.print-options");
+    // S3-1: مربع general.print-options الميت حُذف — «الطباعة» تجد مربع هوية المطبوعات الباقي
+    expect(keys).toContain("general.print-identity");
   });
 
   test("matchRange يعيد حدودًا على المحارف الأصلية مع التشكيل والتطويل", () => {
@@ -320,10 +321,9 @@ describe("تطبيع أداة التعريف «ال» — S1-تتمة", () => {
 // ==================== 4) الأدوار الثلاثة كما هي حرفيًا ====================
 
 describe("الأدوار — السكرتير والمدير والمطور", () => {
-  test("السكرتير يرى الطباعة والعرض وكلمة المرور فقط", () => {
+  test("السكرتير يرى الطباعة والعرض وكلمة المرور فقط (S3-1: مربع خيارات الطباعة الميت حُذف)", () => {
     expect(visibleBoxes(SECRETARY).map((b) => b.key)).toEqual([
       "general.print-identity",
-      "general.print-options",
       "users.password",
     ]);
     const domainIds = visibleDomains(SECRETARY).map((g) => g.domain.id);
@@ -333,7 +333,7 @@ describe("الأدوار — السكرتير والمدير والمطور", ()
 
   test("المدير يرى كل شيء بلا الشركات وأدوات المطور (Task 97)", () => {
     const keys = visibleBoxes(MANAGER).map((b) => b.key);
-    expect(keys).toHaveLength(12);
+    expect(keys).toHaveLength(11); // S3-1: كانت 12 — مربع general.print-options الميت حُذف
     expect(keys.every((k) => !k.startsWith("developer."))).toBe(true);
     expect(keys).toContain("general.company-identity");
     expect(keys).toContain("accounting.posting-rules");
