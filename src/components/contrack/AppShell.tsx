@@ -149,14 +149,16 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
   }, [appsOpen]);
 
   // منسدلة الموبايل الواحدة — كل أقسام الوحدة مجموعات بفواصل (بلا ترويسات)
+  // R1 — بنود placeholder تُعرض معلَّمة بوصلهها ومعطلة عن الفتح
   const mobileGroups = React.useMemo<DropdownGroupDef[]>(
     () =>
       sections.map((s) => ({
         key: s.section.id,
         items: s.children.map((c) => ({
           key: c.id,
-          label: c.label,
+          label: c.placeholder ? `${c.label} — ${c.placeholder}` : c.label,
           icon: c.icon,
+          disabled: !!c.placeholder,
           onSelect: () => pick(c),
         })),
       })),
@@ -170,6 +172,18 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
         const isOpen = openSection === s.section.id;
         if (s.children.length === 1) {
           const child = s.children[0];
+          // R1 — placeholder كقسم مباشر لا يحدث اليوم: يُعرض نصًا معطلًا بلا فتح
+          if (child.placeholder) {
+            return (
+              <span
+                key={s.section.id}
+                title={child.placeholder}
+                className="flex items-center whitespace-nowrap px-2.5 text-[13px] text-muted-foreground/60"
+              >
+                {s.section.label ?? child.label}
+              </span>
+            );
+          }
           return (
             <button
               key={s.section.id}
@@ -214,7 +228,13 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
             )}
             groups={topSectionItemGroups(s.children).map((kids, gi) => ({
               key: `${s.section.id}-${gi}`,
-              items: kids.map((c) => ({ key: c.id, label: c.label, onSelect: () => pick(c) })),
+              items: kids.map((c) => ({
+                key: c.id,
+                // R1 — بند placeholder معلَّم بوصله ومعطل عن الفتح (قائمة «التهيئة»)
+                label: c.placeholder ? `${c.label} — ${c.placeholder}` : c.label,
+                disabled: !!c.placeholder,
+                onSelect: () => pick(c),
+              })),
             }))}
           />
         );

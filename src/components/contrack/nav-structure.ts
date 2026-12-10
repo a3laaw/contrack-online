@@ -131,6 +131,11 @@ export interface NavChild {
   perm?: string;
   /** ترويسة مجموعة داخل القائمة الجانبية — تُعرض قبل البند أول مرة يتغير فيها (Task 114) */
   groupLabel?: string;
+  /**
+   * بند placeholder معلَّم — يُعرض في القائمة معلَّمًا بوصله ومعطَّلًا عن الفتح
+   * حتى تجهز جولته (R2 التوطين) — قائمة «التهيئة» داخل المحاسبة (R1).
+   */
+  placeholder?: string;
 }
 
 /**
@@ -397,6 +402,17 @@ export const NAV_MODULES: NavModule[] = [
       // «المحاسبة» المنتقل من صفحة الإعدادات (الإعدادات المالية + أساليب الدفع +
       // قواعد الترحيل) يفتح لوحته من هنا — وقائمة «التهيئة» الفرعية تُضاف في خطوتها.
       { id: "acc-settings", label: "إعدادات المحاسبة", icon: SettingsIcon, view: "settings", section: "accounting", adminOnly: true },
+      // R1 — قائمة «التهيئة» الفرعية (Accounting → Configuration) داخل منسدل
+      // «الإعدادات» بفاصل مجموعة groupLabel: روابط لشاشات قائمة بلا شاشات جديدة
+      // (دليل الحسابات · القيود اليومية) وبنود placeholder معلَّمة «تُفعّل في جولة
+      // التوطين» — تثبيت هيكل Odoo (CoA → Journals → Taxes → Fiscal Positions)
+      // وتسلسل الأرقام بلا أي وظيفة جديدة.
+      { id: "cfg-chart-of-accounts", label: "دليل الحسابات", icon: BookText, view: "chart-of-accounts", perm: "screen_chart_of_accounts", groupLabel: "التهيئة" },
+      { id: "cfg-journals", label: "القيود اليومية", icon: ScrollText, view: "journal-entries", perm: "screen_journal_entries", groupLabel: "التهيئة" },
+      // placeholders: view شكلي يمرر النمط فحسب — البند معطل في القائمة ولا يُفتح (placeholder)
+      { id: "cfg-taxes", label: "الضرائب", icon: Receipt, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
+      { id: "cfg-fiscal-positions", label: "الأوضاع الضريبية", icon: Scale, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
+      { id: "cfg-sequences", label: "تسلسل الأرقام", icon: ListChecks, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
     ],
     // الجلسة 15 — 16 بندًا ← 6 أقسام (أسوأ حالة أثقل وحدة — تبقى الشريط ثابت العرض)
     // R1 — الاستثناء الموثق للسقف: المحاسبة 7 أقسام (كانت 6) — قسم «الإعدادات»
@@ -408,7 +424,9 @@ export const NAV_MODULES: NavModule[] = [
       { id: "t-acc-ledger", label: "الأستاذ والقوائم", children: ["ledger", "financial-statements", "bank-recon", "zakat-xbrl", "fiscal-close"] },
       { id: "t-acc-custody", label: "العُهد والكشوف", children: ["statement", "custody", "advances", "claims"] },
       { id: "t-acc-billing", label: "الفوترة والبوابة", children: ["invoices", "gateway", "other-company"] },
-      { id: "t-acc-settings", label: "الإعدادات", children: ["acc-settings"] },
+      // R1 — «الإعدادات» + قائمة «التهيئة» الفرعية بمجموعتها (فاصل groupLabel):
+      // إعدادات الوحدة ثم روابط التهيئة وplaceholdersها بالترتيب
+      { id: "t-acc-settings", label: "الإعدادات", children: ["acc-settings", "cfg-chart-of-accounts", "cfg-journals", "cfg-taxes", "cfg-fiscal-positions", "cfg-sequences"] },
     ],
   },
   {
@@ -523,7 +541,7 @@ export const NAV_MODULES: NavModule[] = [
   },
 ];
 
-/** البند النشط الافتراضي لكل وحدة (أول بند مرئي) */
+/** البند النشط الافتراضي لكل وحدة (أول بند مرئي — placeholders معطلة لا تُفتتَح أصلًا) */
 export function firstChildId(
   module: NavModule,
   isAdmin: boolean,
@@ -532,6 +550,7 @@ export function firstChildId(
 ): string | undefined {
   const visible = module.children.filter(
     (c) =>
+      !c.placeholder &&
       (!c.adminOnly || isAdmin) &&
       (!c.developerOnly || isDeveloper) &&
       (!c.flag || flagOn(c.flag))
