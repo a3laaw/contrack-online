@@ -609,14 +609,14 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                         items={[
                           ...(r.status === "مسودة"
                             ? [
-                                { label: "تعديل", icon: Pencil, onSelect: () => openEdit(r) },
+                                { key: "edit", label: "تعديل", icon: Pencil, onSelect: () => openEdit(r) },
                                 {
-                                  label: "تقديم",
+                                  key: "submit", label: "تقديم",
                                   icon: Send,
                                   onSelect: () => transitionMutation.mutate({ id: r.id, action: "submit" }),
                                 },
                                 {
-                                  label: "إلغاء (بسبب)",
+                                  key: "cancel", label: "إلغاء (بسبب)",
                                   icon: Ban,
                                   onSelect: () => {
                                     setReasonText("");
@@ -624,7 +624,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                                   },
                                 },
                                 {
-                                  label: "حذف المسودة",
+                                  key: "delete", label: "حذف المسودة",
                                   icon: Trash2,
                                   onSelect: () => deleteMutation.mutate(r.id),
                                 },
@@ -633,12 +633,12 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                           ...(r.status === "مقدّم"
                             ? [
                                 {
-                                  label: "اعتماد",
+                                  key: "approve", label: "اعتماد",
                                   icon: CheckCircle2,
                                   onSelect: () => transitionMutation.mutate({ id: r.id, action: "approve" }),
                                 },
                                 {
-                                  label: "رفض (بسبب)",
+                                  key: "reject", label: "رفض (بسبب)",
                                   icon: XCircle,
                                   onSelect: () => {
                                     setReasonText("");
@@ -646,7 +646,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                                   },
                                 },
                                 {
-                                  label: "إلغاء (بسبب)",
+                                  key: "cancel", label: "إلغاء (بسبب)",
                                   icon: Ban,
                                   onSelect: () => {
                                     setReasonText("");
@@ -659,7 +659,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                             ? [
                                 // جولة 10 R10-2 — RFQ من طلب معتمد (أسطره تُملأ آليًا)
                                 {
-                                  label: "إنشاء طلب عروض",
+                                  key: "create-rfq", label: "إنشاء طلب عروض",
                                   icon: FileSpreadsheet,
                                   onSelect: () => {
                                     setRfqSupplierIds([]);
@@ -667,7 +667,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                                   },
                                 },
                                 {
-                                  label: "إلغاء (بسبب)",
+                                  key: "cancel", label: "إلغاء (بسبب)",
                                   icon: Ban,
                                   onSelect: () => {
                                     setReasonText("");
@@ -677,7 +677,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                               ]
                             : []),
                           // جولة 10 R10-2 — فتح شبكة التسعير لأي RFQ مرتبط بالطلب
-                          ...(r.rfqs ?? []).map((f) => ({
+                          ...(r.rfqs ?? []).map((f) => ({ key: `rfq-${f.id}`,
                             label:
                               f.status === "مفتوح" || f.status === "مُسعَّر"
                                 ? `تسعير ${f.rfqNumber}`
@@ -688,7 +688,7 @@ export function PurchaseRequestsSection({ user, onAuthError }: { user: User; onA
                           ...(targets.length === 0
                             ? [
                                 {
-                                  label: "لا إجراءات — حالة نهائية",
+                                  key: "no-actions", label: "لا إجراءات — حالة نهائية",
                                   icon: FileText,
                                   onSelect: () => undefined,
                                 },
