@@ -20,6 +20,7 @@ import type { StatementTarget, User, ViewName, ProjectsSection } from "./contrac
 import { isManagerRole } from "./contrack-types";
 import type { NavChild } from "./nav-structure";
 import { NAV_MODULES } from "./nav-structure";
+import { LEGACY_SECTION_TO_DOMAIN } from "./settings/settings-catalog";
 import { NAVIGATE_DENIED_MSG, canOpenView, isChildVisible, permAllows, type PermsMap } from "./nav-perms";
 import { useToast } from "@/hooks/use-toast";
 import { DueItemsView } from "./DueItemsView";
@@ -191,8 +192,17 @@ function AppRoot() {
       : view === "reports"
         ? `report-${reportsKey}`
         : view === "settings"
-        ? (NAV_MODULES.flatMap((m) => m.children).find((c) => c.view === "settings" && c.section === settingsSection)?.id ??
-          "settings-printing")
+        ? // R1 — قسم الشل يُحل بمالكه: أقسام «الإعدادات» الجديدة داخل الوحدات بقيم
+          // معرفات المجالات (accounting/contracts/operations)، وروابط الأقسام القديمة
+          // (visits/posting-rules/…) تُحوَّل عبر LEGACY_SECTION_TO_DOMAIN إلى لوحة
+          // مجالها داخل الوحدة المالكة فيتميَّز قسم شريطها الصحيح.
+          (NAV_MODULES.flatMap((m) => m.children).find((c) => c.view === "settings" && c.section === settingsSection)?.id ??
+            (LEGACY_SECTION_TO_DOMAIN[settingsSection]
+              ? NAV_MODULES.flatMap((m) => m.children).find(
+                  (c) => c.view === "settings" && c.section === LEGACY_SECTION_TO_DOMAIN[settingsSection]
+                )?.id
+              : undefined) ??
+            "settings-printing")
         : view === "consulting"
         ? (NAV_MODULES.flatMap((m) => m.children).find((c) => c.view === "consulting" && c.section === consultingSection)?.id ??
           "consulting-team")

@@ -194,14 +194,19 @@ export const NAV_MODULES: NavModule[] = [
       { id: "visits", label: "جدول الزيارات", icon: CalendarDays, view: "visits", flag: "visits", perm: "screen_visits" },
       { id: "comments", label: "التعليقات", icon: MessageSquareText, view: "comments", flag: "comments", perm: "screen_customers" },
       { id: "followup", label: "المتابعة", icon: ClipboardList, view: "followup", flag: "followup", perm: "screen_followup" },
+      // R1 — قسم «الإعدادات» داخل وحدة العملاء حيث شاشات الزيارات (Odoo per-app settings):
+      // مجال «العمليات» المنتقل من صفحة الإعدادات (جدول الزيارات: ساعات العمل والأعمدة)
+      { id: "operations-settings", label: "الإعدادات", icon: SettingsIcon, view: "settings", section: "operations", adminOnly: true },
     ],
     // الجلسة 15 — أقسام الشريط العلوي: «المهام المستحقة» أول بند في قائمة المهام
+    // R1 — القسم السادس: «الإعدادات» للعمليات المنتقلة (عند السقف 6 بالضبط)
     top: [
       { id: "t-clients-home", children: ["dashboard"] },
       { id: "t-clients-customers", label: "العملاء", children: ["customers"] },
       { id: "t-clients-forms", children: ["forms"] },
       { id: "t-clients-tasks", label: "المهام والزيارات", children: ["due", "tasks", "visits"] },
       { id: "t-clients-followup", label: "المتابعة والتعليقات", children: ["comments", "followup"] },
+      { id: "t-clients-settings", label: "الإعدادات", children: ["operations-settings"] },
     ],
   },
   {
@@ -217,6 +222,9 @@ export const NAV_MODULES: NavModule[] = [
       // لوحة «أين وصلنا» — ربط العقود بمراحل العمل وموقع التقدم (قرار المالك 2026-11)
       { id: "contract-progress", label: "أين وصلنا", icon: Milestone, view: "contract-progress", perm: "screen_customers" },
       { id: "contract-groups", label: "مجموعات العقود", icon: Layers, view: "contract-groups", perm: "screen_customers" },
+      // R1 — قسم «الإعدادات» داخل وحدة العقود (Odoo per-app settings): مجال
+      // «العقود والمقاولات» المنتقل من صفحة الإعدادات (عتبات لوحة قيادة المشروع EVM)
+      { id: "qc-settings", label: "الإعدادات", icon: SettingsIcon, view: "settings", section: "contracts", adminOnly: true },
     ],
   },
   {
@@ -385,8 +393,14 @@ export const NAV_MODULES: NavModule[] = [
       { id: "other-company", label: "الشركة الأخرى", icon: Building2, view: "other-company", perm: "screen_other_company" },
       { id: "claims", label: "المطالبات المالية", icon: ReceiptText, view: "claims", perm: "screen_claims" },
       { id: "invoices", label: "الفواتير", icon: FileStack, view: "invoices", flag: "invoices", perm: "screen_invoices" },
+      // R1 — قسم «الإعدادات» داخل وحدة المحاسبة (Odoo per-app settings): مجال
+      // «المحاسبة» المنتقل من صفحة الإعدادات (الإعدادات المالية + أساليب الدفع +
+      // قواعد الترحيل) يفتح لوحته من هنا — وقائمة «التهيئة» الفرعية تُضاف في خطوتها.
+      { id: "acc-settings", label: "إعدادات المحاسبة", icon: SettingsIcon, view: "settings", section: "accounting", adminOnly: true },
     ],
     // الجلسة 15 — 16 بندًا ← 6 أقسام (أسوأ حالة أثقل وحدة — تبقى الشريط ثابت العرض)
+    // R1 — الاستثناء الموثق للسقف: المحاسبة 7 أقسام (كانت 6) — قسم «الإعدادات»
+    // الجديد بقرار المالك (قسم إعدادات داخل كل وحدة على نمط Odoo).
     top: [
       { id: "t-acc-coa", children: ["chart-of-accounts"] },
       { id: "t-acc-journal", label: "القيود", children: ["journal-entries"] },
@@ -394,6 +408,7 @@ export const NAV_MODULES: NavModule[] = [
       { id: "t-acc-ledger", label: "الأستاذ والقوائم", children: ["ledger", "financial-statements", "bank-recon", "zakat-xbrl", "fiscal-close"] },
       { id: "t-acc-custody", label: "العُهد والكشوف", children: ["statement", "custody", "advances", "claims"] },
       { id: "t-acc-billing", label: "الفوترة والبوابة", children: ["invoices", "gateway", "other-company"] },
+      { id: "t-acc-settings", label: "الإعدادات", children: ["acc-settings"] },
     ],
   },
   {
@@ -463,8 +478,15 @@ export const NAV_MODULES: NavModule[] = [
     ],
   },
   {
+    // R1 — «الإعدادات العامة»: الوحدة المتبقية بعد توزيع مجالات الوحدات على
+    // وحداتها (Odoo per-app settings) — مجالاتها: عام (بيانات الشركة + هوية
+    // المطبوعات) · المستخدمون · البيانات · المطور، وكلها داخل صفحة الإعدادات نفسها
+    // بشريطها الجانبي (settings-catalog.ts). بنود «إعدادات الزيارات» (visits-config)
+    // و«قواعد الترحيل» (posting-rules) انتقلا مع مجاليهما إلى وحدة العملاء حيث
+    // شاشات الزيارات وإلى وحدة المحاسبة، وروابطهما القديمة (section=visits /
+    // posting-rules) تظل تعمل عبر LEGACY_SECTION_TO_DOMAIN وتفتح لوحتهما الجديدة.
     id: "settings",
-    label: "الإعدادات",
+    label: "الإعدادات العامة",
     icon: SettingsIcon,
     // الجلسة 14 — قرار المالك «احنا عندنا قواعد للقائمه الجانبيه»: القائمة الجانبية
     // هي الملاحّ الوحيد داخل الإعدادات — شريط التبويبات الأفقي (مرآة المكتبي القديمة
@@ -479,8 +501,6 @@ export const NAV_MODULES: NavModule[] = [
       { id: "settings-printing", label: "الطباعة والعرض", icon: FileText, view: "settings", section: "appearance", perm: "screen_settings" },
       { id: "settings-security", label: "الأمان وكلمة المرور", icon: ShieldCheck, view: "settings", section: "security", perm: "screen_settings" },
       { id: "users", label: "المستخدمون والصلاحيات", icon: UserCog, view: "users", adminOnly: true },
-      { id: "visits-config", label: "إعدادات الزيارات", icon: CalendarDays, view: "settings", section: "visits", adminOnly: true },
-      { id: "posting-rules", label: "قواعد الترحيل", icon: ListChecks, view: "settings", section: "posting-rules", adminOnly: true },
       // إعداد النسخ الاحتياطي الآلي — مرآة settings.py _tab_backup داخل الإعدادات (الجلسة 14)
       { id: "backup", label: "النسخ الاحتياطي", icon: DatabaseBackup, view: "settings", section: "backup", adminOnly: true, flag: "full_backup" },
       // شاشة إدارة البيانات — سجل التدقيق والنسخ والمحو بتاباتها الداخلية (حوكمة النظام)
@@ -517,6 +537,11 @@ export function firstChildId(
       (!c.flag || flagOn(c.flag))
   );
   return visible[0]?.id;
+}
+
+/** تسمية وحدة الشل بمعرفها — لعناوين لوحات الإعدادات المنتقلة وشارات البحث الموحد (R1) */
+export function navModuleLabel(id: string): string {
+  return NAV_MODULES.find((m) => m.id === id)?.label ?? id;
 }
 
 /** إيجاد الوحدة الحاوية لبند نشط */

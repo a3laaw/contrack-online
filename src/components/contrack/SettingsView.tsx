@@ -1,16 +1,21 @@
 "use client";
 
 /**
- * شاشة الإعدادات — الجولة S1: هيكل Odoo + نقل الإعدادات الحالية بلا تغيير.
- *   - الشريط الجانبي (يمين RTL) بالمجالات التسعة من الكتالوج؛ المجالات الفارغة
- *     (الموارد البشرية · المخازن والمشتريات) تعرض «قريبًا» بوصف ولا تُخفى.
- *   - خانة بحث في الأعلى تطابق العنوان والوصف والكلمات المفتاحية عبر كل المجالات،
- *     تُخفي غير المطابق وتظلل المطابق متجاهلة التشكيل والهمزات (settings-catalog.ts).
+ * شاشة الإعدادات — الجولة R1: التوزيع على نمط Odoo طبق الأصل (هيكل فقط بلا حفظ ولا schema).
+ *   - صف «الإعدادات العامة» (وحدة settings): الشريط الجانبي (يمين RTL) بمجالاته
+ *     الأربعة (عام · المستخدمون · البيانات · المطور)؛ المجالان غير الجاهزين
+ *     (الموارد البشرية · المخازن والمشتريات) مخفيان بخاصية hidden حتى تجهزا.
+ *   - لوحات الوحدات المنتقلة: المجال ذو الوحدة المالكة (المحاسبة/العقود والمقاولات/
+ *     العمليات) يُعرض لوحته وحدها كقسم «الإعدادات» داخل شريط وحدته — بلا شريط
+ *     جانبي ولا بحث، ببنية الأقسام نفسها.
+ *   - خانة البحث في رأس صف «الإعدادات العامة» تطابق العنوان والوصف والكلمات
+ *     المفتاحية متجاهلة التشكيل والهمزات (settings-catalog.ts).
  *   - شريط حفظ/تجاهل ثابت أسفل الصفحة: الحفظ دفعة واحدة بتجميع الحقول المتغيرة
  *     فقط عبر /api/settings (settings-diff.ts) وتعطيل الحفظ بلا تغيير، وتنبيه
  *     الخروج بتغيير غير محفوظ (beforeunload + حارس تنقل الشل onDirtyChange).
  *   - الروابط المباشرة القديمة (initialSection من الشل) تظل تعمل وتحوّل للمكان
- *     الجديد عبر resolveDomainFromLegacySection.
+ *     الجديد عبر resolveDomainFromLegacySection — وقيمة section قد تكون معرف مجال
+ *     صريح (accounting/contracts/operations) لأقسام الوحدات الجديدة.
  * كل الأسلاك القائمة محفوظة حرفيًا: /api/settings (الحفظ الدفعي بنفس شكل
  * الـpayload حقليًا) · /api/payment-methods · /api/visits/* · /api/posting-rules ·
  * /api/auth/credentials · /api/feature-flags — الجرد الحرفي في
@@ -31,6 +36,8 @@ import {
   type SettingsBoxDef,
   type SettingsDomainId,
   type SettingsRoles,
+  SETTINGS_DOMAINS,
+  moduleSettingsPanel,
   resolveDomainFromLegacySection,
   searchSettingsCatalog,
   visibleDomains,
@@ -43,6 +50,7 @@ import {
   SettingsSearchResults,
   SettingsSidebar,
 } from "./settings/settings-parts";
+import { navModuleLabel } from "./nav-structure";
 import { CompanyIdentityCard, EvmThresholdsCard, FinancialSettingsCard, PaymentMethodsCard } from "./settings/company-tab";
 import { PrintIdentityCard } from "./settings/appearance-tab";
 import { AutoBackupCard } from "./settings/backup-tab";
@@ -91,6 +99,17 @@ export function SettingsView({
     setDomain(resolveDomainFromLegacySection(initialSection, roles));
   }, [initialSection, roles]);
 
+  // R1 — وضع لوحة الوحدة: المجال النشط ذو وحدة مالكة (المحاسبة/العقود/العمليات)
+  // يُعرض لوحته وحدها كقسم «الإعدادات» داخل وحدته — بلا شريط جانبي ولا بحث،
+  // والمجالات العامة تبقى صف «الإعدادات العامة» بشريطها الجانبي كاملًا.
+  const domainDef = React.useMemo(() => SETTINGS_DOMAINS.find((d) => d.id === domain) ?? null, [domain]);
+  const ownerModule = domainDef?.ownerModule ?? null;
+  const modulePanel = React.useMemo(
+    () => (ownerModule ? moduleSettingsPanel(domain, roles) : null),
+    [ownerModule, domain, roles]
+  );
+  const isModulePanel = !!ownerModule && !!modulePanel;
+
   const [query, setQuery] = React.useState("");
   const searching = query.trim().length > 0;
   const searchGroups = React.useMemo(() => searchSettingsCatalog(query, roles), [query, roles]);
@@ -102,13 +121,15 @@ export function SettingsView({
   }, [searchGroups]);
 
   const activeGroup = groups.find((g) => g.domain.id === domain) ?? groups[0] ?? null;
+  // المجموعة المعروضة: لوحة الوحدة المنتقلة أو مجال صف الإعدادات العامة
+  const shownGroup = isModulePanel ? modulePanel : activeGroup;
 
   // أقسام المجال النشط — تجميع المربعات حسب section بترتيب الكتالوج
   const activeSections = React.useMemo(() => {
-    if (!activeGroup) return [];
+    if (!shownGroup) return [];
     const order: string[] = [];
     const map = new Map<string, SettingsBoxDef[]>();
-    for (const b of activeGroup.boxes) {
+    for (const b of shownGroup.boxes) {
       if (!map.has(b.section)) {
         map.set(b.section, []);
         order.push(b.section);
@@ -116,7 +137,7 @@ export function SettingsView({
       map.get(b.section)!.push(b);
     }
     return order.map((title) => ({ title, boxes: map.get(title)! }));
-  }, [activeGroup]);
+  }, [shownGroup]);
 
   // ===== نموذج /api/settings — نفس المسار والاستعلام كما كان حرفيًا =====
   const settingsQuery = useQuery<SettingsResponse>({
@@ -232,17 +253,43 @@ export function SettingsView({
 
   return (
     <div className="space-y-4 pb-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-bold whitespace-nowrap">الإعدادات</h1>
-        <span className="hidden xl:inline text-xs text-muted-foreground">
-          مجالات على نمط Odoo — البحث بالأعلى والحفظ الدفعي بالشريط الثابت؛ جدول الزيارات والترحيل ببنية الشاشات نفسها
-        </span>
-      </div>
+      {isModulePanel && modulePanel ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-bold whitespace-nowrap">إعدادات {modulePanel.domain.label}</h1>
+          <span className="hidden xl:inline text-xs text-muted-foreground">
+            قسم «الإعدادات» داخل وحدة {navModuleLabel(ownerModule!)} على نمط Odoo — والحفظ الدفعي بالشريط الثابت
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-bold whitespace-nowrap">الإعدادات العامة</h1>
+          <span className="hidden xl:inline text-xs text-muted-foreground">
+            مجالات على نمط Odoo — البحث بالأعلى والحفظ الدفعي بالشريط الثابت؛ جدول الزيارات والترحيل ببنية الشاشات نفسها
+          </span>
+        </div>
+      )}
 
-      <SettingsSearchBar query={query} onQueryChange={setQuery} resultCount={searchCount} />
+      {/* البحث في الإعدادات — رأس صف «الإعدادات العامة» وحده؛ لوحات الوحدات بلا بحث */}
+      {!isModulePanel && <SettingsSearchBar query={query} onQueryChange={setQuery} resultCount={searchCount} />}
 
-      {searching ? (
+      {!isModulePanel && searching ? (
         <SettingsSearchResults groups={searchGroups} query={query} onOpenLink={openLink} />
+      ) : isModulePanel && modulePanel ? (
+        // لوحة الوحدة المنتقلة — أقسام مجالها بترتيب الكتالوج وبنيتها نفسها
+        <div className="space-y-5">
+          {activeSections.map((s) => (
+            <div key={s.title} className="space-y-2.5">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{s.title}</h2>
+              <div className="space-y-3">
+                {s.boxes.map((box) => (
+                  <SettingsBoxShell key={box.key} box={box} onOpenLink={openLink}>
+                    {renderBoxContent(box)}
+                  </SettingsBoxShell>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           {/* الشريط الجانبي يمين RTL — أول عنصر في flex-row داخل dir=rtl */}

@@ -15,8 +15,17 @@
  *   السكرتير ⇒ الطباعة والعرض + كلمة المرور فقط.
  *   المدير   ⇒ كل المجالات بلا «الشركات» وأدوات المطور (Task 97).
  *   المطور   ⇒ كل شيء (is_admin يشمل المطور + الشركات وأدوات المطور).
- * المجالات الفارغة حاليًا (الموارد البشرية · المخازن والمشتريات) تعرض «قريبًا»
- * بوصف ولا تُخفى.
+ *
+ * الجولة R1 — التوزيع على نمط Odoo طبق الأصل (per-app settings — هيكل فقط بلا حفظ ولا schema):
+ *   • كل مجال له وحدة مالكة (ownerModule): إعدادات المحاسبة داخل وحدة المحاسبة،
+ *     «العقود والمقاولات» داخل وحدة العقود وعروض الأسعار (qc)، «العمليات» داخل وحدة
+ *     العملاء حيث شاشات الزيارات — وكلها تُعرض كقسم «الإعدادات» في شريط وحدتها.
+ *   • «الإعدادات العامة» (وحدة settings) تحتفظ بمجالات: عام · المستخدمون · البيانات · المطور.
+ *   • مجالا «الموارد البشرية» و«المخازن والمشتريات» مخفيان بخاصية hidden حتى تجهزا
+ *     (Odoo لا يعرض وحدة غير مفعّلة) — لا يظهران في أي شريط ولا نتائج بحث لأي دور.
+ *   • الروابط العميقة القديمة (LEGACY_SECTION_TO_DOMAIN) تظل تعمل وتحوّل للمكان الجديد
+ *     داخل الوحدة المالكة، ومعرفات المجالات الصريحة (accounting/contracts/operations)
+ *     تُقبل هي الأخرى لأقسام الوحدات الجديدة.
  */
 
 // ==================== المجالات ====================
@@ -32,23 +41,37 @@ export type SettingsDomainId =
   | "data"
   | "developer";
 
+/** معرفات وحدات الشل المالكة للمجالات المنتقلة — R1 (موافقة ModuleId في nav-structure) */
+export type SettingsOwnerModuleId = "accounting" | "qc" | "clients";
+
 export interface SettingsDomainDef {
   id: SettingsDomainId;
   label: string;
   description: string;
+  /**
+   * الوحدة المالكة للمجال على نمط Odoo (R1) — لوحته تُعرض كقسم «الإعدادات»
+   * داخل شريط وحدتها؛ null = مجال صفحة «الإعدادات العامة» (وحدة settings).
+   */
+  ownerModule: SettingsOwnerModuleId | null;
+  /**
+   * مجال مخفي تمامًا من الشريط الجانبي ومن البحث حتى تجهز وحدته (R1 — Odoo لا يعرض
+   * وحدة غير مفعّلة) — يبقى في الكتالوج بخاصيته حتى يُفعَّل لاحقًا.
+   */
+  hidden?: boolean;
 }
 
-/** المجالات التسعة بترتيب العرض — الفارغة تبقى في القائمة بشارة «قريبًا» */
+/** المجالات التسعة بترتيب العرض — المخفيان (hr · inventory) في الكود ولا يُعرَضان */
 export const SETTINGS_DOMAINS: SettingsDomainDef[] = [
-  { id: "general", label: "عام", description: "هوية الشركة والطباعة والعرض" },
-  { id: "accounting", label: "المحاسبة", description: "الإعدادات المالية وأساليب الدفع وقواعد الترحيل" },
-  { id: "contracts", label: "العقود والمقاولات", description: "عتبات المتابعة والتنبيهات" },
-  { id: "hr", label: "الموارد البشرية", description: "الدوام والحضور والإجازات — قريبًا" },
-  { id: "inventory", label: "المخازن والمشتريات", description: "المخازن وعروض الأسعار والشراء — قريبًا" },
-  { id: "operations", label: "العمليات", description: "جدول الزيارات وإعدادات الميدان" },
-  { id: "users", label: "المستخدمون", description: "الأمان وكلمة المرور والصلاحيات" },
-  { id: "data", label: "البيانات", description: "النسخ الاحتياطي وإدارة البيانات" },
-  { id: "developer", label: "المطور", description: "الشركات وأدوات المطور" },
+  { id: "general", label: "عام", description: "هوية الشركة والطباعة والعرض", ownerModule: null },
+  { id: "accounting", label: "المحاسبة", description: "الإعدادات المالية وأساليب الدفع وقواعد الترحيل", ownerModule: "accounting" },
+  { id: "contracts", label: "العقود والمقاولات", description: "عتبات المتابعة والتنبيهات", ownerModule: "qc" },
+  { id: "hr", label: "الموارد البشرية", description: "الدوام والحضور والإجازات — قريبًا", ownerModule: null, hidden: true },
+  { id: "inventory", label: "المخازن والمشتريات", description: "المخازن وعروض الأسعار والشراء — قريبًا", ownerModule: null, hidden: true },
+  // العمليات تُعرض داخل وحدة العملاء حيث شاشات الزيارات (جدول الزيارات view=visits) — R1
+  { id: "operations", label: "العمليات", description: "جدول الزيارات وإعدادات الميدان", ownerModule: "clients" },
+  { id: "users", label: "المستخدمون", description: "الأمان وكلمة المرور والصلاحيات", ownerModule: null },
+  { id: "data", label: "البيانات", description: "النسخ الاحتياطي وإدارة البيانات", ownerModule: null },
+  { id: "developer", label: "المطور", description: "الشركات وأدوات المطور", ownerModule: null },
 ];
 
 // ==================== المربعات ====================
@@ -285,17 +308,30 @@ export interface VisibleDomainGroup {
   empty: boolean;
 }
 
+/** تعريفات مجالات صفحة «الإعدادات العامة» — بلا وحدة مالكة وغير مخفية (R1) */
+export function generalDomainDefs(): SettingsDomainDef[] {
+  return SETTINGS_DOMAINS.filter((d) => !d.ownerModule && !d.hidden);
+}
+
+/** الوحدة المالكة لمجال — null للمجالات العامة وغير المعروفة (R1) */
+export function domainOwnerModule(id: SettingsDomainId): SettingsOwnerModuleId | null {
+  return SETTINGS_DOMAINS.find((d) => d.id === id)?.ownerModule ?? null;
+}
+
 /**
- * المجالات المرئية للدور بترتيبها:
+ * المجالات المرئية للدور في صفحة «الإعدادات العامة» بترتيبها (R1):
  *   - مجال له مربعات مرئية ⇒ boxes ممتلئة.
- *   - مجال فارغ أصلًا (الموارد البشرية · المخازن والمشتريات) ⇒ empty=true يظهر للجميع.
- *   - مجال مربعاته كلها محجوبة للدور (مثل المحاسبة للسكرتير) ⇒ لا يظهر — كالقديم حرفيًا.
+ *   - مجال فارغ أصلًا بلا وحدة مالكة ⇒ empty=true يظهر للجميع (لا يوجد اليوم بعد
+ *     إخفاء الموارد البشرية والمخازن — تبقى الآلية للجولات القادمة).
+ *   - مجال مربعاته كلها محجوبة للدور (كالمحاسبة للسكرتير) ⇒ لا يظهر — كالقديم حرفيًا.
+ *   - المجالات المنتقلة لوحداتها والمخفيان لا يظهران هنا أصلًا (moduleSettingsPanel
+ *     وsearchableDomains لكلٍّ منهما).
  */
 export function visibleDomains(roles: SettingsRoles): VisibleDomainGroup[] {
   const boxes = visibleBoxes(roles);
   const emptyIds = emptyDomainIds();
   const out: VisibleDomainGroup[] = [];
-  for (const domain of SETTINGS_DOMAINS) {
+  for (const domain of generalDomainDefs()) {
     const domainBoxes = boxes.filter((b) => b.domain === domain.id);
     if (domainBoxes.length > 0) {
       out.push({ domain, boxes: domainBoxes, empty: false });
@@ -306,7 +342,40 @@ export function visibleDomains(roles: SettingsRoles): VisibleDomainGroup[] {
   return out;
 }
 
-/** المجال الافتراضي عند الدخول — أول مجال مرئي له مربعات (كالمكتبي: أول تاب) */
+/**
+ * لوحة مجال وحدة منتقلة (R1) — للمجال ذي الوحدة المالكة وغير المخفي إن كان له
+ * مربعات مرئية للدور؛ غير ذلك null (القسم لا يُعرض للدور — وحرس الروابط العميقة
+ * يرجع للمجال الافتراضي بدل فتح مربع محجوب).
+ */
+export function moduleSettingsPanel(
+  domainId: SettingsDomainId,
+  roles: SettingsRoles
+): VisibleDomainGroup | null {
+  const domain = SETTINGS_DOMAINS.find((d) => d.id === domainId);
+  if (!domain || domain.hidden || !domain.ownerModule) return null;
+  const boxes = visibleBoxes(roles).filter((b) => b.domain === domainId);
+  if (boxes.length === 0) return null;
+  return { domain, boxes, empty: false };
+}
+
+/**
+ * كل مجالات الإعدادات غير المخفية التي لها مربعات مرئية للدور — عامة ووحداتٍ على
+ * السواء بترتيب الكتالوج (R1): نطاق البحث الموحد عبر كل لوحات الإعدادات (سلوك Odoo
+ * الحرفي — addons/web settings_app.xml: اللوحة تُركّب عند اختيارها أو عند وجود
+ * استعلام بحث) وحرس الروابط العميقة للدور.
+ */
+export function searchableDomains(roles: SettingsRoles): VisibleDomainGroup[] {
+  const boxes = visibleBoxes(roles);
+  const out: VisibleDomainGroup[] = [];
+  for (const domain of SETTINGS_DOMAINS) {
+    if (domain.hidden) continue;
+    const domainBoxes = boxes.filter((b) => b.domain === domain.id);
+    if (domainBoxes.length > 0) out.push({ domain, boxes: domainBoxes, empty: false });
+  }
+  return out;
+}
+
+/** المجال الافتراضي عند الدخول — أول مجال مرئي له مربعات في صفحة الإعدادات العامة */
 export function defaultDomain(roles: SettingsRoles): SettingsDomainId {
   return visibleDomains(roles).find((g) => g.boxes.length > 0)?.domain.id ?? "general";
 }
@@ -316,6 +385,9 @@ export function defaultDomain(roles: SettingsRoles): SettingsDomainId {
 /**
  * القيم القديمة لـ section في الشل تظل تعمل وتحوّل للمكان الجديد —
  * المرآة الحرفية لجدول §3 في docs/proposals/settings-s1-map.md.
+ * R1: المكان الجديد للمجالين المنتقلين داخل الوحدة المالكة — visits ⇒ لوحة
+ * «العمليات» داخل وحدة العملاء حيث شاشات الزيارات، وposting-rules ⇒ لوحة
+ * «المحاسبة» داخل وحدة المحاسبة؛ والبقية داخل «الإعدادات العامة» كما هي.
  */
 export const LEGACY_SECTION_TO_DOMAIN: Record<string, SettingsDomainId> = {
   company: "general",
@@ -329,18 +401,22 @@ export const LEGACY_SECTION_TO_DOMAIN: Record<string, SettingsDomainId> = {
 };
 
 /**
- * تحويل قسم الشل القديم إلى مجال صالح للدور — القسم المجهول أو المجال
- * المرئي بلا مربعات للدور يرجع للمجال الافتراضي بدل فتح مربع محجوب.
+ * تحويل قسم الشل إلى مجال صالح للدور — يقبل قسمين (R1):
+ *   • معرف مجال صريح (أقسام «الإعدادات» الجديدة داخل الوحدات: accounting/contracts/operations).
+ *   • قسمًا قديمًا من LEGACY_SECTION_TO_DOMAIN — كلاهما يتحول للمجال الصحيح.
+ * والقسم المجهول أو المجال المخفي أو المجال المرئي بلا مربعات للدور يرجع للمجال
+ * الافتراضي بدل فتح مربع محجوب (searchableDomains تشمل العامة والوحدات معًا).
  */
 export function resolveDomainFromLegacySection(
   section: string | undefined,
   roles: SettingsRoles
 ): SettingsDomainId {
   if (section) {
-    const domain = LEGACY_SECTION_TO_DOMAIN[section];
+    const direct = SETTINGS_DOMAINS.find((d) => d.id === section && !d.hidden)?.id;
+    const domain = direct ?? LEGACY_SECTION_TO_DOMAIN[section];
     if (domain) {
-      const group = visibleDomains(roles).find((g) => g.domain.id === domain);
-      if (group && group.boxes.length > 0) return domain;
+      const group = searchableDomains(roles).find((g) => g.domain.id === domain);
+      if (group) return domain;
     }
   }
   return defaultDomain(roles);
