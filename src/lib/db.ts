@@ -36,9 +36,6 @@ const TENANT_MODELS = new Set<string>([
   "contractStage", "boqItem", "paymentPlanItem", "voucher", "project",
   // جولة 12 — 12-1 دورة حياة الشيك: صف لكل سند بطريقة «شيك» — فصل الشركات من اليوم الأول (درس T111)
   "cheque",
-  // جولة S2 — مخزن الإعدادات الموحد (مقترح — الجدول يُنشأ بملف prisma/migrations-proposed/
-  // عند موافقة المالك): قيم company_settings وسجل التدقيق — فصل الشركات من اليوم الأول (درس T111)
-  "companySetting", "settingsAudit",
   // NOVA 5 — التنفيذ الميداني (docs/field-execution-design.md): سجلات الكميات الميدانية — FK عقود وبنود كميات
   "fieldExecution",
   // ب1 — البرنامج الزمني CPM (docs/schedule-import-design.md §2): دفعات الاستيراد والأنشطة — بنفس قاعدة درس T111
