@@ -59,6 +59,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiPatch, apiPost } from "../api";
 import type { PaymentMethodDTO, PaymentMethodsResponse } from "../contrack-types";
 import { errMessage } from "../contrack-types";
+import { formatKwd, formatPct } from "@/lib/format-display";
 import type { SettingsFormDTO } from "./shared";
 
 export interface SettingsCardProps {
@@ -144,6 +145,8 @@ export function FinancialSettingsCard({ form, upd, methodsQuery }: FinancialSett
           <div className="space-y-1.5">
             <Label htmlFor="s-fee">قيمة رسوم البنك</Label>
             <Input id="s-fee" className="h-9" dir="ltr" type="number" min="0" step="0.001" value={String(form.bankFeeAmount ?? "")} onChange={(e) => upd({ bankFeeAmount: Number(e.target.value || 0) })} />
+            {/* R2 (المهمة 3): العرض المنسق فقط — الإدخال والمخزّن كما هما */}
+            <p className="text-[11px] text-muted-foreground" dir="ltr">{formatKwd(form.bankFeeAmount ?? 0)} د.ك</p>
           </div>
           <div className="space-y-1.5">
             <Label>طريقة رسوم البنك</Label>
@@ -161,10 +164,12 @@ export function FinancialSettingsCard({ form, upd, methodsQuery }: FinancialSett
           <div className="space-y-1.5">
             <Label htmlFor="s-ob-bank">الرصيد الافتتاحي — البنك</Label>
             <Input id="s-ob-bank" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceBank ?? "")} onChange={(e) => upd({ openingBalanceBank: Number(e.target.value || 0) })} />
+            <p className="text-[11px] text-muted-foreground" dir="ltr">{formatKwd(form.openingBalanceBank ?? 0)} د.ك</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="s-ob-cash">الرصيد الافتتاحي — الصندوق</Label>
             <Input id="s-ob-cash" className="h-9" dir="ltr" type="number" step="0.001" value={String(form.openingBalanceCash ?? "")} onChange={(e) => upd({ openingBalanceCash: Number(e.target.value || 0) })} />
+            <p className="text-[11px] text-muted-foreground" dir="ltr">{formatKwd(form.openingBalanceCash ?? 0)} د.ك</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="s-ob-date">تاريخ الرصيد الافتتاحي</Label>
@@ -204,6 +209,7 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
               value={String(form.evmSpiMin ?? 0.95)}
               onChange={(e) => upd({ evmSpiMin: Number(e.target.value || 0) })}
             />
+            <p className="text-[11px] text-muted-foreground" dir="ltr">{formatPct(form.evmSpiMin ?? 0.95)}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="s-evm-cpi">أدنى CPI مقبول</Label>
@@ -218,6 +224,7 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
               value={String(form.evmCpiMin ?? 0.95)}
               onChange={(e) => upd({ evmCpiMin: Number(e.target.value || 0) })}
             />
+            <p className="text-[11px] text-muted-foreground" dir="ltr">{formatPct(form.evmCpiMin ?? 0.95)}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="s-evm-delay">أقصى تأخر بند (يومًا)</Label>
