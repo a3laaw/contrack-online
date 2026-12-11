@@ -188,6 +188,8 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
         <p className="text-xs text-muted-foreground">
           عتبات تحذيرات اللوحة لكل شركة: المؤشر تحت العتبة يُلوّن وينشئ تحذيرًا، والبنود المتأخرة فوق عتبة الأيام تُجمع في تحذير واحد. خارج النطاق يُسقط للقيمة الافتراضية عند القراءة.
         </p>
+        {/* R2 (المهمة 2): step="any" لحقلي المؤشرين — شبكة الخطوة 0.01 كانت تعلّم 0.95 stepMismatch
+            رغم صحته (0.95 لا يقع على 0.001+0.01k)، وmin/max كما هما ولا تغيير في القيم الافتراضية */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="s-evm-spi">أدنى SPI مقبول</Label>
@@ -198,7 +200,7 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
               type="number"
               min="0.001"
               max="1"
-              step="0.01"
+              step="any"
               value={String(form.evmSpiMin ?? 0.95)}
               onChange={(e) => upd({ evmSpiMin: Number(e.target.value || 0) })}
             />
@@ -212,7 +214,7 @@ export function EvmThresholdsCard({ form, upd }: SettingsCardProps) {
               type="number"
               min="0.001"
               max="1"
-              step="0.01"
+              step="any"
               value={String(form.evmCpiMin ?? 0.95)}
               onChange={(e) => upd({ evmCpiMin: Number(e.target.value || 0) })}
             />
