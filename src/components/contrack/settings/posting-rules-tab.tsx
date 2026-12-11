@@ -5,11 +5,15 @@
  * لكل صنف سند: طرف المدين/الدائن الثابت (كود من الدليل أو فارغ = سياقي من السند)
  * + مفتاح التفعيل. القاعدة المعطلة ترجع كليًا للمنطق المدمج.
  * سلسلة الحسم عند النشر: اختيار السند الصريح → كود القاعدة → المدمج السياقي → التسوية.
+ *
+ * الجولة R2 (المهمة 1) — توحيد نموذج الحفظ: الاستعلام والمسودة مرفوعان إلى
+ * SettingsView فتبنى الشريط الموحد أسفل الصفحة، وزر «حفظ القواعد» الخاص حُذف —
+ * التاب هنا عرض وتحرير حصرًا: المسودة تمر عليه كخاصية وكل تعديل يظهر في عدّاد
+ * الشريط الموحد، وزر «تحديث» يبقى كما هو (إعادة جلب بيانات الخادم).
  */
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, Loader2, RefreshCw, Save } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,37 +22,37 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { useToast } from "@/hooks/use-toast";
-import { ApiError, apiGet, apiPut } from "../api";
 import { errMessage } from "../contrack-types";
+import type { PostingRuleDraft, PostingRuleServerRow } from "./save-hub";
 
-interface PostingRuleRow {
-  ruleKey: string;
+export interface PostingRuleRow extends PostingRuleServerRow {
   label: string;
-  debitCode: string;
   debitName: string | null;
-  creditCode: string;
   creditName: string | null;
-  enabled: boolean;
   isSystem: boolean;
   fromCatalog: boolean;
 }
 
-interface PostingRulesResponse {
+export interface PostingRulesResponse {
   rules: PostingRuleRow[];
   chart: { code: string; name: string }[];
 }
 
 interface PostingRulesTabProps {
-  onAuthError: () => void;
+  /** بيانات /api/posting-rules — الاستعلام مرفوع للأب (R2) */
+  data?: PostingRulesResponse;
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  /** زر «تحديث» — إعادة جلب بيانات الخادم كما في R1 */
+  onRefresh: () => void;
+  /** أثناء إعادة الجلب — يُعطّل زر التحديث كما كان query.isFetching (R2) */
+  refreshing?: boolean;
+  /** مسودة القواعد المرفوعة للشريط الموحد — تحريرها يظهر في الشريط (R2) */
+  draft: Record<string, PostingRuleDraft>;
+  onDraftChange: (draft: Record<string, PostingRuleDraft>) => void;
   /** شارة مفتاح القاعدة الإنجليزي (ruleKey) للمطور حصرًا — تُخفى عن غيره (R1) */
   isDeveloper?: boolean;
-}
-
-interface DraftRule {
-  debitCode: string;
-  creditCode: string;
-  enabled: boolean;
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -60,64 +64,26 @@ const GROUP_LABELS: Record<string, string> = {
 };
 const GROUP_ORDER = ["receipt", "payment", "custody", "invoice", "other"] as const;
 
-export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabProps) {
-  const { toast } = useToast();
-  const qc = useQueryClient();
+export function PostingRulesTab({
+  data,
+  isLoading,
+  isError,
+  error,
+  onRefresh,
+  refreshing,
+  draft,
+  onDraftChange,
+  isDeveloper,
+}: PostingRulesTabProps) {
+  const rules = data?.rules ?? [];
 
-  const query = useQuery<PostingRulesResponse>({
-    queryKey: ["posting-rules"],
-    queryFn: () => apiGet<PostingRulesResponse>("/api/posting-rules"),
-  });
-
-  // المسودة المحلية — تُهيأ من الاستجابة وتُقارن بها لتفعيل الحفظ
-  const [draft, setDraft] = React.useState<Record<string, DraftRule>>({});
-  React.useEffect(() => {
-    if (query.data?.rules) {
-      const next: Record<string, DraftRule> = {};
-      for (const r of query.data.rules) {
-        next[r.ruleKey] = { debitCode: r.debitCode, creditCode: r.creditCode, enabled: r.enabled };
-      }
-      setDraft(next);
-    }
-  }, [query.data]);
-
-  const fail = React.useCallback(
-    (e: unknown, title: string) => {
-      if (e instanceof ApiError && e.status === 401) onAuthError();
-      toast({ variant: "destructive", title, description: errMessage(e) });
-    },
-    [onAuthError, toast]
-  );
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiPut<{ saved: number }>(
-        "/api/posting-rules",
-        { rules: Object.entries(draft).map(([ruleKey, d]) => ({ ruleKey, ...d })) }
-      );
-      return res;
-    },
-    onSuccess: (res) => {
-      qc.invalidateQueries({ queryKey: ["posting-rules"] });
-      toast({ title: "حُفظت قواعد الترحيل", description: `تُطبَّق على كل سند جديد (${res.saved} قاعدة)` });
-    },
-    onError: (e) => fail(e, "تعذر حفظ القواعد"),
-  });
-
-  const rules = query.data?.rules ?? [];
-  const dirty = React.useMemo(() => {
-    if (!query.data) return false;
-    return rules.some((r) => {
-      const d = draft[r.ruleKey];
-      if (!d) return false;
-      return d.debitCode !== r.debitCode || d.creditCode !== r.creditCode || d.enabled !== r.enabled;
+  const upd = (ruleKey: string, patch: Partial<PostingRuleDraft>) =>
+    onDraftChange({
+      ...draft,
+      [ruleKey]: { ...(draft[ruleKey] ?? { debitCode: "", creditCode: "", enabled: true }), ...patch },
     });
-  }, [draft, query.data, rules]);
 
-  const upd = (ruleKey: string, patch: Partial<DraftRule>) =>
-    setDraft((prev) => ({ ...prev, [ruleKey]: { ...(prev[ruleKey] ?? { debitCode: "", creditCode: "", enabled: true }), ...patch } }));
-
-  if (query.isLoading) {
+  if (isLoading) {
     return (
       <div className="space-y-3">
         <Skeleton className="h-8 w-56" />
@@ -126,12 +92,12 @@ export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabPro
       </div>
     );
   }
-  if (query.isError) {
+  if (isError) {
     return (
       <Card className="border-status-danger/40">
         <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
-          <p className="text-sm text-muted-foreground">{errMessage(query.error)}</p>
-          <Button variant="outline" size="sm" className="h-9" onClick={() => query.refetch()}>
+          <p className="text-sm text-muted-foreground">{errMessage(error)}</p>
+          <Button variant="outline" size="sm" className="h-9" onClick={onRefresh}>
             <RefreshCw className="size-4" /> إعادة المحاولة
           </Button>
         </CardContent>
@@ -145,12 +111,8 @@ export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabPro
         <h2 className="text-base font-bold">قواعد ترحيل السندات</h2>
         <Badge variant="secondary" className="text-[11px]">11 قاعدة</Badge>
         <div className="ms-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => query.refetch()} disabled={query.isFetching}>
-            <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} /> تحديث
-          </Button>
-          <Button size="sm" className="h-9 gap-1.5" disabled={!dirty || saveMutation.isPending} onClick={() => saveMutation.mutate()}>
-            {saveMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            حفظ القواعد
+          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onRefresh} disabled={refreshing}>
+            <RefreshCw className={refreshing ? "size-4 animate-spin" : "size-4"} /> تحديث
           </Button>
         </div>
       </div>
@@ -201,7 +163,7 @@ export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabPro
                         value={d.debitCode}
                         hint={d.debitCode ? r.debitName || "الكود غير موجود في الدليل" : "يُحسم من السند"}
                         editable={RULE_ADJUSTABLE[r.ruleKey]?.debit ?? false}
-                        options={query.data?.chart ?? []}
+                        options={data?.chart ?? []}
                         onChange={(v) => upd(r.ruleKey, { debitCode: v })}
                       />
                       <RuleSideInput
@@ -210,7 +172,7 @@ export function PostingRulesTab({ onAuthError, isDeveloper }: PostingRulesTabPro
                         value={d.creditCode}
                         hint={d.creditCode ? r.creditName || "الكود غير موجود في الدليل" : "يُحسم من السند"}
                         editable={RULE_ADJUSTABLE[r.ruleKey]?.credit ?? false}
-                        options={query.data?.chart ?? []}
+                        options={data?.chart ?? []}
                         onChange={(v) => upd(r.ruleKey, { creditCode: v })}
                       />
                     </div>

@@ -289,9 +289,11 @@ export function SettingsSearchResults({
 // ==================== شريط الحفظ/تجاهل الثابت ====================
 
 /**
- * شريط حفظ/تجاهل ثابت أسفل الصفحة — الحفظ دفعة واحدة (تجميع المتغير فقط)،
- * وتعطيل الحفظ بلا تغيير، وتنبيه الخروج بتغيير غير محفوظ يُدار من الصفحة
- * (beforeunload + حارس التنقل في الشل) — هنا العرض وحده.
+ * شريط حفظ/تجاهل ثابت أسفل الصفحة — الجولة R2 توحّده لكل لوحات الإعدادات:
+ * عدّاد التغييرات مجموع عبر اللوحات (save-hub.ts)، و«حفظ» يوزّع على نقطة نهاية
+ * كل لوحة كما هي (ينفذه الصفحة)، وتعطيل الحفظ بلا تغيير أو بلا ما يُرسل صالحًا،
+ * وتنبيه الخروج بتغيير غير محفوظ يُدار من الصفحة (beforeunload + حارس التنقل
+ * في الشل) — هنا العرض وحده.
  */
 export function SettingsSaveBar({
   dirty,
@@ -299,12 +301,15 @@ export function SettingsSaveBar({
   onSave,
   onDiscard,
   pending,
+  savable = true,
 }: {
   dirty: boolean;
   changedCount: number;
   onSave: () => void;
   onDiscard: () => void;
   pending: boolean;
+  /** يوجد ما يُرسل فعلًا (R2) — التغييرات غير الصالحة تُعرض بعدّادها ولا تُرسل */
+  savable?: boolean;
 }) {
   return (
     <div
@@ -317,6 +322,9 @@ export function SettingsSaveBar({
           <>
             <span className="font-bold text-status-warn">تغييرات غير محفوظة</span>
             <span className="text-muted-foreground"> — {changedCount} حقل بانتظار الحفظ دفعة واحدة</span>
+            {!savable && (
+              <span className="text-muted-foreground"> — لا ما يُحفظ الآن، صحّح القيم غير الصالحة في لوحتها</span>
+            )}
           </>
         ) : (
           <span className="text-muted-foreground">لا تغييرات — الحفظ معطّل حتى تعدّل إعدادًا</span>
@@ -327,7 +335,7 @@ export function SettingsSaveBar({
           <RotateCcw className="size-4" />
           تجاهل
         </Button>
-        <Button size="sm" className="h-9 gap-1.5" onClick={onSave} disabled={!dirty || pending}>
+        <Button size="sm" className="h-9 gap-1.5" onClick={onSave} disabled={!savable || pending}>
           {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           حفظ الإعدادات
         </Button>

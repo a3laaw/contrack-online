@@ -6,6 +6,10 @@
  * /api/visits/config و/api/visits/staff.
  * الجلسة 13 — توحيد المصدر: الإعدادات صارت محفوظة فعلًا في uiPrefs لكل شركة
  * (كانت ثابتة بتجاهل صامت) — التحرير هنا يبني صفوف شبكة الزيارات مباشرة.
+ * الجولة R2 (المهمة 1) — توحيد نموذج الحفظ: استعلام /api/visits/config ومسودة
+ * الجدول مرفوعان إلى SettingsView فتبنى الشريط الموحد أسفل الصفحة، وزر «حفظ
+ * الإعدادات» الخاص حُذف — سجلات الموظفين تبقى حفظًا فوريًا لكل سجل كما هي
+ * (نمط Odoo للسجلات)، وزر «إضافة» ومربعات الموظفين لم تُمس.
  */
 
 import * as React from "react";
@@ -43,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { isVisitsConfigValid } from "./save-hub";
 import {
   Table,
   TableBody,
@@ -52,10 +57,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "../api";
 import { errMessage } from "../contrack-types";
+import type { VisitsConfigDraft } from "./save-hub";
 
-interface VisitConfigDTO {
+export interface VisitConfigDTO {
   startHour: number;
   endHour: number;
   slotMinutes: number;
@@ -74,14 +80,20 @@ interface VisitStaffDTO {
   todayVisits: number;
 }
 
-export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
+interface VisitsTabProps {
+  /** بيانات /api/visits/config — الاستعلام مرفوع للأب (R2) */
+  configData?: VisitConfigDTO;
+  configLoading: boolean;
+  configError: unknown;
+  /** مسودة إعدادات الجدول المرفوعة للشريط الموحد — تحريرها يظهر في الشريط (R2) */
+  cfgDraft: VisitsConfigDraft | null;
+  onCfgDraftChange: (draft: VisitsConfigDraft | null) => void;
+  onAuthError: () => void;
+}
+
+export function VisitsTab({ onAuthError, configData, configLoading, configError, cfgDraft, onCfgDraftChange }: VisitsTabProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
-
-  const configQuery = useQuery<VisitConfigDTO>({
-    queryKey: ["visits-config"],
-    queryFn: () => apiGet<VisitConfigDTO>("/api/visits/config"),
-  });
 
   const staffQuery = useQuery<{ staff: VisitStaffDTO[] }>({
     queryKey: ["visits-staff"],
@@ -96,33 +108,9 @@ export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
   const refresh = () => qc.invalidateQueries({ queryKey: ["visits-staff"] });
 
   // ===== محرر الإعدادات (توحيد الجلسة 13 — التخزين في uiPrefs) =====
-  const [cfgForm, setCfgForm] = React.useState<{ slotMinutes: number; startHour: number; endHour: number } | null>(null);
-  React.useEffect(() => {
-    if (configQuery.data) {
-      setCfgForm({
-        slotMinutes: configQuery.data.slotMinutes,
-        startHour: configQuery.data.startHour,
-        endHour: configQuery.data.endHour,
-      });
-    }
-  }, [configQuery.data]);
-
-  const cfgValid =
-    !!cfgForm &&
-    (ALLOWED_SLOTS as readonly number[]).includes(cfgForm.slotMinutes) &&
-    Number.isInteger(cfgForm.startHour) && cfgForm.startHour >= 0 && cfgForm.startHour <= 23 &&
-    Number.isInteger(cfgForm.endHour) && cfgForm.endHour >= 1 && cfgForm.endHour <= 24 &&
-    cfgForm.endHour > cfgForm.startHour;
-
-  const saveConfigMutation = useMutation({
-    mutationFn: () => apiPut<VisitConfigDTO>("/api/visits/config", cfgForm),
-    onSuccess: () => {
-      toast({ title: "تم حفظ إعدادات الجدول", description: "صفوف شبكة الزيارات تُبنى من هذه القيم" });
-      qc.invalidateQueries({ queryKey: ["visits-config"] });
-      qc.invalidateQueries({ queryKey: ["visits"] });
-    },
-    onError: (e) => fail(e, "تعذر حفظ الإعدادات"),
-  });
+  // R2: المسودة نفسها مرفوعة للأب فتدخل عدّاد الشريط الموحد — الصلاحية من save-hub (مرآة تحقق الخادم)
+  const cfgForm = cfgDraft;
+  const cfgValid = !!cfgForm && isVisitsConfigValid(cfgForm);
 
   const [addOpen, setAddOpen] = React.useState(false);
   const [addForm, setAddForm] = React.useState({ name: "", phone: "" });
@@ -180,18 +168,18 @@ export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
           </p>
         </CardHeader>
         <CardContent>
-          {configQuery.isLoading ? (
+          {configLoading ? (
             <Skeleton className="h-10 w-72 rounded-lg" />
-          ) : configQuery.isError ? (
-            <p className="text-sm text-destructive">تعذر تحميل الإعدادات — {errMessage(configQuery.error)}</p>
-          ) : configQuery.data?.editable && cfgForm ? (
+          ) : configError ? (
+            <p className="text-sm text-destructive">تعذر تحميل الإعدادات — {errMessage(configError)}</p>
+          ) : configData?.editable && cfgForm ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="vc-slot">مدة الحصة</Label>
                   <Select
                     value={String(cfgForm.slotMinutes)}
-                    onValueChange={(v) => setCfgForm({ ...cfgForm, slotMinutes: Number(v) })}
+                    onValueChange={(v) => onCfgDraftChange({ ...cfgForm, slotMinutes: Number(v) })}
                   >
                     <SelectTrigger id="vc-slot" className="h-9 w-36">
                       <SelectValue />
@@ -213,7 +201,7 @@ export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
                     max={23}
                     dir="ltr"
                     value={cfgForm.startHour}
-                    onChange={(e) => setCfgForm({ ...cfgForm, startHour: Math.trunc(Number(e.target.value)) })}
+                    onChange={(e) => onCfgDraftChange({ ...cfgForm, startHour: Math.trunc(Number(e.target.value)) })}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -226,16 +214,9 @@ export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
                     max={24}
                     dir="ltr"
                     value={cfgForm.endHour}
-                    onChange={(e) => setCfgForm({ ...cfgForm, endHour: Math.trunc(Number(e.target.value)) })}
+                    onChange={(e) => onCfgDraftChange({ ...cfgForm, endHour: Math.trunc(Number(e.target.value)) })}
                   />
                 </div>
-                <Button
-                  className="h-9"
-                  disabled={!cfgValid || saveConfigMutation.isPending}
-                  onClick={() => saveConfigMutation.mutate()}
-                >
-                  {saveConfigMutation.isPending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}
-                </Button>
               </div>
               {!cfgValid && (
                 <p className="text-xs text-destructive">
@@ -245,13 +226,13 @@ export function VisitsTab({ onAuthError }: { onAuthError: () => void }) {
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>من الساعة: <b className="tabular-nums">{configQuery.data?.startHour}</b></span>
+              <span>من الساعة: <b className="tabular-nums">{configData?.startHour}</b></span>
               <span className="text-muted-foreground">·</span>
-              <span>إلى الساعة: <b className="tabular-nums">{configQuery.data?.endHour}</b></span>
+              <span>إلى الساعة: <b className="tabular-nums">{configData?.endHour}</b></span>
               <span className="text-muted-foreground">·</span>
-              <span>مدة الحصة: <b className="tabular-nums">{configQuery.data?.slotMinutes}</b> دقيقة</span>
-              {configQuery.data?.note && (
-                <p className="mt-1 w-full text-xs text-muted-foreground">{configQuery.data.note}</p>
+              <span>مدة الحصة: <b className="tabular-nums">{configData?.slotMinutes}</b> دقيقة</span>
+              {configData?.note && (
+                <p className="mt-1 w-full text-xs text-muted-foreground">{configData.note}</p>
               )}
             </div>
           )}

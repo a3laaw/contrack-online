@@ -10,20 +10,24 @@
  *     جانبي ولا بحث، ببنية الأقسام نفسها.
  *   - خانة البحث في رأس صف «الإعدادات العامة» تطابق العنوان والوصف والكلمات
  *     المفتاحية متجاهلة التشكيل والهمزات (settings-catalog.ts).
- *   - شريط حفظ/تجاهل ثابت أسفل الصفحة: الحفظ دفعة واحدة بتجميع الحقول المتغيرة
- *     فقط عبر /api/settings (settings-diff.ts) وتعطيل الحفظ بلا تغيير، وتنبيه
- *     الخروج بتغيير غير محفوظ (beforeunload + حارس تنقل الشل onDirtyChange).
+ *   - شريط حفظ/تجاهل ثابت أسفل الصفحة، والجولة R2 توحّد الحفظ فيه لكل لوحات
+ *     الإعدادات: مسودة /api/settings (تجميع الحقول المتغيرة عبر settings-diff.ts)
+ *     ومسودة قواعد الترحيل ومسودة جدول الزيارات ترفع للشريط نفسه (save-hub.ts)،
+ *     و«حفظ» يوزّع على نقطة نهاية كل لوحة كما هي حرفيًا بندًا بندًا، و«تجاهل»
+ *     يصفّر المسودات الثلاث، والحفظ معطّل بلا تغييرات، وتنبيه الخروج بتغيير غير
+ *     محفوظ (beforeunload + حارس تنقل الشل onDirtyChange) على المجموع الموحد.
  *   - الروابط المباشرة القديمة (initialSection من الشل) تظل تعمل وتحوّل للمكان
  *     الجديد عبر resolveDomainFromLegacySection — وقيمة section قد تكون معرف مجال
  *     صريح (accounting/contracts/operations) لأقسام الوحدات الجديدة.
  * كل الأسلاك القائمة محفوظة حرفيًا: /api/settings (الحفظ الدفعي بنفس شكل
  * الـpayload حقليًا) · /api/payment-methods · /api/visits/* · /api/posting-rules ·
  * /api/auth/credentials · /api/feature-flags — الجرد الحرفي في
- * docs/proposals/settings-s1-map.md.
+ * docs/proposals/settings-s1-map.md، وتوقيت استعلامي اللوحتين الموحدتين يطابق
+ * ظهور مربعيهما كما كان قبل R2 (كان الاستعلام يشتغل عند تركيب التاب).
  */
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +48,19 @@ import {
 } from "./settings/settings-catalog";
 import { collectChangedFields } from "./settings/settings-diff";
 import {
+  buildUnifiedSaveState,
+  isVisitsConfigValid,
+  SAVE_FAIL_TITLES,
+  SAVE_PANEL_IDS,
+  postingDraftFromData,
+  postingRulesChangedCount,
+  postingRulesPayload,
+  visitsConfigChangedCount,
+  visitsDraftFromData,
+  type PostingRuleDraft,
+  type VisitsConfigDraft,
+} from "./settings/save-hub";
+import {
   SettingsBoxShell,
   SettingsSaveBar,
   SettingsSearchBar,
@@ -56,8 +73,8 @@ import { PrintIdentityCard } from "./settings/appearance-tab";
 import { AutoBackupCard } from "./settings/backup-tab";
 import { PasswordChangeCard } from "./settings/security-tab";
 import { CompaniesTab } from "./settings/companies-tab";
-import { VisitsTab } from "./settings/visits-tab";
-import { PostingRulesTab } from "./settings/posting-rules-tab";
+import { VisitsTab, type VisitConfigDTO } from "./settings/visits-tab";
+import { PostingRulesTab, type PostingRulesResponse } from "./settings/posting-rules-tab";
 import { DeveloperTab } from "./settings/developer-tab";
 import type { SettingsFormDTO } from "./settings/shared";
 
@@ -161,6 +178,25 @@ export function SettingsView({
     enabled: manager,
   });
 
+  // ===== R2 — استعلاما لوحتي المسودة الموحدة بتوقيت ظهور مربعيهما كما كان قبل التوحيد =====
+  // قبل R2 كان كل تاب يشغل استعلامه عند تركيبه داخل مربعه — فالتفعيل هنا بحساب ظهور
+  // المربع نفسه (المحتوى لا يُرسم أثناء البحث في صف الإعدادات العامة).
+  const panelsRendered = isModulePanel || !searching;
+  const postingBoxShown = panelsRendered && !!shownGroup?.boxes.some((b) => b.key === "accounting.posting-rules");
+  const visitsBoxShown = panelsRendered && !!shownGroup?.boxes.some((b) => b.key === "operations.visits");
+
+  const postingRulesQuery = useQuery<PostingRulesResponse>({
+    queryKey: ["posting-rules"],
+    queryFn: () => apiGet<PostingRulesResponse>("/api/posting-rules"),
+    enabled: manager && postingBoxShown,
+  });
+
+  const visitsConfigQuery = useQuery<VisitConfigDTO>({
+    queryKey: ["visits-config"],
+    queryFn: () => apiGet<VisitConfigDTO>("/api/visits/config"),
+    enabled: manager && visitsBoxShown,
+  });
+
   const [form, setForm] = React.useState<SettingsFormDTO | null>(null);
   React.useEffect(() => {
     if (settingsQuery.data?.settings) setForm(settingsQuery.data.settings as SettingsFormDTO);
@@ -173,7 +209,56 @@ export function SettingsView({
     [form, original]
   );
   const changedCount = Object.keys(changed).length;
-  const dirty = changedCount > 0;
+
+  // ===== R2 — مسودتا لوحتي قواعد الترحيل وجدول الزيارات مرفوعتان للشريط الموحد =====
+  const [postingDraft, setPostingDraft] = React.useState<Record<string, PostingRuleDraft>>({});
+  const [visitsDraft, setVisitsDraft] = React.useState<VisitsConfigDraft | null>(null);
+
+  // تهيئة المسودة من بيانات الخادم عند وصولها أو تحديثها — وتُحترم التعديلات غير
+  // المحفوظة فلا تُستبدل صامتةً (الشريط الموحد يجعل المسودة حيّة عبر التنقل بين
+  // اللوحات، والتجاهل وحده يصفّرها، والحفظ يُعيد مزامنتها مع الخادم عبر الإبطال)
+  React.useEffect(() => {
+    const data = postingRulesQuery.data;
+    if (!data?.rules) return;
+    setPostingDraft((prev) =>
+      postingRulesChangedCount(data.rules, prev) > 0 ? prev : postingDraftFromData(data.rules)
+    );
+  }, [postingRulesQuery.data]);
+
+  React.useEffect(() => {
+    const cfg = visitsConfigQuery.data;
+    if (!cfg) return;
+    setVisitsDraft((prev) =>
+      visitsConfigChangedCount(cfg, prev) > 0 ? prev : visitsDraftFromData(cfg)
+    );
+  }, [visitsConfigQuery.data]);
+
+  // إسهامات اللوحات الثلاث في الشريط الموحد — عدّاد واحد وخطة توزيع واحدة (save-hub)
+  const unified = React.useMemo(
+    () =>
+      buildUnifiedSaveState([
+        {
+          id: SAVE_PANEL_IDS.settings,
+          ready: !!form,
+          changedCount,
+          payload: changed,
+        },
+        {
+          id: SAVE_PANEL_IDS.postingRules,
+          ready: !!postingRulesQuery.data?.rules,
+          changedCount: postingRulesChangedCount(postingRulesQuery.data?.rules, postingDraft),
+          payload: postingRulesPayload(postingDraft),
+        },
+        {
+          id: SAVE_PANEL_IDS.visitsConfig,
+          ready: !!visitsDraft && isVisitsConfigValid(visitsDraft),
+          changedCount: visitsConfigChangedCount(visitsConfigQuery.data, visitsDraft),
+          payload: visitsDraft,
+        },
+      ]),
+    [form, changed, changedCount, postingRulesQuery.data, postingDraft, visitsConfigQuery.data, visitsDraft]
+  );
+  const dirty = unified.dirty;
 
   // رفع حالة الاتساخ للشل + تنبيه الخروج بتغيير غير محفوظ (إغلاق/تحديث الصفحة)
   React.useEffect(() => {
@@ -199,14 +284,40 @@ export function SettingsView({
   );
 
   // نفس المسار ونفس شكل الـpayload — جزئي من نفس الـDTO (الخادم يعالج الحقليًا)
-  const saveMutation = useMutation({
-    mutationFn: () => apiPut<{ settings: SettingsFormDTO }>("/api/settings", changed),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["settings"] });
-      toast({ title: "تم الحفظ", description: `حُفظت الإعدادات — ${changedCount} حقل` });
-    },
-    onError: (e) => fail(e, "تعذر حفظ الإعدادات"),
-  });
+  // R2: الحفظ الموحد — تنفيذ خطة الشريط بندًا بندًا: كل لوحة تُرسل لنقطة نهايتها
+  // كما هي حرفيًا (نفس الجسم الذي كان يرسله زرها الخاص)، وفشل لوحة لا يمنع البقية،
+  // والتغذية الراجعة موحدة النمط «تم الحفظ — N حقل» بمجموع المحفوظ فعلاً
+  const [saving, setSaving] = React.useState(false);
+
+  const saveAll = React.useCallback(async () => {
+    if (unified.plan.length === 0 || saving) return;
+    setSaving(true);
+    let savedFields = 0;
+    try {
+      for (const entry of unified.plan) {
+        try {
+          await apiPut(entry.endpoint, entry.payload);
+          savedFields += entry.changedCount;
+          // إبطال استعلام اللوحة المحفوظة — نفس ما كان يفعله مسار كل لوحة قبل التوحيد
+          if (entry.id === SAVE_PANEL_IDS.settings) {
+            qc.invalidateQueries({ queryKey: ["settings"] });
+          } else if (entry.id === SAVE_PANEL_IDS.postingRules) {
+            qc.invalidateQueries({ queryKey: ["posting-rules"] });
+          } else {
+            qc.invalidateQueries({ queryKey: ["visits-config"] });
+            qc.invalidateQueries({ queryKey: ["visits"] });
+          }
+        } catch (e) {
+          fail(e, SAVE_FAIL_TITLES[entry.id]);
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+    if (savedFields > 0) {
+      toast({ title: "تم الحفظ", description: `حُفظت الإعدادات — ${savedFields} حقل` });
+    }
+  }, [unified.plan, saving, qc, fail, toast]);
 
   const upd = React.useCallback(
     (patch: Partial<SettingsFormDTO>) => setForm((f) => (f ? { ...f, ...patch } : f)),
@@ -214,8 +325,11 @@ export function SettingsView({
   );
 
   const discard = React.useCallback(() => {
+    // R2 — التجاهل يصفّر مسودات اللوحات الثلاث: النموذج ولوحة القواعد ولوحة الزيارات
     if (original) setForm(original);
-  }, [original]);
+    setPostingDraft(postingDraftFromData(postingRulesQuery.data?.rules));
+    setVisitsDraft(visitsDraftFromData(visitsConfigQuery.data));
+  }, [original, postingRulesQuery.data, visitsConfigQuery.data]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
   const formError = manager && settingsQuery.isError;
@@ -281,11 +395,32 @@ export function SettingsView({
       case "accounting.payment-methods":
         return <PaymentMethodsCard methodsQuery={methodsQuery} onAuthError={onAuthError} />;
       case "accounting.posting-rules":
-        return <PostingRulesTab onAuthError={onAuthError} isDeveloper={isDeveloper} />;
+        return (
+          <PostingRulesTab
+            isDeveloper={isDeveloper}
+            data={postingRulesQuery.data}
+            isLoading={postingRulesQuery.isLoading}
+            isError={postingRulesQuery.isError}
+            error={postingRulesQuery.error}
+            onRefresh={() => postingRulesQuery.refetch()}
+            refreshing={postingRulesQuery.isFetching}
+            draft={postingDraft}
+            onDraftChange={setPostingDraft}
+          />
+        );
       case "contracts.evm":
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <EvmThresholdsCard form={form!} upd={upd} /> : formBox;
       case "operations.visits":
-        return <VisitsTab onAuthError={onAuthError} />;
+        return (
+          <VisitsTab
+            onAuthError={onAuthError}
+            configData={visitsConfigQuery.data}
+            configLoading={visitsConfigQuery.isLoading}
+            configError={visitsConfigQuery.error}
+            cfgDraft={visitsDraft}
+            onCfgDraftChange={setVisitsDraft}
+          />
+        );
       case "users.password":
         return <PasswordChangeCard onAuthError={onAuthError} />;
       case "data.auto-backup":
@@ -367,13 +502,15 @@ export function SettingsView({
         </div>
       )}
 
-      {/* شريط الحفظ/تجاهل الثابت — الحفظ دفعة واحدة للحقول المتغيرة فقط عبر /api/settings */}
+      {/* شريط الحفظ/تجاهل الثابت الموحد — R2: مسودات اللوحات الثلاث فيه، والحفظ يوزّع
+          على نقطة نهاية كل لوحة كما هي (settings/posting-rules/visits/config) */}
       <SettingsSaveBar
-        dirty={dirty}
-        changedCount={changedCount}
-        onSave={() => saveMutation.mutate()}
+        dirty={unified.dirty}
+        changedCount={unified.changedCount}
+        savable={unified.savable}
+        onSave={() => saveAll()}
         onDiscard={discard}
-        pending={saveMutation.isPending}
+        pending={saving}
       />
     </div>
   );
