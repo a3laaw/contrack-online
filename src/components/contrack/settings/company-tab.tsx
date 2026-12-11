@@ -59,7 +59,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiPatch, apiPost } from "../api";
 import type { PaymentMethodDTO, PaymentMethodsResponse } from "../contrack-types";
 import { errMessage } from "../contrack-types";
-import { formatKwd, formatPct } from "@/lib/format-display";
+import { formatKuwaitDate, formatKwd, formatPct } from "@/lib/format-display";
 import type { SettingsFormDTO } from "./shared";
 
 export interface SettingsCardProps {
@@ -174,6 +174,12 @@ export function FinancialSettingsCard({ form, upd, methodsQuery }: FinancialSett
           <div className="space-y-1.5">
             <Label htmlFor="s-ob-date">تاريخ الرصيد الافتتاحي</Label>
             <Input id="s-ob-date" className="h-9" dir="ltr" type="date" value={(form.openingBalanceDate || "").slice(0, 10)} onChange={(e) => upd({ openingBalanceDate: e.target.value })} />
+            {/* R2 (المهمة 4): حقل type=date يعرض حسب لغة المتصفح (mm/dd/yyyy على الإنجليزية)
+                ولا حل موثوق عبر المتصفحات لإجبار عرضه نفسه — فالعرض النصي المنسق dd/mm/yyyy
+                (الاصطلاح الكويتي) بجانبه هو الموثوق، وقيمة الإدخال تبقى ISO كما هي */}
+            <p className="text-[11px] text-muted-foreground">
+              بصيغة dd/mm/yyyy: <span className="tabular-nums" dir="ltr">{formatKuwaitDate(form.openingBalanceDate) || "—"}</span>
+            </p>
           </div>
         </div>
       </CardContent>

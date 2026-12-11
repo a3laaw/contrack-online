@@ -29,3 +29,14 @@ export function formatPct(value: number, digits = 2): string {
   const s = (value * 100).toFixed(Math.max(0, digits));
   return `${s.includes(".") ? s.replace(/\.?0+$/, "") : s}%`;
 }
+
+/**
+ * عرض التاريخ بصيغة dd/mm/yyyy (الاصطلاح الكويتي) من قيمة ISO المخزنة:
+ * "2026-01-15" → "15/01/2026" — عرض نصي حصرًا، وقيمة الإدخال تبقى ISO كما هي.
+ * يعطي قيمة ISO بامتداد وقت (المقطع الأول YYYY-MM-DD يكفي)، ويعطي "" لقيمة
+ * فارغة أو غير مطابقة ليعرض الحقل «—» مكانه.
+ */
+export function formatKuwaitDate(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
