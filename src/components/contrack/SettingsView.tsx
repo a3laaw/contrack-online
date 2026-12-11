@@ -52,11 +52,13 @@ import {
   isVisitsConfigValid,
   SAVE_FAIL_TITLES,
   SAVE_PANEL_IDS,
-  postingDraftFromData,
-  postingRulesChangedCount,
+  editFields,
+  resolveFieldEdits,
+  resolvePostingEdits,
   postingRulesPayload,
-  visitsConfigChangedCount,
   visitsDraftFromData,
+  type FieldEdits,
+  type PostingRuleEdits,
   type PostingRuleDraft,
   type VisitsConfigDraft,
 } from "./settings/save-hub";
@@ -211,53 +213,27 @@ export function SettingsView({
   const changedCount = Object.keys(changed).length;
 
   // ===== R2 — مسودتا لوحتي قواعد الترحيل وجدول الزيارات مرفوعتان للشريط الموحد =====
-  const [postingDraft, setPostingDraft] = React.useState<Record<string, PostingRuleDraft>>({});
-  const [visitsDraft, setVisitsDraft] = React.useState<VisitsConfigDraft | null>(null);
-
-  // تهيئة المسودة من بيانات الخادم عند وصولها أو تحديثها — وتُحترم التعديلات غير
-  // المحفوظة فلا تُستبدل صامتةً (الشريط الموحد يجعل المسودة حيّة عبر التنقل بين
-  // اللوحات، والتجاهل وحده يصفّرها، والحفظ يُعيد مزامنتها مع الخادم عبر الإبطال)
-  React.useEffect(() => {
-    const data = postingRulesQuery.data;
-    if (!data?.rules) return;
-    setPostingDraft((prev) =>
-      postingRulesChangedCount(data.rules, prev) > 0 ? prev : postingDraftFromData(data.rules)
-    );
-  }, [postingRulesQuery.data]);
-
-  React.useEffect(() => {
-    const cfg = visitsConfigQuery.data;
-    if (!cfg) return;
-    setVisitsDraft((prev) =>
-      visitsConfigChangedCount(cfg, prev) > 0 ? prev : visitsDraftFromData(cfg)
-    );
-  }, [visitsConfigQuery.data]);
-
-  // إسهامات اللوحات الثلاث في الشريط الموحد — عدّاد واحد وخطة توزيع واحدة (save-hub)
-  const unified = React.useMemo(
-    () =>
-      buildUnifiedSaveState([
-        {
-          id: SAVE_PANEL_IDS.settings,
-          ready: !!form,
-          changedCount,
-          payload: changed,
-        },
-        {
-          id: SAVE_PANEL_IDS.postingRules,
-          ready: !!postingRulesQuery.data?.rules,
-          changedCount: postingRulesChangedCount(postingRulesQuery.data?.rules, postingDraft),
-          payload: postingRulesPayload(postingDraft),
-        },
-        {
-          id: SAVE_PANEL_IDS.visitsConfig,
-          ready: !!visitsDraft && isVisitsConfigValid(visitsDraft),
-          changedCount: visitsConfigChangedCount(visitsConfigQuery.data, visitsDraft),
-          payload: visitsDraft,
-        },
-      ]),
-    [form, changed, changedCount, postingRulesQuery.data, postingDraft, visitsConfigQuery.data, visitsDraft]
-  );
+  const [postingEdits, setPostingEdits] = React.useState<PostingRuleEdits>({});
+  const [visitsEdits, setVisitsEdits] = React.useState<FieldEdits<VisitsConfigDraft>>({});
+  const posting = resolvePostingEdits(postingRulesQuery.data?.rules ?? [], postingEdits);
+  const visitsServer = visitsDraftFromData(visitsConfigQuery.data);
+  const visits = visitsServer ? resolveFieldEdits(visitsServer, visitsEdits) : null;
+  const conflict = posting.conflict || visits?.conflict;
+  const unified = buildUnifiedSaveState([
+    { id: SAVE_PANEL_IDS.settings, ready: !!form, changedCount, payload: changed },
+    {
+      id: SAVE_PANEL_IDS.postingRules,
+      ready: !posting.conflict && !!postingRulesQuery.data && !postingRulesQuery.isError,
+      changedCount: posting.count,
+      payload: null,
+    },
+    {
+      id: SAVE_PANEL_IDS.visitsConfig,
+      ready: !visits?.conflict && !!visitsConfigQuery.data?.editable && !visitsConfigQuery.isError && !!visits && isVisitsConfigValid(visits.value),
+      changedCount: visits?.count ?? Object.keys(visitsEdits).length,
+      payload: null,
+    },
+  ]);
   const dirty = unified.dirty;
 
   // رفع حالة الاتساخ للشل + تنبيه الخروج بتغيير غير محفوظ (إغلاق/تحديث الصفحة)
@@ -288,36 +264,74 @@ export function SettingsView({
   // كما هي حرفيًا (نفس الجسم الذي كان يرسله زرها الخاص)، وفشل لوحة لا يمنع البقية،
   // والتغذية الراجعة موحدة النمط «تم الحفظ — N حقل» بمجموع المحفوظ فعلاً
   const [saving, setSaving] = React.useState(false);
+  const savingRef = React.useRef(false);
 
-  const saveAll = React.useCallback(async () => {
-    if (unified.plan.length === 0 || saving) return;
+  const saveAll = async () => {
+    if (unified.plan.length === 0 || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     let savedFields = 0;
     try {
       for (const entry of unified.plan) {
         try {
-          await apiPut(entry.endpoint, entry.payload);
-          savedFields += entry.changedCount;
-          // إبطال استعلام اللوحة المحفوظة — نفس ما كان يفعله مسار كل لوحة قبل التوحيد
           if (entry.id === SAVE_PANEL_IDS.settings) {
-            qc.invalidateQueries({ queryKey: ["settings"] });
+            const response = await apiPut<SettingsResponse>(entry.endpoint, entry.payload);
+            await qc.cancelQueries({ queryKey: ["settings"], exact: true });
+            qc.setQueryData(["settings"], response);
+            setForm(response.settings as SettingsFormDTO);
+            savedFields += entry.changedCount;
           } else if (entry.id === SAVE_PANEL_IDS.postingRules) {
-            qc.invalidateQueries({ queryKey: ["posting-rules"] });
+            // Fetch explicitly, even when the panel's useQuery observer is disabled/off screen.
+            await qc.cancelQueries({ queryKey: ["posting-rules"], exact: true });
+            const fresh = await apiGet<PostingRulesResponse>(entry.endpoint);
+            qc.setQueryData(["posting-rules"], fresh);
+            const pending = resolvePostingEdits(fresh.rules, postingEdits);
+            if (pending.conflict) throw new Error("اتغيرت قواعد الترحيل أثناء التعديل. راجع القيم بعد تجاهل المسودة.");
+            if (pending.count) {
+              await apiPut(entry.endpoint, postingRulesPayload(pending.drafts));
+              // Commit acknowledged: refresh independently so a GET failure cannot retry the PUT.
+              setPostingEdits({});
+              savedFields += pending.count;
+              try {
+                const current = await apiGet<PostingRulesResponse>(entry.endpoint);
+                await qc.cancelQueries({ queryKey: ["posting-rules"], exact: true });
+                qc.setQueryData(["posting-rules"], current);
+              } catch (error) {
+                // Hide the stale snapshot if the server's saved values cannot be confirmed.
+                void qc.resetQueries({ queryKey: ["posting-rules"], exact: true });
+                fail(error, "حُفظت القواعد، لكن تعذر تحميلها من الخادم");
+              }
+            } else setPostingEdits({});
           } else {
-            qc.invalidateQueries({ queryKey: ["visits-config"] });
-            qc.invalidateQueries({ queryKey: ["visits"] });
+            await qc.cancelQueries({ queryKey: ["visits-config"], exact: true });
+            const fresh = await apiGet<VisitConfigDTO>(entry.endpoint);
+            qc.setQueryData(["visits-config"], fresh);
+            const source = visitsDraftFromData(fresh);
+            if (!source || !fresh.editable) throw new Error("إعدادات الزيارات غير قابلة للتعديل الآن.");
+            const pending = resolveFieldEdits(source, visitsEdits);
+            if (pending.conflict || !isVisitsConfigValid(pending.value)) {
+              throw new Error("اتغير جدول الزيارات أثناء التعديل. راجع القيم قبل الحفظ.");
+            }
+            if (pending.count) {
+              const saved = await apiPut<VisitConfigDTO>(entry.endpoint, pending.value);
+              await qc.cancelQueries({ queryKey: ["visits-config"], exact: true });
+              qc.setQueryData(["visits-config"], saved);
+              void qc.invalidateQueries({ queryKey: ["visits"] });
+              savedFields += pending.count;
+            }
+            setVisitsEdits({});
           }
         } catch (e) {
           fail(e, SAVE_FAIL_TITLES[entry.id]);
+          if (e instanceof ApiError && e.status === 401) break;
         }
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
-    if (savedFields > 0) {
-      toast({ title: "تم الحفظ", description: `حُفظت الإعدادات — ${savedFields} حقل` });
-    }
-  }, [unified.plan, saving, qc, fail, toast]);
+    if (savedFields > 0) toast({ title: "تم الحفظ", description: `حُفظت الإعدادات — ${savedFields} حقل` });
+  };
 
   const upd = React.useCallback(
     (patch: Partial<SettingsFormDTO>) => setForm((f) => (f ? { ...f, ...patch } : f)),
@@ -327,9 +341,9 @@ export function SettingsView({
   const discard = React.useCallback(() => {
     // R2 — التجاهل يصفّر مسودات اللوحات الثلاث: النموذج ولوحة القواعد ولوحة الزيارات
     if (original) setForm(original);
-    setPostingDraft(postingDraftFromData(postingRulesQuery.data?.rules));
-    setVisitsDraft(visitsDraftFromData(visitsConfigQuery.data));
-  }, [original, postingRulesQuery.data, visitsConfigQuery.data]);
+    setPostingEdits({});
+    setVisitsEdits({});
+  }, [original]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
   const formError = manager && settingsQuery.isError;
@@ -404,8 +418,10 @@ export function SettingsView({
             error={postingRulesQuery.error}
             onRefresh={() => postingRulesQuery.refetch()}
             refreshing={postingRulesQuery.isFetching}
-            draft={postingDraft}
-            onDraftChange={setPostingDraft}
+            draft={posting.drafts}
+            onDraftChange={(row, key, value) => setPostingEdits((prev) => ({
+              ...prev, [row.ruleKey]: editFields<PostingRuleDraft, typeof key>(row, prev[row.ruleKey] ?? {}, key, value),
+            }))}
           />
         );
       case "contracts.evm":
@@ -417,8 +433,10 @@ export function SettingsView({
             configData={visitsConfigQuery.data}
             configLoading={visitsConfigQuery.isLoading}
             configError={visitsConfigQuery.error}
-            cfgDraft={visitsDraft}
-            onCfgDraftChange={setVisitsDraft}
+            cfgDraft={visits?.value ?? null}
+            onCfgDraftChange={(key, value) => {
+              if (visitsServer) setVisitsEdits((prev) => editFields(visitsServer, prev, key, value));
+            }}
           />
         );
       case "users.password":
@@ -455,6 +473,7 @@ export function SettingsView({
       {/* البحث في الإعدادات — رأس صف «الإعدادات العامة» وحده؛ لوحات الوحدات بلا بحث */}
       {!isModulePanel && <SettingsSearchBar query={query} onQueryChange={setQuery} resultCount={searchCount} />}
 
+      <div inert={saving}>
       {!isModulePanel && searching ? (
         <SettingsSearchResults groups={searchGroups} query={query} onOpenLink={openLink} onOpenBox={openSearchBox} focusedBox={focusKey} />
       ) : isModulePanel && modulePanel ? (
@@ -501,6 +520,9 @@ export function SettingsView({
           </div>
         </div>
       )}
+
+      </div>
+      {conflict && <p role="alert" className="text-sm text-destructive">اتغيرت إعدادات على الخادم أثناء التعديل. تجاهل المسودة وراجع القيم الجديدة قبل إعادة التعديل.</p>}
 
       {/* شريط الحفظ/تجاهل الثابت الموحد — R2: مسودات اللوحات الثلاث فيه، والحفظ يوزّع
           على نقطة نهاية كل لوحة كما هي (settings/posting-rules/visits/config) */}

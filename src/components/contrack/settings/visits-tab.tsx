@@ -87,7 +87,7 @@ interface VisitsTabProps {
   configError: unknown;
   /** مسودة إعدادات الجدول المرفوعة للشريط الموحد — تحريرها يظهر في الشريط (R2) */
   cfgDraft: VisitsConfigDraft | null;
-  onCfgDraftChange: (draft: VisitsConfigDraft | null) => void;
+  onCfgDraftChange: (key: keyof VisitsConfigDraft, value: number) => void;
   onAuthError: () => void;
 }
 
@@ -179,7 +179,7 @@ export function VisitsTab({ onAuthError, configData, configLoading, configError,
                   <Label htmlFor="vc-slot">مدة الحصة</Label>
                   <Select
                     value={String(cfgForm.slotMinutes)}
-                    onValueChange={(v) => onCfgDraftChange({ ...cfgForm, slotMinutes: Number(v) })}
+                    onValueChange={(v) => onCfgDraftChange("slotMinutes", Number(v))}
                   >
                     <SelectTrigger id="vc-slot" className="h-9 w-36">
                       <SelectValue />
@@ -201,7 +201,7 @@ export function VisitsTab({ onAuthError, configData, configLoading, configError,
                     max={23}
                     dir="ltr"
                     value={cfgForm.startHour}
-                    onChange={(e) => onCfgDraftChange({ ...cfgForm, startHour: Math.trunc(Number(e.target.value)) })}
+                    onChange={(e) => onCfgDraftChange("startHour", Math.trunc(Number(e.target.value)))}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -214,7 +214,7 @@ export function VisitsTab({ onAuthError, configData, configLoading, configError,
                     max={24}
                     dir="ltr"
                     value={cfgForm.endHour}
-                    onChange={(e) => onCfgDraftChange({ ...cfgForm, endHour: Math.trunc(Number(e.target.value)) })}
+                    onChange={(e) => onCfgDraftChange("endHour", Math.trunc(Number(e.target.value)))}
                   />
                 </div>
               </div>

@@ -50,7 +50,7 @@ interface PostingRulesTabProps {
   refreshing?: boolean;
   /** مسودة القواعد المرفوعة للشريط الموحد — تحريرها يظهر في الشريط (R2) */
   draft: Record<string, PostingRuleDraft>;
-  onDraftChange: (draft: Record<string, PostingRuleDraft>) => void;
+  onDraftChange: <K extends keyof PostingRuleDraft>(row: PostingRuleRow, key: K, value: PostingRuleDraft[K]) => void;
   /** شارة مفتاح القاعدة الإنجليزي (ruleKey) للمطور حصرًا — تُخفى عن غيره (R1) */
   isDeveloper?: boolean;
 }
@@ -76,12 +76,6 @@ export function PostingRulesTab({
   isDeveloper,
 }: PostingRulesTabProps) {
   const rules = data?.rules ?? [];
-
-  const upd = (ruleKey: string, patch: Partial<PostingRuleDraft>) =>
-    onDraftChange({
-      ...draft,
-      [ruleKey]: { ...(draft[ruleKey] ?? { debitCode: "", creditCode: "", enabled: true }), ...patch },
-    });
 
   if (isLoading) {
     return (
@@ -149,7 +143,7 @@ export function PostingRulesTab({
                         <Switch
                           id={`pr-${r.ruleKey}`}
                           checked={d.enabled}
-                          onCheckedChange={(v) => upd(r.ruleKey, { enabled: v })}
+                          onCheckedChange={(v) => onDraftChange(r, "enabled", v)}
                           aria-label={`تفعيل قاعدة ${r.label}`}
                         />
                         <Label htmlFor={`pr-${r.ruleKey}`} className="text-[11px] text-muted-foreground">مفعّلة</Label>
@@ -164,7 +158,7 @@ export function PostingRulesTab({
                         hint={d.debitCode ? r.debitName || "الكود غير موجود في الدليل" : "يُحسم من السند"}
                         editable={RULE_ADJUSTABLE[r.ruleKey]?.debit ?? false}
                         options={data?.chart ?? []}
-                        onChange={(v) => upd(r.ruleKey, { debitCode: v })}
+                        onChange={(v) => onDraftChange(r, "debitCode", v)}
                       />
                       <RuleSideInput
                         id={`pr-${r.ruleKey}-cr`}
@@ -173,7 +167,7 @@ export function PostingRulesTab({
                         hint={d.creditCode ? r.creditName || "الكود غير موجود في الدليل" : "يُحسم من السند"}
                         editable={RULE_ADJUSTABLE[r.ruleKey]?.credit ?? false}
                         options={data?.chart ?? []}
-                        onChange={(v) => upd(r.ruleKey, { creditCode: v })}
+                        onChange={(v) => onDraftChange(r, "creditCode", v)}
                       />
                     </div>
                   </div>

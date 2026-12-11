@@ -135,6 +135,53 @@ export function visitsConfigChangedCount(
   return n;
 }
 
+/** Only track fields the user actually changed. Reconcile against the latest server data. */
+export type FieldEdits<T> = { [K in keyof T]?: { before: T[K]; after: T[K] } };
+
+export function editFields<T extends object, K extends keyof T>(
+  server: T, previous: FieldEdits<T>, key: K, value: T[K]
+): FieldEdits<T> {
+  const next = { ...previous };
+  if (Object.is(server[key], value)) delete next[key];
+  else next[key] = { before: previous[key]?.before ?? server[key], after: value };
+  return next;
+}
+
+export function resolveFieldEdits<T extends object>(server: T, edits: FieldEdits<T>) {
+  const value = { ...server };
+  let count = 0;
+  let conflict = false;
+  for (const key of Object.keys(edits) as (keyof T)[]) {
+    const edit = edits[key];
+    if (!edit || Object.is(server[key], edit.after)) continue;
+    value[key] = edit.after;
+    count++;
+    conflict ||= !Object.is(server[key], edit.before);
+  }
+  return { value, count, conflict };
+}
+
+export type PostingRuleEdits = Record<string, FieldEdits<PostingRuleDraft>>;
+
+export function resolvePostingEdits(rows: PostingRuleServerRow[], edits: PostingRuleEdits) {
+  const drafts = postingDraftFromData(rows);
+  let count = 0;
+  let conflict = false;
+  for (const [ruleKey, fields] of Object.entries(edits)) {
+    if (!Object.hasOwn(drafts, ruleKey)) {
+      const missing = Object.keys(fields).length;
+      count += missing;
+      conflict ||= missing > 0;
+      continue;
+    }
+    const result = resolveFieldEdits(drafts[ruleKey], fields);
+    drafts[ruleKey] = result.value;
+    count += result.count;
+    conflict ||= result.conflict;
+  }
+  return { drafts, count, conflict };
+}
+
 // ==================== الشريط الموحد — التجميع وخطة التوزيع ====================
 
 /** إسهام لوحة واحدة في الشريط الموحد — يُحسب من مسودتها وبياناتها */
