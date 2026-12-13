@@ -966,9 +966,27 @@ export async function prepareVoucher(input: CreateVoucherInput, user: { id: numb
         }
       }
     } else {
-      // قبض بلا عقد: partyType='' فقط — يخضع لرسوم بنكية موزعة بالقيمة
-      base.partyType = "";
-      base.partyId = null;
+      // قبض بلا عقد: يُحفظ العميل المسجّل من نفس الشركة إن اختير صراحة من النموذج
+      // (partyType="customer" + partyId) — فيعمل تخصيص السداد الآلي على فواتيره
+      // (Task 107 — FIFO على المعتمد حصرًا). التخصيص بالمعرّف حصرًا: لا اسم ولا بيان.
+      // اختيار عميل غير موجود/ليس من هذه الشركة ⇒ رفض صريح — لا تحويل صامت لقبض عام.
+      // بلا عميل مختار: يبقى قبضًا عامًا كما كان (partyType='' — يخضع لرسوم بنكية موزعة بالقيمة).
+      if (base.partyType === "customer" && base.partyId) {
+        const cust = await db.customer.findFirst({
+          where: { id: base.partyId },
+          select: { id: true, name: true },
+        });
+        if (!cust) {
+          throw new VoucherError(
+            `العميل المختار (معرّف ${base.partyId}) غير موجود في هذه الشركة — لا يمكن حفظ السند كقبض عام`,
+            404
+          );
+        }
+        base.party = cust.name; // لقطة الاسم من الدليل كما في قبض العقد
+      } else {
+        base.partyType = "";
+        base.partyId = null;
+      }
     }
     return base;
   }

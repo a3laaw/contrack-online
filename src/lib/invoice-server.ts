@@ -520,9 +520,16 @@ export async function reallocateVoucherInvoiceLinks(
   // الفواتير المتأثرة قبل المسح (تُعاد أرصدتها ولو لم يخصص شيء جديد)
   const oldLinks = await tx.invoicePaymentLink.findMany({
     where: { voucherId: v.id },
-    select: { invoiceId: true },
+    select: { invoiceId: true, amount: true },
   });
   await tx.invoicePaymentLink.deleteMany({ where: { voucherId: v.id } });
+  // (إصلاح جولة التسوية 2) paidAmount المحفوظ ما زال يحمل روابط هذا السند المحذوفة
+  // للتو — نصيب السند يُطرح من الكاش قبل احتساب المستحق، وإلا خُصص أقل من المبلغ
+  // (سيناريو المراجعة: فاتورة 50 مخصصة 40 ثم تعديل السند 45 ⇒ خُصص 10 بدل 45).
+  const freedByInvoice = new Map<number, number>();
+  for (const ol of oldLinks) {
+    freedByInvoice.set(ol.invoiceId, r3((freedByInvoice.get(ol.invoiceId) || 0) + Number(ol.amount)));
+  }
 
   const allocs: VoucherJournalInvoiceAllocation[] = [];
   let left = r3(v.amount);
@@ -556,15 +563,17 @@ export async function reallocateVoucherInvoiceLinks(
         },
         orderBy: { invoiceNo: "asc" },
       });
-      // المفتوح فعليًا (paidAmount كاش يحفظه هذا المحرك نفسه في المعاملة نفسها)
-      const candidates = open.filter((i) => r3(Number(i.total) - Number(i.paidAmount)) > EPS);
+      // المفتوح فعليًا — paidAmount كاش يصحّه هذا المحرك بمقدار روابط السند المحذوفة أعلاه
+      const openSpaceOf = (i: { id: number; total: unknown; paidAmount: unknown }) =>
+        r3(Number(i.total) - Number(i.paidAmount) + (freedByInvoice.get(i.id) || 0));
+      const candidates = open.filter((i) => openSpaceOf(i) > EPS);
       // عقد السند أولًا ثم البقية بالأقدمية (ترتيب invoiceNo محفوظ بالفلترة)
       const sameContract = v.contractId != null ? candidates.filter((i) => i.contractId === v.contractId) : [];
       const others = v.contractId != null ? candidates.filter((i) => i.contractId !== v.contractId) : candidates;
 
       for (const inv of [...sameContract, ...others]) {
         if (left <= EPS) break;
-        const openAmt = r3(Number(inv.total) - Number(inv.paidAmount));
+        const openAmt = openSpaceOf(inv);
         const t = r3(Math.min(left, openAmt));
         if (t > EPS) {
           await tx.invoicePaymentLink.create({
