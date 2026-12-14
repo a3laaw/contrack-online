@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { todayStr } from "@/lib/contrack-core";
 import { STATUS_CANCELLED, STATUS_CLOSED, STATUS_DRAFT } from "@/lib/report-server";
-import { NOTIF_DAILY_REPORT, notifyTargets, pushNotifications } from "./notification-server";
+import { NOTIF_DAILY_REPORT, notifyTransaction } from "./notification-server";
 
 /**
  * التقرير اليومي الإلزامي للميدان (قرار المالك 2026-11):
@@ -61,10 +61,10 @@ export async function missingDailyReports(today = todayStr()): Promise<MissingDa
 
 /**
  * دفع إشعار الجرس مرة واحدة في اليوم لكل موقع ناقص — إلى المشاركين في العقد
- * (المستخدم ومدير المشاريع والمتابعين — G2 المشاركة = الرؤية) وكل المديرين،
+ * حسب المشاركة والصلاحية الحالية،
  * بلا المنفِّذ. الحرس: إشعار بنفس النص لهذا العقد اليوم = لا تكرار.
  */
-export async function enforceDailyReportNotifications(actorUserId: number, missing: MissingDailyReportRow[]): Promise<number> {
+export async function enforceDailyReportNotifications(actor: { id: number; companyId: number }, missing: MissingDailyReportRow[]): Promise<number> {
   if (missing.length === 0) return 0;
   const dayStart = new Date(`${todayStr()}T00:00:00`);
   let pushed = 0;
@@ -80,9 +80,9 @@ export async function enforceDailyReportNotifications(actorUserId: number, missi
       select: { id: true },
     });
     if (exists) continue;
-    const targets = await notifyTargets(actorUserId, "contract", m.contractId);
-    pushed += await pushNotifications(db, {
-      targets,
+    pushed += await notifyTransaction({
+      companyId: actor.companyId,
+      excludeUserId: actor.id,
       transactionType: "contract",
       transactionId: m.contractId,
       type: NOTIF_DAILY_REPORT,

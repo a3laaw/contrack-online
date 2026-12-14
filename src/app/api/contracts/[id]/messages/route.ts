@@ -68,6 +68,7 @@ export async function POST(req: NextRequest, { params }: P) {
   // G3 — إشعار رسالة جديدة لكل مستهدف (مديرون/مشاركون لاحقًا) بلا الكاتب نفسه
   try {
     await notifyTransaction({
+      companyId: guard.user.companyId,
       transactionType: "contract",
       transactionId: contractId,
       type: NOTIF_MESSAGE,

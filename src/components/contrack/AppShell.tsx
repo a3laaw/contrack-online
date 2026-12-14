@@ -346,7 +346,11 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
                   <Search className="size-4" aria-hidden />
                 </Button>
               )}
-              <NotificationBell onOpenTransaction={onOpenTransaction} />
+              <NotificationBell
+                viewerKey={`${user.id}:${user.companyId ?? 0}:${user.role}`}
+                contractsAllowed={perms?.screen_contracts !== false}
+                onOpenTransaction={onOpenTransaction}
+              />
               <Dropdown
                 align="end"
                 triggerLabel="قائمة الحساب"

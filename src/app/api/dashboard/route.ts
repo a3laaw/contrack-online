@@ -216,9 +216,10 @@ export async function GET(req: NextRequest) {
 
   // ===== 6-ب) التقرير اليومي الإلزامي للميدان (قرار المالك 2026-11) =====
   // المواقع الحية التي لم تُسجل تقرير اليوم + دفع إشعار الجرس مرة/يوم للمشاركين والمديرين
+  const canViewContracts = await hasPermission(guard.user.id, guard.user.role, "screen_contracts");
   const missingReports = await missingDailyReports(today);
   if (missingReports.length > 0) {
-    await enforceDailyReportNotifications(guard.user.id, missingReports).catch(() => 0);
+    await enforceDailyReportNotifications(guard.user, missingReports).catch(() => 0);
   }
 
   // ===== 7) المهام — لوحة الرئيسية المضمّنة (task_service.list_tasks) =====
@@ -326,11 +327,8 @@ export async function GET(req: NextRequest) {
   // ===== 9) بناء التنبيهات بالترتيب المكتبي + فلترة العمر والمخفاة =====
   const built: DashboardAlert[] = buildDashboardAlerts(
     {
-      missingDailyReports: missingReports.map((m) => ({
-        contractNumber: m.contractNumber,
-        customerName: m.customerName,
-        label: m.label,
-      })),
+      // Dashboard visibility is independent of which participants receive bell notices.
+      missingDailyReports: canViewContracts ? missingReports : [],
       expiring,
       planItems,
       stalePinned,

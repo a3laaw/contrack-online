@@ -120,6 +120,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   // G3 — إشعار تراجع المرحلة (المدير المنفِّذ مستبعد)
   try {
     await notifyTransaction({
+      companyId: guard.user.companyId,
       transactionType: "contract",
       transactionId: contractId,
       type: NOTIF_STAGE,
@@ -375,6 +376,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     }
     if (notifText) {
       await notifyTransaction({
+        companyId: guard.user.companyId,
         transactionType: "contract",
         transactionId: contractId,
         type: NOTIF_STAGE,

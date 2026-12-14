@@ -48,18 +48,24 @@ function fmtWhen(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function NotificationBell({ onOpenTransaction }: { onOpenTransaction?: (transactionType: string, transactionId: number) => void }) {
+export function NotificationBell({ viewerKey, contractsAllowed, onOpenTransaction }: {
+  viewerKey: string;
+  contractsAllowed: boolean;
+  onOpenTransaction?: (transactionType: string, transactionId: number) => void;
+}) {
   const qc = useQueryClient();
   const [open, setOpen] = React.useState(false);
 
+  const queryKey = React.useMemo(() => ["notifications", viewerKey], [viewerKey]);
   const notifQuery = useQuery<NotificationsResponse>({
-    queryKey: ["notifications"],
+    queryKey,
+    enabled: contractsAllowed,
     queryFn: () => apiGet<NotificationsResponse>("/api/notifications"),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
-  const items = notifQuery.data?.items ?? [];
-  const count = notifQuery.data?.count ?? 0;
+  const items = contractsAllowed && !notifQuery.isError ? notifQuery.data?.items ?? [] : [];
+  const count = contractsAllowed && !notifQuery.isError ? notifQuery.data?.count ?? 0 : 0;
 
   React.useEffect(() => {
     if (!(notifQuery.error instanceof ApiError)) return;
@@ -67,15 +73,15 @@ export function NotificationBell({ onOpenTransaction }: { onOpenTransaction?: (t
   }, [notifQuery.error]);
 
   const invalidate = React.useCallback(() => {
-    qc.invalidateQueries({ queryKey: ["notifications"] });
-  }, [qc]);
+    if (contractsAllowed) qc.invalidateQueries({ queryKey });
+  }, [contractsAllowed, qc, queryKey]);
 
   const markOne = React.useCallback(
     async (n: NotifItem) => {
       try {
-        await apiPost("/api/notifications/read", { id: n.id });
+        const { marked } = await apiPost<{ marked: boolean }>("/api/notifications/read", { id: n.id });
         invalidate();
-        onOpenTransaction?.(n.transactionType, n.transactionId);
+        if (marked) onOpenTransaction?.(n.transactionType, n.transactionId);
       } catch (e) {
         console.error(errMessage(e));
       }
