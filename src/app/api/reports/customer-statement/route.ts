@@ -14,6 +14,7 @@ import { round3 } from '@/lib/format'
 import {
   EPS, addMonths, isSupervisionContract, supervisionStatus, todayNoon,
 } from '../_server'
+import { buildCustomerServiceJournalMoves, SERVICE_SECTION_LABEL } from '@/lib/report-server'
 import type { CustomerStatementDTO, CustomerStatementRow } from '@/lib/report-types'
 
 /** yyyy-MM-dd من Date أو من النص المخزن */
@@ -209,6 +210,42 @@ export async function GET(req: NextRequest) {
     })
   }
 
+  // ===== خدمات بدون عقد — من القيود المرحّلة (جولة الأساس) =====
+  // نفس مصدر الكشف العام (buildCustomerServiceJournalMoves) وبنفس منطق الفترة
+  // (افتتاحي تراكمي قبل validFrom + مرئي ضمن [from,to]) ⇒ تطابق الرصيد عن
+  // نفس العميل ونفس الفترة في المسارين. عكس إلغاء القبض قيد بتاريخ يوم عكسه
+  // فلا يغيّر أرصدة الفترات قبل العكس، ولا مساس بحركات العقود أعلاه.
+  // (التقرير شامل دائمًا — لا فلتر عقد ممرّر هنا إلا بالـcontractId الصريح،
+  //  وفي تلك الحالة يبقى كشف العقد محددًا كما هو بلا قسم خدمات.)
+  if (!contractIdParam) {
+    const serviceMoves = await buildCustomerServiceJournalMoves(customerId)
+    if (serviceMoves.length) {
+      const allRows: CustomerStatementRow[] = serviceMoves.map((m) => ({
+        date: m.date,
+        contractNumber: SERVICE_SECTION_LABEL,
+        kind: 'move', ref: m.ref,
+        description: m.desc,
+        debit: m.debit, credit: m.credit, balance: 0,
+      }))
+      let sOpening = 0
+      let shown = allRows
+      if (validFrom) {
+        const before = allRows.filter((r) => r.date < validFrom)
+        sOpening = round3(before.reduce((s, r) => s + r.debit - r.credit, 0))
+        shown = allRows.filter((r) => r.date >= validFrom && (!validTo || r.date <= validTo))
+      } else {
+        shown = allRows.filter((r) => !validTo || r.date <= validTo)
+      }
+      per.push({
+        number: SERVICE_SECTION_LABEL,
+        opening: sOpening,
+        shown,
+        debit: round3(shown.reduce((s, r) => s + r.debit, 0)),
+        credit: round3(shown.reduce((s, r) => s + r.credit, 0)),
+      })
+    }
+  }
+
   const totalOpening = round3(per.reduce((s, p) => s + p.opening, 0))
   const merged = per.flatMap((p) => p.shown)
   merged.sort((a, b) =>
@@ -236,7 +273,7 @@ export async function GET(req: NextRequest) {
     const closing = round3(p.opening + p.debit - p.credit)
     rows.push({
       date: '', contractNumber: p.number, kind: 'subtotal', ref: '',
-      description: `إجمالي عقد ${p.number}`,
+      description: p.number === SERVICE_SECTION_LABEL ? `إجمالي ${SERVICE_SECTION_LABEL} (بدون عقد)` : `إجمالي عقد ${p.number}`,
       debit: p.debit, credit: p.credit, balance: closing,
     })
   }

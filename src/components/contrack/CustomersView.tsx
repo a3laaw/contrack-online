@@ -40,6 +40,7 @@ import { CustomerEditPage } from "./CustomerEditPage";
 import { ProjectsManagerDialog } from "./ProjectsManagerDialog";
 import { QuotesManagerDialog } from "./QuotesManagerDialog";
 import { useFeatureFlags } from "./FeatureFlagsProvider";
+import { canAddCustomerPerms, type PermsMap } from "./nav-perms";
 import type { Customer, CustomersResponse, User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 
@@ -49,6 +50,8 @@ interface CustomersViewProps {
   onNewContract: (customerId: number) => void;
   /** فتح ملف العميل كصفحة داخلية (بدل النافذة — كالمكتبي dealings._open_customer) */
   onOpenCustomerFile: (customerId: number) => void;
+  /** جولة الأساس — خريطة الصلاحيات من /api/auth/me: تمييز المحاسب (يضيف عملاء) عن المراجع (قراءة فقط) */
+  perms?: PermsMap;
 }
 
 export function CustomersView({
@@ -56,10 +59,14 @@ export function CustomersView({
   onAuthError,
   onNewContract,
   onOpenCustomerFile,
+  perms,
 }: CustomersViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = user.role === "admin" || user.role === "developer";
+  // جولة الأساس — إضافة عميل للمدير والمحاسب (صلاحية إنشاء المستندات المالية) حصرًا،
+  // والمراجع (القراءة فقط) يبقى بلا أزرار كتابة كما هو — التعديل والحذف للمدير كما كانا
+  const canAddCustomer = canAddCustomerPerms(perms, manager);
   const flags = useFeatureFlags();
   // مفتاح المزايا «المشاريع» — كما تتبع بطاقة العداد المكتبية (main_window.py:154)
   const projectsOn = flags.enabled("projects");
@@ -151,7 +158,7 @@ export function CustomersView({
           <span aria-hidden>🧾</span>
           عروض الأسعار
         </Button>
-        {manager && (
+        {canAddCustomer && (
           <Button className="h-9 gap-1.5" onClick={openAdd}>
             <Plus className="size-4" />
             عميل جديد

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, audit, authGuard, jsonError, ok, parseDay } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
 import { computeNetDue } from "@/lib/phase-a-core";
@@ -178,6 +179,10 @@ export async function PATCH(req: NextRequest, { params }: P) {
   // ===== التعديل =====
   const guard = await authGuard(req, "screen_invoices");
   if ("response" in guard) return guard.response;
+  // جولة الأساس ③ — المراجع للقراءة فقط: لا تعديل فواتير خادميًا (الإلغاء أعلاه مدير حصرًا أصلاً)
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تعديل الفواتير", 403);
+  }
 
   const inv = await db.invoice.findUnique({
     where: { id },

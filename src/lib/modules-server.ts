@@ -8,6 +8,8 @@ import "server-only";
  */
 import { sysDb } from "@/lib/db";
 import {
+  BASE_ONLY_CODE,
+  BASE_ONLY_LABEL,
   CORE_MODULE_CODE,
   MODULE_CATALOG,
   moduleByCode,
@@ -139,11 +141,20 @@ export async function companyModulesState(companyId: number) {
   });
 }
 
-/** أكواد الطلب المخزنة JSON — مع ترجيع للنشاط النصي القديم (طلبات ما قبل الكتالوج) */
+/** أكواد الطلب المخزنة JSON — مع ترجيع النشاط النصي القديم (طلبات ما قبل الكتالوج).
+ *  قرار جولة التطابق (تصحيح فوق جولة الأساس):
+ *  • ["base_only"] المخزنة = الاختيار الصريح «الأساس فقط» من بوابة الأنشطة ⇒ [] (بلا أنشطة اختيارية).
+ *  • [] أو غياب الحقل (افتراضي المخطط في الطلبات القديمة) أو نص حر أو JSON غير صالح
+ *    ⇒ افتراضي مقاولات كما كان حرفيًا — القديم الفارغ يتوافق بموديول المقاولات ولا يُعامل كأساس.
+ *  • مصفوفة صالحة غير فارغة ⇒ كما هي. */
 export function parseRequestModules(request: { modules: string; activity: string }): string[] {
   try {
     const parsed = JSON.parse(request.modules || "[]");
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed.filter((c) => typeof c === "string");
+    if (Array.isArray(parsed)) {
+      const codes = parsed.filter((c) => typeof c === "string" && c !== BASE_ONLY_CODE);
+      if (parsed.includes(BASE_ONLY_CODE)) return codes; // الاختيار الصريح المخزن — أساس فقط
+      return codes.length ? codes : ["contracting"]; // القديم الفارغ — افتراضي مقاولات كما كان
+    }
   } catch {
     /* طلب قديم بنص حر */
   }
@@ -151,11 +162,19 @@ export function parseRequestModules(request: { modules: string; activity: string
   return ["contracting"];
 }
 
-/** تسمية أنشطة طلب للعرض */
+/** تسمية أنشطة طلب للعرض:
+ *  • ["base_only"] المخزنة = الاختيار الصريح ⇒ «الأساس فقط».
+ *  • [] القديمة (افتراضي المخطط بلا قيمة مميزة) ⇒ نص النشاط المخزن أو «مقاولات» — كالعرض القديم تمامًا.
+ *  • غير ذلك ⇒ تسمية الأكواد من الكتالوج. */
 export function requestModulesLabel(request: { modules: string; activity: string }): string {
   try {
     const parsed = JSON.parse(request.modules || "[]");
-    if (Array.isArray(parsed) && parsed.length > 0) return moduleSelectionLabel(parsed);
+    if (Array.isArray(parsed)) {
+      if (parsed.includes(BASE_ONLY_CODE)) return BASE_ONLY_LABEL;
+      const codes = parsed.filter((c) => typeof c === "string" && c !== BASE_ONLY_CODE);
+      if (codes.length) return moduleSelectionLabel(codes);
+      return request.activity || moduleSelectionLabel(["contracting"]); // القديم الفارغ — كالقديم
+    }
   } catch {
     /* نص حر */
   }

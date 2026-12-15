@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { nextNumberByKey } from "@/lib/contrack-server";
 import { CONTRACT_STATUS_CANCELLED } from "@/lib/contract-status-constants";
 
@@ -45,10 +46,15 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** إنشاء عميل — كود تلقائي C-0001 عبر عدّاد customer:code (ذري مع إعادة محاولة عند التضارب) */
+/** إنشاء عميل — كود تلقائي C-0001 عبر عدّاد customer:code (ذري مع إعادة محاولة عند التضارب)
+ *  جولة الأساس: المحاسب (المستندات المالية) يضيف عملاء كما هو مطلوب — والمراجع
+ *  (القراءة فقط: بلا أي صلاحية إجراء فعّالة) يُرفض خادميًا 403 حتى لو طلب مباشرًا. */
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن إنشاء عملاء", 403);
+  }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const name = String(body.name || "").trim();

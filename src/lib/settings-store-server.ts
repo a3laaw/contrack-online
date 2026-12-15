@@ -43,6 +43,11 @@ export interface StoredSettingRow {
 /**
  * قراءة صفوف company_settings للشركة الحالية — الجدول غير مُطبَّق ⇒ [] (الافتراضي).
  * القيم تدخل عبر resolveAllStoreValues في النواة النقية (القيمة المخزنة تُقبل بنوعها المعلن فقط).
+ *
+ * جولة الأساس — تمكين المسارات بلا جلسة (بوابة العميل — المسار العام عبر الرمز):
+ * غياب سياق الشركة (لا جلسة ولا forCompany) ⇒ [] كالجدول غير المطبَّق — تسقط دوال
+ * الحسم على الأكواد الافتراضية بلا انهيار. لا تغيير في مسارات الجلسة إطلاقًا:
+ * فيها السياق موجود فالقراءة تجري كما كانت حرفيًا، والمحتوى المشتق للكشوف دون مساس.
  */
 export async function readStoredSettingRows(): Promise<StoredSettingRow[]> {
   try {
@@ -52,6 +57,7 @@ export async function readStoredSettingRows(): Promise<StoredSettingRow[]> {
     return rows;
   } catch (e) {
     if (isStoreNotApplied(e)) return [];
+    if (e instanceof Error && e.message.includes("سياق الشركة مفقود")) return [];
     throw e;
   }
 }

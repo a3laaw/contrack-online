@@ -10,7 +10,7 @@ import { db, sysDb } from "@/lib/db";
 import { jsonError, ok } from "@/lib/api-utils";
 import { hashPassword } from "@/lib/auth";
 import { validateRegistrationInput } from "@/lib/saas-core";
-import { validateModuleSelection, moduleSelectionLabel } from "@/lib/modules-catalog";
+import { validateModuleSelection, moduleSelectionLabel, BASE_ONLY_CODE } from "@/lib/modules-catalog";
 import { validateActivityType } from "@/lib/activity-types";
 
 // حد معدل بسيط في الذاكرة — يكفي لبوابة تقديم الطلبات (الإعادة عند النشر المتعدد مقبولة)
@@ -59,7 +59,11 @@ export async function POST(req: NextRequest) {
   // (activity النص الحر صار مشتقًا من الاختيار للعرض والتوافق)
   const modulesSel = validateModuleSelection(body.modules);
   if (!modulesSel.ok) return jsonError(modulesSel.error);
-  const modulesJson = JSON.stringify(modulesSel.codes);
+  // (تصحيح جولة التطابق) الاختيار الصريح «الأساس فقط» — modules مصفوفة بلا أنشطة اختيارية —
+  // يُخزَّن بالرمز المحجوز "base_only" مميزًا عن افتراضي الطلبات القديمة "[]"،
+  // فالقديم الفارغ يعود للتوافق بموديول المقاولات كما كان، والصريح يبقى أساسًا فقط.
+  const explicitBaseOnly = Array.isArray(body.modules) && modulesSel.codes.length === 0;
+  const modulesJson = JSON.stringify(explicitBaseOnly ? [BASE_ONLY_CODE] : modulesSel.codes);
   const activityLabel = moduleSelectionLabel(modulesSel.codes);
 
   const companyExists = await db.company.findFirst({

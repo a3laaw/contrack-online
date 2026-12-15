@@ -11,7 +11,7 @@ import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { ensureSeedData } from "@/lib/seed-defaults";
 import { getPlanByCode } from "@/lib/saas-server";
 import { addDays, validateAdminUsername } from "@/lib/saas-core";
-import { validateModuleSelection } from "@/lib/modules-catalog";
+import { validateModuleSelection, BASE_ONLY_CODE } from "@/lib/modules-catalog";
 import { parseRequestModules, seedCompanyModules } from "@/lib/modules-server";
 
 type P = { params: Promise<{ id: string }> };
@@ -109,7 +109,9 @@ export async function POST(req: NextRequest, { params }: P) {
     data: {
       status: "approved",
       requestedUsername: username, // توثيق الاسم الفعلي المعتمد
-      modules: JSON.stringify(modulesSel.codes), // توثيق الأنشطة الفعلية المعتمدة
+      // توثيق الأنشطة الفعلية المعتمدة — و«الأساس فقط» الصريح يبقى مخزنًا مميزًا
+      // بالرمز المحجوز "base_only" لا "[]" (افتراضي القديمة) حتى بعد الاعتماد (تصحيح جولة التطابق)
+      modules: JSON.stringify(modulesSel.codes.length ? modulesSel.codes : [BASE_ONLY_CODE]),
       createdCompanyId: company.id,
       processedBy: guard.user.username,
       processedAt: new Date(),

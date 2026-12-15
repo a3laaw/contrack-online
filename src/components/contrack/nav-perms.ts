@@ -139,3 +139,28 @@ export function canOpenView(
   if (!key) return true; // الرئيسية بلا باب كالمكتبي
   return gate.permOn(key);
 }
+
+/**
+ * جولة الأساس — دور «القراءة فقط» (حزمة المراجع):
+ * مدير/مطور لا يقرآن أبدًا، وخريطة الصلاحيات المحمّلة كاملةً تعبر عن «قراءة فقط»
+ * حين لا يملك المستخدم أي مفتاح إجراء فعّال (action_* = true) — فحزمة المراجع
+ * شاشات وتقارير بلا إجراءات، والمفتاح المجهول/الخريطة غير المحمّلة لا تقيّدان
+ * (نفس قاعدة permAllows) فلا يُحجب شيء قبل اكتمال التحميل.
+ */
+export function isReadOnlyPerms(perms: PermsMap, isManager = false): boolean {
+  if (isManager) return false;
+  if (!perms) return false;
+  return !Object.keys(perms).some((k) => k.startsWith("action_") && perms[k] === true);
+}
+
+/**
+ * جولة الأساس — من يستطيع إضافة عميل؟
+ * المدير/المطور دائمًا، ومن يملك صلاحية إنشاء المستندات المالية (حزمة المحاسب
+ * action_add_voucher) — أما «القراءة فقط» (المراجع) فلا يضيف ولا يعدل.
+ * مبنية فوق isReadOnlyPerms وتشترك معها في القاعدة نفسها.
+ */
+export function canAddCustomerPerms(perms: PermsMap, isManager = false): boolean {
+  if (isManager) return true;
+  if (!perms) return false;
+  return perms["action_add_voucher"] === true;
+}

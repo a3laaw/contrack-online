@@ -37,8 +37,10 @@ export async function GET(req: NextRequest, { params }: P) {
   if (!verified.ok) return verified.response;
   const { customerId: rowCustomerId, companyId: rowCompanyId } = verified.row;
 
-  // د5 — نفس كشف ر2 حرفيًا: نفس البناء والفلاتر الافتراضية (كل العقود بلا حدود فترة)
-  const data = await buildCustomerStatement(rowCustomerId, {}, forCompany(rowCompanyId));
+  // د5 — نفس كشف ر2 حرفيًا: نفس البناء والفلاتر الافتراضية (كل العقود بلا حدود فترة).
+  // جولة الأساس — withServiceSection=false: محتوى بوابة العميل مجمّد كالأساس حرفيًا،
+  // فلا يدخل قسم «خدمات بدون عقد» إلى كشف البوابة إطلاقًا (تجميد المحتوى — قرار المالك).
+  const data = await buildCustomerStatement(rowCustomerId, { withServiceSection: false }, forCompany(rowCompanyId));
   if (!data) return portalGenericReject(); // Cascade حذف العميل يزيل رموزه — يبقى أمان الفشل
 
   const settings = await getSettingsRow(forCompany(rowCompanyId), rowCompanyId);

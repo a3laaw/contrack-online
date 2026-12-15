@@ -142,3 +142,15 @@ export async function permsForUser(userId: number, role: string): Promise<Record
     PERMISSIONS.map((p) => [p.key, custom.has(p.key) ? (custom.get(p.key) as boolean) : roleDefaultAllowed(role, p.key)])
   );
 }
+
+/**
+ * جولة الأساس — هل المستخدم «للقراءة فقط»؟ (حزمة المراجع على الخادم):
+ * المدير/المطور لا يقرآن أبدًا، والخريطة الكاملة تعبر عن القراءة فقط حين لا يملك
+ * المستخدم أي مفتاح إجراء فعّال (action_*) — مرآة isReadOnlyPerms بالواجهة.
+ * تستخدم لحارس كتابة العملاء: المراجع يقرأ ولا ينشئ ولا يعدل ولا يحذف.
+ */
+export async function isReadOnlyUser(userId: number, role: string): Promise<boolean> {
+  if (isSuperRole(role)) return false;
+  const perms = await permsForUser(userId, role);
+  return !Object.keys(perms).some((k) => k.startsWith("action_") && perms[k] === true);
+}

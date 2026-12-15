@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, todayStr } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { canInvoiceSubmit, INV_STATE_SUBMITTED } from "@/lib/invoice-state-core";
 
 type P = { params: Promise<{ id: string }> };
@@ -12,6 +13,10 @@ type P = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_invoices");
   if ("response" in guard) return guard.response;
+  // جولة الأساس ③ — المراجع للقراءة فقط: لا تقديم فواتير خادميًا
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تقديم الفواتير", 403);
+  }
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");

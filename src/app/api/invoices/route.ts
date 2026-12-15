@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, nextNumber, ok, parseDay } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
 import { computeNetDue, computeRemainingNow, validateRetentionRate } from "@/lib/phase-a-core";
@@ -138,6 +139,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_invoices");
   if ("response" in guard) return guard.response;
+  // جولة الأساس ③ — المراجع للقراءة فقط: لا إصدار فواتير خادميًا (المحاسب والبقية كما هم)
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن إصدار الفواتير", 403);
+  }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const customerId = intOr(body.customerId, 0);

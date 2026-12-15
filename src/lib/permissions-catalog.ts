@@ -153,10 +153,17 @@ export const ACCOUNTING_ROLE_PRESETS: Record<
 
 const PERM_BY_KEY = new Map(PERMISSIONS.map((p) => [p.key, p]));
 
-/** افتراضيات الدور للمفتاح — مرآة role_perm_defaults: المدير والمطور الكل، والسكرتير حسب علم المفتاح المكتبية */
+/** افتراضيات الدور للمفتاح — مرآة role_perm_defaults: المدير والمطور الكل، والسكرتير حسب علم المفتاح المكتبية.
+ *  جولة الأساس ③ — «المراجع للقراءة فقط» سارية على الخادم لا واجهة حصرًا: افتراضيات دور
+ *  auditor بلا أي مفتاح إجراء فعّال (action_* = false دائمًا) — شاشاته وتقاريره للقراءة
+ *  كما هي، فتُقفل الكتابة من مصدرها: isReadOnlyUser يرى صفر إجراءات، وحارس السندات
+ *  (action_add_voucher) وحرارس العملاء/الفواتير ترفض 403 حتى بلا تخصيص صريح.
+ *  (التخصيص الصريح عبر user_permissions يظل أسبق — إن منح المدير المراجع إجراءً فعّالًا
+ *  فعندئذٍ فقط يعود قابلًا للكتابة بقراره المعلم.) */
 export function roleDefaultAllowed(role: string, permKey: string): boolean {
   if (isSuperRole(role)) return true;
   if (role === "secretary") return PERM_BY_KEY.get(permKey)?.secretary ?? true; // المفتاح المجهول لا يُقيّد (كالمصدر)
+  if (role === "auditor") return !permKey.startsWith("action_"); // المراجع للقراءة فقط — صفر إجراءات
   return true;
 }
 

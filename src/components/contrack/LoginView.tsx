@@ -101,6 +101,9 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
   const [activityType, setActivityType] = React.useState(""); // كود نوع النشاط — يقود الاقتراح
   const [join, setJoin] = React.useState(EMPTY_JOIN);
   const [selected, setSelected] = React.useState<string[]>([]); // الأنشطة المختارة — تُملأ من اقتراح النوع
+  // جولة الأساس — الاختيار الصريح «الأساس فقط»: عمود النظام (المحاسبة والخزينة) وحده بلا أنشطة إضافية.
+  // يميّز عن الطرق القديمة: غياب modules خادميًا يبقى افتراضي مقاولات، أما [] الصريحة فاختيار واعٍ.
+  const [baseOnly, setBaseOnly] = React.useState(false);
   const [joinError, setJoinError] = React.useState("");
   const [joinDone, setJoinDone] = React.useState<number | null>(null); // رقم الطلب المرجعي
   const [joinLoading, setJoinLoading] = React.useState(false);
@@ -145,15 +148,26 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
   const toggleModule = (code: string) => {
     const def = moduleByCode(code);
     if (!def || def.core || !def.available) return; // الكور مشمول دائمًا و«قريبًا» غير قابل للاختيار
+    setBaseOnly(false); // أي اختيار يدوي يلغي وضع «الأساس فقط» الصريح
     setSelected((prev) =>
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
+  };
+
+  /** جولة الأساس — «الأساس فقط» الصريح: تفريغ الاختيار وإرسال [] صريحة (لا تخلط مع الطرق القديمة) */
+  const toggleBaseOnly = () => {
+    setBaseOnly((prev) => {
+      if (!prev) setSelected([]);
+      return !prev;
+    });
+    setJoinError("");
   };
 
   /** اختيار نوع النشاط — الاقتراح يُطبّق فورًا (اشتقاقي من النوع حصرًا) وتعديلات سابقة تُستبدل */
   const pickActivityType = (code: string) => {
     setActivityType(code);
     setSelected(suggestedModulesFor(code));
+    setBaseOnly(false); // اقتراح النوع يلغي «الأساس فقط» الصريح
     setJoinError("");
   };
 
@@ -189,8 +203,8 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
       setJoinStep(1);
       return;
     }
-    if (selected.length === 0) {
-      setJoinError("اختر نشاطًا واحدًا على الأقل");
+    if (!baseOnly && selected.length === 0) {
+      setJoinError("اختر نشاطًا واحدًا على الأقل — أو اختر «الأساس فقط» صراحةً");
       return;
     }
     if (!join.companyName.trim() || !join.contactName.trim()) {
@@ -219,7 +233,9 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
         email: join.email.trim(),
         adminFullName: join.adminFullName.trim() || join.contactName.trim(),
         activityType,
-        modules: selected,
+        // جولة الأساس: «الأساس فقط» الصريح يُرسل [] (اختيار واعٍ) — وليس غياب الحقل
+        // (الغياب خادميًا = طلب قديم يبقى مقاولات افتراضيًا بلا أي تغيير)
+        modules: baseOnly ? [] : selected,
         requestedUsername: join.requestedUsername.trim(),
         password: join.password,
       });
@@ -238,6 +254,7 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
       setActivityType("");
       setJoin(EMPTY_JOIN);
       setSelected([]);
+      setBaseOnly(false);
       setJoinError("");
       setJoinDone(null);
       // تنظيف الرابط من ?join=1 حتى لا تعود البوابة عند تحديث الصفحة
@@ -488,6 +505,35 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
                         );
                       })}
                     </div>
+                    {/* جولة الأساس — بطاقة الاختيار الصريح «الأساس فقط» */}
+                    <button
+                      type="button"
+                      onClick={toggleBaseOnly}
+                      aria-pressed={baseOnly}
+                      className={
+                        baseOnly
+                          ? "flex w-full items-center gap-3 rounded-xl border-2 border-primary bg-primary-soft/60 p-4 text-start transition-all shadow-sm"
+                          : "flex w-full items-center gap-3 rounded-xl border bg-card p-4 text-start transition-all hover:border-primary/50 hover:shadow-sm"
+                      }
+                    >
+                      <span className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${baseOnly ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"}`}>
+                        <CoreIcon className="size-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-sm font-bold">
+                          الأساس فقط — المحاسبة والخزينة بلا أنشطة إضافية
+                          {baseOnly && (
+                            <Badge className="gap-1 bg-primary text-primary-foreground">
+                              <CheckCircle2 className="size-3" />
+                              مختار
+                            </Badge>
+                          )}
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                          لشركات الخدمات الصرفة: العملاء والفواتير والسندات وكشوف الحساب — بلا عقود ومشاريع ومخازن (يمكن تفعيل أي نشاط لاحقًا)
+                        </span>
+                      </span>
+                    </button>
                     {/* بطاقة الكور — مشمولة تلقائيًا */}
                     <div className="flex items-center gap-3 rounded-xl border border-dashed bg-muted/40 p-4">
                       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
@@ -612,21 +658,27 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
                         نوع النشاط: <span className="font-bold text-foreground">{activityTypeName(activityType)}</span>
                       </p>
                       <p className="text-muted-foreground">
-                        الأنشطة: <span className="font-bold text-foreground tabular-nums">{selected.length}</span>
+                        الأنشطة: <span className="font-bold text-foreground tabular-nums">{baseOnly ? "الأساس فقط" : selected.length}</span>
                       </p>
-                      <ul className="space-y-1">
-                        {selected.map((c) => (
-                          <li key={c} className="flex items-center gap-1.5 text-xs font-medium">
-                            <CheckCircle2 className="size-3.5 text-success-ink" />
-                            {moduleByCode(c)?.name}
-                          </li>
-                        ))}
-                      </ul>
+                      {baseOnly ? (
+                        <p className="rounded-md bg-primary-soft/60 px-2 py-1.5 text-[11px] text-primary-soft-foreground">
+                          الاختيار الصريح: المحاسبة والخزينة (عمود النظام) بلا أنشطة إضافية
+                        </p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {selected.map((c) => (
+                            <li key={c} className="flex items-center gap-1.5 text-xs font-medium">
+                              <CheckCircle2 className="size-3.5 text-success-ink" />
+                              {moduleByCode(c)?.name}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <p className="rounded-md bg-primary-soft/60 px-2 py-1.5 text-[11px] text-primary-soft-foreground">
                         تجربة مجانية 14 يومًا تشمل كل ما اخترتم — الحدود تُطبق عند الاشتراك الفعلي
                       </p>
                     </div>
-                    <Button className="w-full gap-2" onClick={submitJoin} disabled={joinLoading || selected.length === 0}>
+                    <Button className="w-full gap-2" onClick={submitJoin} disabled={joinLoading || (!baseOnly && selected.length === 0)}>
                       {joinLoading ? (
                         <>
                           <Loader2 className="size-4 animate-spin" />
@@ -674,10 +726,10 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
             ) : (
               <div className="flex items-center gap-3">
                 <span className="flex-1 text-xs text-muted-foreground">
-                  الأنشطة: <span className="font-bold text-foreground tabular-nums">{selected.length}</span>
-                  {selected.length > 0 && ` — ${selected.map((c) => moduleByCode(c)?.name).filter(Boolean).join(" + ")}`}
+                  الأنشطة: <span className="font-bold text-foreground tabular-nums">{baseOnly ? "الأساس فقط" : selected.length}</span>
+                  {!baseOnly && selected.length > 0 && ` — ${selected.map((c) => moduleByCode(c)?.name).filter(Boolean).join(" + ")}`}
                 </span>
-                <Button onClick={submitJoin} disabled={joinLoading || selected.length === 0} className="gap-2">
+                <Button onClick={submitJoin} disabled={joinLoading || (!baseOnly && selected.length === 0)} className="gap-2">
                   {joinLoading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                   تقديم
                 </Button>

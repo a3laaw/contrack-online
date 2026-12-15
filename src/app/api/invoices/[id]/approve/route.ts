@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { approveInvoiceTx } from "@/lib/invoice-server";
@@ -21,6 +22,10 @@ type P = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_invoices");
   if ("response" in guard) return guard.response;
+  // جولة الأساس ③ — المراجع للقراءة فقط: لا اعتماد فواتير خادميًا
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن اعتماد الفواتير", 403);
+  }
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");

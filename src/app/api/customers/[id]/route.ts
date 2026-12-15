@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -37,10 +38,13 @@ export async function GET(req: NextRequest, { params }: P) {
   });
 }
 
-/** تعديل عميل */
+/** تعديل عميل — المراجع (القراءة فقط) مرفوض خادميًا (جولة الأساس) */
 export async function PATCH(req: NextRequest, { params }: P) {
   const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تعديل العملاء", 403);
+  }
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");
@@ -73,10 +77,13 @@ export async function PATCH(req: NextRequest, { params }: P) {
   return ok({ customer: updated });
 }
 
-/** حذف عميل — ممنوع مع وجود عقود */
+/** حذف عميل — ممنوع مع وجود عقود — المراجع (القراءة فقط) مرفوض خادميًا (جولة الأساس) */
 export async function DELETE(req: NextRequest, { params }: P) {
   const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن حذف العملاء", 403);
+  }
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");

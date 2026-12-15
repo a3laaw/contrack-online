@@ -1092,7 +1092,11 @@ function ApproveDialog({
               })}
             </div>
             {modules.length === 0 && (
-              <p className="text-[11px] text-destructive">نشاط واحد على الأقل مطلوب للاعتماد</p>
+              /* جولة الأساس ③ — بلا أنشطة اختيارية = اعتماد «الأساس فقط» وهو اختيار صريح صالح
+                 (وطلب قديم بقائمة فارغة يُعتمد كالأساس كذلك) — لم يعد رفضًا */
+              <p className="text-[11px] text-muted-foreground">
+                بلا أنشطة اختيارية = اعتماد «الأساس فقط» (المحاسبة والخزينة حصرًا).
+              </p>
             )}
           </div>
           <div className="space-y-1.5">
@@ -1130,7 +1134,8 @@ function ApproveDialog({
           <Button variant="outline" onClick={onClose}>إلغاء</Button>
           <Button
             onClick={() => onConfirm(username.trim(), planCode, modules)}
-            disabled={pending || username.trim().length < 3 || modules.length === 0}
+            /* جولة الأساس ③ — القائمة الفارغة مسموحة = «الأساس فقط» فلا تُعطّل الاعتماد */
+            disabled={pending || username.trim().length < 3}
           >
             {pending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
             اعتماد وإنشاء الشركة

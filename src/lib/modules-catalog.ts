@@ -29,7 +29,9 @@ export const MODULE_CATALOG: ModuleDef[] = [
     available: true,
     core: true,
     // «refs» القوائم المرجعية (الجلسة 11) — مرجعيات مشتركة تخدم كل الأنشطة فتسير مع عمود النظام
-    navModules: ["accounting", "settings", "refs"],
+    // «clients» وحدة العملاء في التنقل العادي (جولة الأساس — رجوع): إدارة العملاء وكشف
+    //    حسابهم من الأساس المشترك لكل شركة حتى «الأساس فقط» — فالذمم والأرصدة ليست ملك مقاولات حصرًا
+    navModules: ["accounting", "settings", "refs", "clients"],
   },
   {
     code: "contracting",
@@ -118,6 +120,20 @@ export const MODULE_CATALOG: ModuleDef[] = [
 /** كود موديول الأساس (المحاسبة) — مشمول دائمًا حتى بلا صفوف company_modules */
 export const CORE_MODULE_CODE = "accounting";
 
+/**
+ * تسمية الاختيار الصريح «الأساس فقط» — شركة تختار عمود النظام وحده بلا أنشطة إضافية.
+ * (تصحيح جولة التطابق) التمييز عن الطرق القديمة صار مخزنًا لا مشتقًا: الاختيار الصريح
+ * يُخزَّن بالرمز المحجوز BASE_ONLY_CODE أدناه، أما غياب الحقل أو "[]" فهو الطلب القديم
+ * بلا خطة ⇒ مقاولات افتراضيًا كما كان — ولا يُخلّ أحدهما بالآخر.
+ */
+export const BASE_ONLY_LABEL = "الأساس فقط";
+
+/** الرمز المحجوز المخزَّن في عمود modules عند الاختيار الصريح «الأساس فقط» —
+ *  مميز عن افتراضي الطلبات القديمة "[]" (بلا تعديل مخطط ولا بيانات قديمة).
+ *  لا يظهر للواجهة إطلاقًا: parseRequestModules تعيده [] والشاشات تقرأ عبرها،
+ *  وseedCompanyModules كان سيتجاهله فحسب — لكن المسارين لا يمرران به خامًا أصلًا. */
+export const BASE_ONLY_CODE = "base_only";
+
 export function moduleByCode(code: string): ModuleDef | undefined {
   return MODULE_CATALOG.find((m) => m.code === code);
 }
@@ -127,7 +143,10 @@ export function selectableModules(): ModuleDef[] {
   return MODULE_CATALOG.filter((m) => m.available && !m.core);
 }
 
-/** تنظيف قائمة أكواد مختارة من عميل (طلب انضمام/إنشاء يدوي): يصحح ويستبعد ويعيد خطأ واضح */
+/** تنظيف قائمة أكواد مختارة من عميل (طلب انضمام/إنشاء يدوي): يصحح ويستبعد ويعيد خطأ واضح.
+ *  تمييز جولة الأساس (بلا تغيير الطرق القديمة):
+ *  • codes == null (غياب الحقل كليًا) ⇒ طلب قديم ما قبل الكتالوج — افتراضي مقاولات كما كان حرفيًا.
+ *  • codes = [] صريحة (أو ["accounting"] وحدها) ⇒ «الأساس فقط» اختيار واعٍ — صالح بلا أنشطة إضافية. */
 export function validateModuleSelection(
   codes: unknown
 ): { ok: true; codes: string[] } | { ok: false; error: string } {
@@ -142,12 +161,15 @@ export function validateModuleSelection(
     if (!def.available) return { ok: false, error: `نشاط «${def.name}» غير متاح بعد — قريبًا` };
     if (!clean.includes(def.code)) clean.push(def.code);
   }
-  if (clean.length === 0) return { ok: false, error: "اختر نشاطًا واحدًا على الأقل" };
+  // قائمة صريحة بلا أنشطة إضافية = «الأساس فقط» — اختيار صالح لا يُرفض (والكور مشمول دائمًا)
   return { ok: true, codes: clean };
 }
 
-/** تسمية عربية لقائمة أكواد (تُخزن في حقل activity للعرض والتوافق) */
+/** تسمية عربية لقائمة أكواد (تُخزن في حقل activity للعرض والتوافق):
+ * قائمة فارغة صريحة = «الأساس فقط» (اختيار واعٍ لعمود النظام وحده — جولة الأساس)،
+ * والقوائم المعروفة تُسمّى بأسمائها، والسقوط النهائي يبقى «مقاولات» للطرق القديمة. */
 export function moduleSelectionLabel(codes: string[]): string {
+  if (codes.length === 0) return BASE_ONLY_LABEL;
   const names = codes
     .map((c) => moduleByCode(c)?.name)
     .filter((n): n is string => !!n);

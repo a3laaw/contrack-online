@@ -557,6 +557,7 @@ function AppRoot() {
           onAuthError={onAuthError}
           onNewContract={startNewContractForCustomer}
           onOpenCustomerFile={openCustomerFile}
+          perms={perms}
         />
       )}
       {view === "customer-file" && customerFileId !== null && (

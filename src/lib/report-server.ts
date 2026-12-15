@@ -409,10 +409,74 @@ export interface CustomerStatementResult {
   }[];
 }
 
+/**
+ * خيارات بناء كشف العميل الشامل:
+ *  • withServiceSection (افتراضي true): قسم «خدمات بدون عقد» من القيود المرحّلة —
+ *    جولة الأساس. بوابة العميل (المحتوى مجمّد كالأساس حرفيًا) تُستدعيه بـfalse حصرًا
+ *    حتى يبقى كشفها كما كان قبل الجولة دون أي صف خدمات.
+ *  • contractId: كشف عقد محدد — يُلغي القسم الخدمي داخليًا (المحتوى مجمّد كالأساس).
+ */
+
+// ==================== خدمات بدون عقد — من القيود المرحّلة (جولة الأساس) ====================
+
+/** معرف القسم الوهمي لصفوف الخدمات (بلا عقد) في الكشوف والتقرير */
+export const SERVICE_SECTION_ID = 0;
+/** عنوان القسم الظاهر في عمود العقد */
+export const SERVICE_SECTION_LABEL = "خدمات";
+
+export interface ServiceJournalMove {
+  /** تاريخ القيد المرحّل نفسه — وعكس الإلغاء بتاريخ يوم عكسه لا يوم الأصل */
+  date: string;
+  ref: string;
+  desc: string;
+  debit: number;
+  credit: number;
+  entryNo: number;
+}
+
+/**
+ * حركات الخدمات (بلا عقد) للعميل من الأستاذ حصرًا — مصدر الحقيقة الوحيد (جولة الأساس):
+ * • حسابات ذمم العملاء (عائلة 1121 بمفتاح receivable) ببُعد العميل وبدون بُعد عقد.
+ * • القيود posted حصرًا (القيود المرحّلة).
+ * • كل قيد بتاريخه هو — قيد الفاتورة بتاريخها، قيد القبض بتاريخه، وعكس إلغاء
+ *   القبض قيد مستقل بتاريخ يوم الإلغاء ⇒ القبض المُلغى لاحقًا لا يغيّر أرصدة
+ *   الفترات التي قبل العكس إطلاقًا (لا أثر رجعي).
+ */
+export async function buildCustomerServiceJournalMoves(
+  customerId: number,
+  client: Prisma.TransactionClient = db
+): Promise<ServiceJournalMove[]> {
+  const arCode = await resolveDefaultAccountCode("receivable"); // S2-2 — سقوط 1121
+  const arAccounts = await client.account.findMany({
+    where: { code: { startsWith: arCode }, isActive: true },
+    select: { id: true },
+  });
+  if (!arAccounts.length) return [];
+  const lines = await client.journalLine.findMany({
+    where: {
+      accountId: { in: arAccounts.map((a) => a.id) },
+      customerId,
+      contractId: null, // الخدمات فقط — حركات العقود تسير بمسارها التعاقدي كما هو بلا تغيير
+      entry: { status: "posted" },
+    },
+    orderBy: [{ entry: { entryDate: "asc" } }, { entry: { entryNo: "asc" } }, { id: "asc" }],
+    include: { entry: { select: { entryNo: true, entryDate: true, description: true } } },
+    take: 5000, // حماية عرض كمسار الأستاذ نفسه
+  });
+  return lines.map((l) => ({
+    date: l.entry.entryDate,
+    ref: `#${l.entry.entryNo}`,
+    desc: l.description || l.entry.description || "قيد مرحّل",
+    debit: Number(l.debit),
+    credit: Number(l.credit),
+    entryNo: l.entry.entryNo,
+  }));
+}
+
 /** كشف العميل الشامل — client اختياري للسياقات بلا جلسة (ر5 المسار العام — د4/د5 البطاقة) */
 export async function buildCustomerStatement(
   customerId: number,
-  opts: { contractId?: number; from?: string; to?: string } = {},
+  opts: { contractId?: number; from?: string; to?: string; withServiceSection?: boolean } = {},
   client: Prisma.TransactionClient = db
 ): Promise<CustomerStatementResult | null> {
   const customer = await client.customer.findUnique({
@@ -469,6 +533,43 @@ export async function buildCustomerStatement(
     });
   }
 
+  // ===== خدمات بدون عقد — من القيود المرحّلة (جولة الأساس) =====
+  // تُدمج كقسم وهمي بنفس منطق الفترة (افتتاحي قبل from + مرئي ضمن [from,to])،
+  // بلا أي مساس بحركات العقود أعلاه — شركات المقاولات كشفها العام كما هو حرفيًا.
+  // والافتتاحي الخدمي محسوب من القيود نفسها (تراكمي قبل بداية الفترة) فلا تأثير رجعي لعكسٍ لاحق.
+  // كشف عقد محدد (contractId ممرر) يبقى كما هو حرفيًا — القسم الخدمي للكشف الشامل حصرًا.
+  // وبوابة العميل تُمرر withServiceSection=false — محتواها مجمّد كالأساس حرفيًا.
+  const withServiceSection = (opts.withServiceSection ?? true) && !opts.contractId;
+  const serviceMoves = withServiceSection ? await buildCustomerServiceJournalMoves(customerId, client) : [];
+  if (serviceMoves.length) {
+    let serviceOpening = 0;
+    let serviceVisible = serviceMoves;
+    if (from) {
+      const before = serviceMoves.filter((m) => m.date && m.date < from);
+      serviceOpening = r3(before.reduce((s, m) => s + m.debit - m.credit, 0));
+      serviceVisible = serviceMoves.filter((m) => (!m.date || m.date >= from) && (!to || m.date <= to));
+    } else if (to) {
+      serviceVisible = serviceMoves.filter((m) => !m.date || m.date <= to);
+    }
+    const sDebit = r3(serviceVisible.reduce((s, m) => s + m.debit, 0));
+    const sCredit = r3(serviceVisible.reduce((s, m) => s + m.credit, 0));
+    totalOpening = r3(totalOpening + serviceOpening);
+    totalDebit = r3(totalDebit + sDebit);
+    totalCredit = r3(totalCredit + sCredit);
+    // القيمة الحالية والمحصّل التعاقديان لا يشملان الخدمات — هما بُعد تعاقدي حصرًا
+    for (const m of serviceVisible) {
+      moves.push({
+        date: m.date, ref: m.ref, desc: m.desc,
+        debit: m.debit, credit: m.credit, balance: 0, kind: "move",
+        contractId: SERVICE_SECTION_ID, contractNumber: SERVICE_SECTION_LABEL,
+      });
+    }
+    perContract.push({
+      contractId: SERVICE_SECTION_ID, contractNumber: SERVICE_SECTION_LABEL,
+      opening: serviceOpening, debit: sDebit, credit: sCredit, balance: 0, remaining: 0,
+    });
+  }
+
   // صف افتتاحي إجمالي واحد حسب إشارة total_opening
   const openingRow: StatementRow = {
     date: from || "", ref: "", desc: "رصيد أول الفترة",
@@ -493,13 +594,18 @@ export async function buildCustomerStatement(
     rows.push(m);
   }
 
-  // إجمالي لكل عقد (subtotal) ثم إجمالي عام (total)
+  // إجمالي لكل عقد (subtotal) ثم إجمالي عام (total) — يشمل قسم الخدمات الوهمي.
+  // (جولة الأساس ③) إجمالي كل قسم من حركاته هو حصرًا: رصيد محلي يبدأ من افتتاحي
+  // القسم ويجمع حركات القسم وحدها — فلا تسرب حركات الخدمات المباشرة (أو حركات
+  // عقد آخر) إلى إجمالي العقد ولو سبقت زمنيًا في الدمج العام، بينما يبقى
+  // الإجمالي العام يجمع العقود والخدمات معًا من الرصيد الجاري المدمج أعلاه.
   for (const pc of perContract) {
-    const contractMoves = moves.filter((m) => m.contractId === pc.contractId);
-    pc.balance = contractMoves.length ? contractMoves[contractMoves.length - 1].balance : pc.opening;
+    const sectionMoves = moves.filter((m) => m.contractId === pc.contractId);
+    pc.balance = r3(pc.opening + sectionMoves.reduce((s, m) => s + m.debit - m.credit, 0));
     pc.remaining = r3(pc.balance);
     rows.push({
-      date: "", ref: pc.contractNumber, desc: `إجمالي العقد ${pc.contractNumber}`,
+      date: "", ref: pc.contractNumber,
+      desc: pc.contractId === SERVICE_SECTION_ID ? `إجمالي ${SERVICE_SECTION_LABEL} (بدون عقد)` : `إجمالي العقد ${pc.contractNumber}`,
       debit: pc.debit, credit: pc.credit, balance: pc.balance, kind: "subtotal",
       contractId: pc.contractId, contractNumber: pc.contractNumber,
     });
