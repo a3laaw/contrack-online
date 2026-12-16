@@ -846,9 +846,11 @@ function RequestsTab({
   }, [data.requests, filter]);
 
   const approveM = useMutation({
-    mutationFn: (v: { id: number; username: string; planCode: string; modules: string[] }) =>
+    mutationFn: (v: { id: number; username: string; email: string; phone: string; planCode: string; modules: string[] }) =>
       apiPost<{ message: string }>(`/api/dev/requests/${v.id}/approve`, {
         username: v.username,
+        email: v.email,
+        phone: v.phone,
         planCode: v.planCode,
         modules: v.modules,
       }),
@@ -1003,8 +1005,8 @@ function RequestsTab({
         moduleCatalog={data.moduleCatalog}
         pending={approveM.isPending}
         onClose={() => setApproveTarget(null)}
-        onConfirm={(username, planCode, modules) =>
-          approveTarget && approveM.mutate({ id: approveTarget.id, username, planCode, modules })
+        onConfirm={(username, email, phone, planCode, modules) =>
+          approveTarget && approveM.mutate({ id: approveTarget.id, username, email, phone, planCode, modules })
         }
       />
 
@@ -1032,15 +1034,20 @@ function ApproveDialog({
   moduleCatalog: CatalogModule[];
   pending: boolean;
   onClose: () => void;
-  onConfirm: (username: string, planCode: string, modules: string[]) => void;
+  // جولة الهوية — البريد والهاتف قابلان للتصحيح قبل الاعتماد (مثل اسم المستخدم)
+  onConfirm: (username: string, email: string, phone: string, planCode: string, modules: string[]) => void;
 }) {
   const [username, setUsername] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [planCode, setPlanCode] = React.useState("trial");
   const [modules, setModules] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     if (target) {
       setUsername(target.requestedUsername);
+      setEmail(target.email || "");
+      setPhone(target.phone || "");
       setPlanCode("trial");
       // الأنشطة: ما اختاره العميل — والغير متاح منها يُستبعد فورًا (قريبًا)
       setModules(target.modules.filter((c) => moduleCatalog.find((m) => m.code === c)?.available));
@@ -1109,6 +1116,32 @@ function ApproveDialog({
               autoComplete="off"
             />
           </div>
+          {/* جولة الهوية (قرار المالك 16-12) — البريد والهاتف إجباريان وقت الاعتماد:
+              الطلبات القديمة الفاضية يتعذر اعتمادها حتى يستكملهما المطور من هنا */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="apr-email">البريد الإلكتروني *</Label>
+              <Input
+                id="apr-email"
+                dir="ltr"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="apr-phone">رقم الهاتف *</Label>
+              <Input
+                id="apr-phone"
+                dir="ltr"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+965..."
+                autoComplete="off"
+              />
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="apr-plan">خطة الاشتراك الأولية</Label>
             <Select value={planCode} onValueChange={setPlanCode}>
@@ -1133,9 +1166,10 @@ function ApproveDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>إلغاء</Button>
           <Button
-            onClick={() => onConfirm(username.trim(), planCode, modules)}
-            /* جولة الأساس ③ — القائمة الفارغة مسموحة = «الأساس فقط» فلا تُعطّل الاعتماد */
-            disabled={pending || username.trim().length < 3}
+            onClick={() => onConfirm(username.trim(), email.trim(), phone.trim(), planCode, modules)}
+            /* جولة الأساس ③ — القائمة الفارغة مسموحة = «الأساس فقط» فلا تُعطّل الاعتماد
+               جولة الهوية — البريد والهاتف إجباريان (الخادم هو المرجع النهائي أيضًا) */
+            disabled={pending || username.trim().length < 3 || !email.trim() || !phone.trim()}
           >
             {pending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
             اعتماد وإنشاء الشركة

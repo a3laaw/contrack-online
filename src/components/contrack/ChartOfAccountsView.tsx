@@ -60,7 +60,8 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import SubsidiariesLedger from "./SubsidiariesLedger";
 import type { AccountDTO, ChartAccountsResponse } from "./contrack-types";
-import { errMessage } from "./contrack-types";
+import { errMessage, isManagerRole, type User } from "./contrack-types";
+import { canWriteAccountingPerms, type PermsMap } from "./nav-perms";
 import { formatKWD } from "@/lib/format";
 import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABEL, TYPE_PREFIX, checkOpeningBalance, type AccountType } from "@/lib/accounting-core";
 
@@ -95,9 +96,11 @@ interface AccountForm {
   isSystem?: boolean;
 }
 
-export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }) {
+export function ChartOfAccountsView({ user, onAuthError, perms }: { user: User; onAuthError: () => void; perms?: PermsMap }) {
   const { toast } = useToast();
   const qc = useQueryClient();
+  // بند ب — الكتابة في الدليل خلف إجراء إنشاء المستندات المالية — المراجع يراها قراءة حصرًا
+  const canWrite = canWriteAccountingPerms(perms, isManagerRole(user.role));
 
   const accQuery = useQuery<ChartAccountsResponse, Error>({
     queryKey: ["accounts"],
@@ -373,19 +376,23 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
             )}
           </span>
           <div className="flex shrink-0 items-center gap-1">
-            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="إضافة حساب فرعي" onClick={() => openAdd(a)}>
-              <Plus className="size-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="تعديل" onClick={() => openEdit(a)}>
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title={a.isActive ? "إيقاف" : "تفعيل"} onClick={() => toggleMutation.mutate(a)}>
-              <RefreshCw className="size-3.5" />
-            </Button>
-            {!a.isSystem && (
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive" title="حذف" onClick={() => { setDeleteTarget(a); setDeleteReason(""); }}>
-                <Trash2 className="size-3.5" />
-              </Button>
+            {canWrite && (
+              <>
+                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="إضافة حساب فرعي" onClick={() => openAdd(a)}>
+                  <Plus className="size-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="تعديل" onClick={() => openEdit(a)}>
+                  <Pencil className="size-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title={a.isActive ? "إيقاف" : "تفعيل"} onClick={() => toggleMutation.mutate(a)}>
+                  <RefreshCw className="size-3.5" />
+                </Button>
+                {!a.isSystem && (
+                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive" title="حذف" onClick={() => { setDeleteTarget(a); setDeleteReason(""); }}>
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -440,13 +447,17 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
             </div>
             <Button variant="outline" size="sm" className="h-9" onClick={expandAll}>توسيع الكل</Button>
             <Button variant="outline" size="sm" className="h-9" onClick={collapseAll}>طي الكل</Button>
-            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => openAdd(null)}>
-              <Plus className="size-4" /> حساب رئيسي
-            </Button>
-            <Button size="sm" className="h-9 gap-1.5" disabled={seedMutation.isPending} onClick={() => seedMutation.mutate()}>
-              <Sparkles className="size-4" />
-              {seedMutation.isPending ? "جارٍ البذر…" : "بذر الدليل الكويتي"}
-            </Button>
+            {canWrite && (
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => openAdd(null)}>
+                <Plus className="size-4" /> حساب رئيسي
+              </Button>
+            )}
+            {canWrite && (
+              <Button size="sm" className="h-9 gap-1.5" disabled={seedMutation.isPending} onClick={() => seedMutation.mutate()}>
+                <Sparkles className="size-4" />
+                {seedMutation.isPending ? "جارٍ البذر…" : "بذر الدليل الكويتي"}
+              </Button>
+            )}
           </div>
 
           {accQuery.isLoading ? (
@@ -469,9 +480,11 @@ export function ChartOfAccountsView({ onAuthError }: { onAuthError: () => void }
               <p className="mt-1 text-xs text-muted-foreground">
                 انقر «بذر الدليل الكويتي» لتوليد دليل مقاولات قياسي كامل بخريطة XBRL جاهزة.
               </p>
-              <Button size="sm" className="mt-3 gap-1.5" disabled={seedMutation.isPending} onClick={() => seedMutation.mutate()}>
-                <Sparkles className="size-4" /> بذر الدليل الكويتي
-              </Button>
+              {canWrite && (
+                <Button size="sm" className="mt-3 gap-1.5" disabled={seedMutation.isPending} onClick={() => seedMutation.mutate()}>
+                  <Sparkles className="size-4" /> بذر الدليل الكويتي
+                </Button>
+              )}
             </div>
           ) : (
             <div className="rounded-lg border">

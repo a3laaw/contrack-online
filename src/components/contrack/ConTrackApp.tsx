@@ -620,6 +620,7 @@ function AppRoot() {
         <VouchersView
           user={user}
           onAuthError={onAuthError}
+          perms={perms}
           presetQ={vouchersPresetQ}
           onConsumePresetQ={() => setVouchersPresetQ(null)}
           presetUnlinkedExpense={vouchersPresetUnlinked}
@@ -630,12 +631,12 @@ function AppRoot() {
       )}
       {view === "custody" && <CustodyView user={user} onAuthError={onAuthError} />}
       {view === "advances" && <AdvancesView user={user} onAuthError={onAuthError} />}
-      {view === "invoices" && <InvoicesView user={user} onAuthError={onAuthError} onOpenJournal={openJournalWithQ} />}
+      {view === "invoices" && <InvoicesView user={user} onAuthError={onAuthError} perms={perms} onOpenJournal={openJournalWithQ} />}
       {view === "gateway" && <GatewayView user={user} onAuthError={onAuthError} />}
       {view === "other-company" && <OtherCompanyView user={user} onAuthError={onAuthError} />}
-      {view === "chart-of-accounts" && <ChartOfAccountsView onAuthError={onAuthError} />}
+      {view === "chart-of-accounts" && <ChartOfAccountsView user={user} onAuthError={onAuthError} perms={perms} />}
       {view === "journal-entries" && (
-        <JournalEntriesView user={user} onAuthError={onAuthError} presetQ={journalPresetQ} onConsumePresetQ={() => setJournalPresetQ(null)} />
+        <JournalEntriesView user={user} onAuthError={onAuthError} perms={perms} presetQ={journalPresetQ} onConsumePresetQ={() => setJournalPresetQ(null)} />
       )}
       {view === "ledger" && <LedgerView onAuthError={onAuthError} />}
       {view === "fiscal-close" && <FiscalPeriodsView user={user} onAuthError={onAuthError} />}
@@ -703,6 +704,7 @@ function AppRoot() {
         <StatementView
           user={user}
           onAuthError={onAuthError}
+          perms={perms}
           presetTarget={statementTarget}
           onConsumePreset={() => setStatementTarget(null)}
         />

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { adminGuard, audit, authGuard, jsonError, normalizeArabic, ok } from "@/lib/api-utils";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import { ACCOUNT_TYPES, checkAccountMutation } from "@/lib/accounting-core";
+import { isReadOnlyUser } from "@/lib/auth";
 
 /**
  * دليل الحسابات — Task 102.
@@ -46,8 +47,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   // باب الصلاحية الموحد — صاحب العمل (سكرتير هنا) يدير الدليل، والمدير/المطور دائمًا
+  // بند ب — المراجع للقراءة فقط سارية خادميًا (كانت فجوة: شاشة الدليل وحدها تفتح الكتابة)
   const guard = await authGuard(req, "screen_chart_of_accounts");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تعديل دليل الحسابات", 403);
+  }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 

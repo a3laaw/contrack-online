@@ -11,6 +11,7 @@
  */
 import type { NavChild, NavModule } from "./nav-structure";
 import type { ViewName } from "./contrack-types";
+import { navModulesFor } from "@/lib/modules-catalog";
 
 /** رسالة حرس التنقل — حرفية المكتبي style.toast في _navigate (main_window.py:1966/1987) */
 export const NAVIGATE_DENIED_MSG = "هذه الشاشة غير متاحة لحسابك.";
@@ -163,4 +164,47 @@ export function canAddCustomerPerms(perms: PermsMap, isManager = false): boolean
   if (isManager) return true;
   if (!perms) return false;
   return perms["action_add_voucher"] === true;
+}
+
+/**
+ * جولة الهوية/الصلاحيات (بند ب) — من يكتب في المحاسبة عمومًا (دليل حسابات/قيد يدوي/
+ * سند جديد/فاتورة جديدة)؟ المدير/المطور دائمًا، ومن يملك صلاحية إنشاء المستندات
+ * المالية (action_add_voucher — حزمة المحاسب) — والمراجع (القراءة فقط) لا.
+ * مبنية فوق نمط canAddCustomerPerms نفسه.
+ */
+export function canWriteAccountingPerms(perms: PermsMap, isManager = false): boolean {
+  if (isManager) return true;
+  if (!perms) return false;
+  return perms["action_add_voucher"] === true;
+}
+
+/** من يعكس/يلغي المستندات المالية؟ صلاحية الإلغاء صراحةً (action_cancel_voucher) — المراجع لا */
+export function canCancelAccountingPerms(perms: PermsMap, isManager = false): boolean {
+  if (isManager) return true;
+  if (!perms) return false;
+  return perms["action_cancel_voucher"] === true;
+}
+
+/** من يطبع/يصدّر كشف الحساب؟ (action_print_statement — معرف بالكتالوج وكان بلا استخدام) */
+export function canPrintStatementPerms(perms: PermsMap, isManager = false): boolean {
+  if (isManager) return true;
+  if (!perms) return false;
+  return perms["action_print_statement"] === true;
+}
+
+/**
+ * جولة الهوية/الصلاحيات (بند ج) — هل وحدة المقاولات مفعّلة للشركة؟
+ * user.modules تأتي من الجلسة (/api/auth/me عبر enabledModuleCodes): null = المطور
+ * أو جلسة قديمة بلا خطة ⇒ يرى كل شيء (نفس قاعدة navModulesFor)، وإلا يلزم الكود صراحةً.
+ */
+export function contractingEnabledPerms(userModules: string[] | null | undefined): boolean {
+  if (userModules == null) return true;
+  return userModules.includes("contracting");
+}
+
+/** هل وحدة المشاريع مفعّلة؟ — projects ليست كود موديول بل navModule تابعًا لوحدة
+ *  المقاولات في الكتالوج، فيُحكم بنفس منطق فلترة قائمة التطبيقات: navModulesFor(modules) */
+export function projectsEnabledPerms(userModules: string[] | null | undefined): boolean {
+  if (userModules == null) return true;
+  return navModulesFor(userModules)?.has("projects") === true;
 }

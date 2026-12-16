@@ -43,6 +43,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useToast } from "@/hooks/use-toast";
 import { apiGet } from "./api";
 import { errMessage, isManagerRole } from "./contrack-types";
+import { canWriteAccountingPerms, type PermsMap } from "./nav-perms";
 import { VOUCHER_TYPE_BADGE, VOUCHER_TYPE_LABEL } from "./contrack-types";
 import type { User, VoucherDetailResponse, VoucherItem, VoucherJournalRow, VoucherLinkRow, VouchersResponse } from "./contrack-types";
 import { fmtDate, formatKWD, statusBadgeClass } from "@/lib/format";
@@ -53,6 +54,8 @@ import { ChequesPanel } from "./ChequesPanel";
 
 interface VouchersViewProps {
   user: User;
+  /** بند ب — صلاحيات المستخدم (زر «سند جديد» يختفي لمن بلا إجراء الإنشاء) */
+  perms?: PermsMap;
   onAuthError: () => void;
   /** فلتر بحث مسبق (من البحث الشامل) */
   presetQ?: string | null;
@@ -75,7 +78,9 @@ const TYPE_FILTERS: { v: string; label: string }[] = [
   { v: "salary_deduction", label: "خصم راتب" },
 ];
 
-export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, presetUnlinkedExpense, onConsumePresetUnlinkedExpense, initialMode, onOpenJournal }: VouchersViewProps) {
+export function VouchersView({ user, onAuthError, perms, presetQ, onConsumePresetQ, presetUnlinkedExpense, onConsumePresetUnlinkedExpense, initialMode, onOpenJournal }: VouchersViewProps) {
+  // بند ب — «سند جديد» خلف إجراء إنشاء المستندات المالية — المراجع للقراءة حصرًا
+  const canWrite = canWriteAccountingPerms(perms, isManagerRole(user.role));
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
@@ -234,10 +239,12 @@ export function VouchersView({ user, onAuthError, presetQ, onConsumePresetQ, pre
           <Button variant="outline" size="icon" className="size-9" onClick={() => listQuery.refetch()} aria-label="تحديث">
             <RefreshCw className={listQuery.isFetching ? "size-4 animate-spin" : "size-4"} />
           </Button>
-          <Button size="sm" className="h-9 gap-1.5" onClick={() => setVoucherPage({ mode: vtype === "payment" ? "payment" : "receipt", editing: null })}>
-            <Plus className="size-4" />
-            سند جديد
-          </Button>
+          {canWrite && (
+            <Button size="sm" className="h-9 gap-1.5" onClick={() => setVoucherPage({ mode: vtype === "payment" ? "payment" : "receipt", editing: null })}>
+              <Plus className="size-4" />
+              سند جديد
+            </Button>
+          )}
         </div>
       </div>
 

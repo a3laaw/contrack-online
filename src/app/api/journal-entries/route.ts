@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { isSuperRole } from "@/lib/permissions-catalog";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import {
@@ -106,6 +107,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_journal_entries");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن إنشاء قيود", 403);
+  }
 
   let body: Record<string, unknown>;
   try {

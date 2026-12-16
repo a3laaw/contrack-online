@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { cancelJournalEntry, postDraftEntry, reverseJournalEntry, TX_OPTS } from "@/lib/journal-server";
 
 /**
@@ -62,6 +63,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const guard = await authGuard(req, "screen_journal_entries");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن عكس القيود أو إلغاؤها أو حذفها", 403);
+  }
 
   const { id } = await ctx.params;
   const entryId = Number(id) || 0;

@@ -167,6 +167,28 @@ export function roleDefaultAllowed(role: string, permKey: string): boolean {
   return true;
 }
 
+/** خريطة كاملة لافتراضيات دور على كل مفاتيح الكتالوج — بند ب: الحوار يعرض الحقيقة
+ *  افتراضيًا (الصفوف غير المحفوظة لا تُعرض true مجانًا) — جولة الهوية/الصلاحيات. */
+export function defaultPermsForRole(role: string, catalogKeys: string[]): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const k of catalogKeys) map[k] = roleDefaultAllowed(role, k);
+  return map;
+}
+
+/**
+ * تطبيق قالب دور محاسبي كانونيًا — إصلاح بند ب: مفاتيح القالب وحدها تُفعَّل
+ * والباقي يُطفأ صراحةً على كل مفاتيح الكتالوج.
+ * الخلل الموثق قبل الإصلاح: الزر كان يفعّل مفاتيح القالب فوق الحالة الحالية فقط
+ * (next[k]=true بلا إطفاء لما عداه) فتبقى الإجراءات السابقة المفعّلة (action_* = true)
+ * تُحفظ صفوفًا صريحة تتجاوز افتراضيات الدور — والمراجع يبقى كاتبًا بعد «تطبيق القالب».
+ * نقية للاختبار المباشر (scripts/test-identity-round.ts).
+ */
+export function applyRolePreset(presetKeys: string[], catalogKeys: string[]): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const k of catalogKeys) map[k] = presetKeys.includes(k);
+  return map;
+}
+
 export function isSuperRole(role: string) {
   return role === "admin" || role === "developer";
 }

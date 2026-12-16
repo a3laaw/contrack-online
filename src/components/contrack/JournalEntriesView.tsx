@@ -56,6 +56,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPost, apiPut } from "./api";
 import { isManagerRole, type User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
+import { canCancelAccountingPerms, canWriteAccountingPerms, type PermsMap } from "./nav-perms";
 import { formatKWD } from "@/lib/format";
 
 // ==================== الأنواع ====================
@@ -164,11 +165,14 @@ const emptyLine = (): DraftLine => ({ accountId: "", debit: "", credit: "", desc
 export function JournalEntriesView({
   user,
   onAuthError,
+  perms,
   presetQ,
   onConsumePresetQ,
 }: {
   user: User;
   onAuthError: () => void;
+  /** بند ب — صلاحيات المستخدم (القيد اليدوي/العكسي/الإلغاء/الحذف تختفي لمن بلا إجراره) */
+  perms?: PermsMap;
   /** بحث مسبق (رقم القيد من شاشة السندات — Task 106) */
   presetQ?: string | null;
   onConsumePresetQ?: () => void;
@@ -176,6 +180,9 @@ export function JournalEntriesView({
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  // بند ب — القيد اليدوي/حذف المسودة خلف إجراء الإنشاء، والعكسي/الإلغاء خلف إجراء الإلغاء
+  const canWrite = canWriteAccountingPerms(perms, manager);
+  const canCancel = canCancelAccountingPerms(perms, manager);
   // Task 112 — وضع الاعتماد: القراءة من الإعدادات والتبديل للمدير حصرًا
   const [approvalMode, setApprovalMode] = React.useState(false);
   const settingsQ = useQuery({
@@ -404,10 +411,12 @@ export function JournalEntriesView({
                   />
                 </div>
               )}
-              <Button size="sm" onClick={openCreate}>
-                <Plus className="h-4 w-4" />
-                قيد يدوي
-              </Button>
+              {canWrite && (
+                <Button size="sm" onClick={openCreate}>
+                  <Plus className="h-4 w-4" />
+                  قيد يدوي
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -571,43 +580,49 @@ export function JournalEntriesView({
                                       اعتماد ونشر
                                     </Button>
                                   )}
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2 text-xs text-status-danger hover:text-status-danger"
-                                    disabled={draftDeleteM.isPending}
-                                    onClick={() => draftDeleteM.mutate(e.id)}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    حذف
-                                  </Button>
+                                  {canWrite && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs text-status-danger hover:text-status-danger"
+                                      disabled={draftDeleteM.isPending}
+                                      onClick={() => draftDeleteM.mutate(e.id)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      حذف
+                                    </Button>
+                                  )}
                                 </>
                               ) : e.status === "posted" ? (
                                 <>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2 text-xs"
-                                    onClick={() => {
-                                      setAction({ kind: "reverse", entry: e });
-                                      setActionReason("");
-                                    }}
-                                  >
-                                    <ArrowDownUp className="h-3.5 w-3.5" />
-                                    عكسي
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2 text-xs text-status-danger hover:text-status-danger"
-                                    onClick={() => {
-                                      setAction({ kind: "cancel", entry: e });
-                                      setActionReason("");
-                                    }}
-                                  >
-                                    <Ban className="h-3.5 w-3.5" />
-                                    إلغاء
-                                  </Button>
+                                  {canCancel && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs"
+                                      onClick={() => {
+                                        setAction({ kind: "reverse", entry: e });
+                                        setActionReason("");
+                                      }}
+                                    >
+                                      <ArrowDownUp className="h-3.5 w-3.5" />
+                                      عكسي
+                                    </Button>
+                                  )}
+                                  {canCancel && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs text-status-danger hover:text-status-danger"
+                                      onClick={() => {
+                                        setAction({ kind: "cancel", entry: e });
+                                        setActionReason("");
+                                      }}
+                                    >
+                                      <Ban className="h-3.5 w-3.5" />
+                                      إلغاء
+                                    </Button>
+                                  )}
                                 </>
                               ) : null}
                             </div>

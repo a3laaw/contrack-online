@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { audit, authGuard, ok } from "@/lib/api-utils";
+import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 import { completeChartOfAccounts } from "@/lib/accounting-server";
 
 /**
@@ -12,6 +13,9 @@ import { completeChartOfAccounts } from "@/lib/accounting-server";
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_chart_of_accounts");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن بذر دليل الحسابات", 403);
+  }
 
   const result = await db.$transaction(async (tx) => {
     const r = await completeChartOfAccounts(tx as unknown as Parameters<typeof completeChartOfAccounts>[0]);

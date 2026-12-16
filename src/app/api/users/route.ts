@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db, sysDb } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
+import { canonicalUsername } from "@/lib/identity";
 
 /** تمييز تصادم المفتاح الأساسي (users_pkey — تخلف تسلسل id بعد استرجاع/ترحيل بيانات) عن تعارض اسم المستخدم */
 function isPkeyViolation(e: unknown): boolean {
@@ -68,7 +69,13 @@ export async function POST(req: NextRequest) {
   if (password.length < 6) return jsonError("كلمة المرور يجب أن تكون 6 أحرف على الأقل");
   if (role !== "admin" && role !== "secretary") return jsonError("الدور غير صحيح (admin أو secretary)");
 
-  const exists = await db.user.findUnique({ where: { username } });
+  // جولة الهوية (قرار المالك 16-12): المقارنة على الصيغة الموحدة — لا تكرار حتى باختلاف حالة الحروف
+  // // والصفوف القديمة بلا موحد مخزن (canonical NULL) تُكشف بمطابقة غير حساسة لحالة الحروف — بلا تعبئة رجعية
+  const cUsername = canonicalUsername(username);
+  const exists = await db.user.findFirst({
+    where: { OR: [{ usernameCanonical: cUsername }, { username: { equals: cUsername, mode: "insensitive" } }] },
+    select: { id: true },
+  });
   if (exists) return jsonError("اسم المستخدم موجود مسبقًا");
 
   const h = hashPassword(password);
@@ -76,6 +83,7 @@ export async function POST(req: NextRequest) {
     db.user.create({
       data: {
         username,
+        usernameCanonical: cUsername, // الصيغة الموحدة المخزنة — العرض يبقى النص الأصلي
         passwordHash: h.hash,
         salt: h.salt,
         role,

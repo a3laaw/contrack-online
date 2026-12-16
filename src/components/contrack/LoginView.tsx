@@ -211,6 +211,16 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
       setJoinError("اسم الشركة ومسؤول التواصل مطلوبان");
       return;
     }
+    // جولة الهوية (قرار المالك 16-12) — البريد والهاتف إجباريان في نموذج الانضمام
+    // (الخادم هو المرجع النهائي — هذا تحقق أولي مريح للمستخدم)
+    if (!join.phone.trim()) {
+      setJoinError("رقم الهاتف مطلوب");
+      return;
+    }
+    if (!join.email.trim()) {
+      setJoinError("البريد الإلكتروني مطلوب");
+      return;
+    }
     if (join.requestedUsername.trim().length < 3 || /\s/.test(join.requestedUsername.trim())) {
       setJoinError("اسم المستخدم: 3 أحرف على الأقل وبلا فراغات");
       return;
@@ -578,12 +588,12 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
                         <Input id="jn-contact" value={join.contactName} onChange={(e) => setJoin((f) => ({ ...f, contactName: e.target.value }))} />
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="jn-phone">الهاتف</Label>
-                        <Input id="jn-phone" dir="ltr" value={join.phone} onChange={(e) => setJoin((f) => ({ ...f, phone: e.target.value }))} placeholder="+965..." />
+                        <Label htmlFor="jn-phone">الهاتف *</Label>
+                        <Input id="jn-phone" dir="ltr" required value={join.phone} onChange={(e) => setJoin((f) => ({ ...f, phone: e.target.value }))} placeholder="+965..." />
                       </div>
                       <div className="space-y-1.5 sm:col-span-2">
-                        <Label htmlFor="jn-email">البريد الإلكتروني</Label>
-                        <Input id="jn-email" dir="ltr" type="email" value={join.email} onChange={(e) => setJoin((f) => ({ ...f, email: e.target.value }))} />
+                        <Label htmlFor="jn-email">البريد الإلكتروني *</Label>
+                        <Input id="jn-email" dir="ltr" type="email" required value={join.email} onChange={(e) => setJoin((f) => ({ ...f, email: e.target.value }))} />
                       </div>
                     </div>
                   </section>

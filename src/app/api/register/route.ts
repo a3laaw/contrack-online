@@ -12,11 +12,13 @@ import { hashPassword } from "@/lib/auth";
 import { validateRegistrationInput } from "@/lib/saas-core";
 import { validateModuleSelection, moduleSelectionLabel, BASE_ONLY_CODE } from "@/lib/modules-catalog";
 import { validateActivityType } from "@/lib/activity-types";
+import { canonicalEmail, canonicalPhone, canonicalUsername, pendingRequestConflictMessage, uniquenessConflictMessage } from "@/lib/identity";
 
 // حد معدل بسيط في الذاكرة — يكفي لبوابة تقديم الطلبات (الإعادة عند النشر المتعدد مقبولة)
+// REGISTER_MAX_PER_WINDOW: تجاوز لبيئة الاختبار المعزولة فقط — الإنتاج بلا المتغير = 5/IP/ساعة
 const hits = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
+const MAX_PER_WINDOW = Number(process.env.REGISTER_MAX_PER_WINDOW || 5);
 
 function rateLimited(ip: string): boolean {
   const now = Date.now();
@@ -78,35 +80,78 @@ export async function POST(req: NextRequest) {
   });
   if (pending) return jsonError("يوجد طلب قيد المراجعة بهذا الاسم بالفعل — سيتم التواصل معكم قريبًا");
 
-  const usernameTaken = await sysDb.user.findUnique({
-    where: { username: input.requestedUsername },
+  // جولة الهوية (قرار المالك 16-12): المقارنة على الصيغة الموحدة لكل حقل —
+  // اسم المستخدم غير حساس لحالة الحروف، والإيميل/التليفون ضد المعتمد (شركات) والمعلق (طلبات).
+  const cUsername = canonicalUsername(input.requestedUsername);
+  const cEmail = canonicalEmail(input.email);
+  const cPhone = canonicalPhone(input.phone);
+
+  // // والصفوف القديمة بلا موحد مخزن (canonical NULL) تُكشف بمطابقة غير حساسة لحالة الحروف — بلا تعبئة رجعية
+  const usernameTaken = await sysDb.user.findFirst({
+    where: { OR: [{ usernameCanonical: cUsername }, { username: { equals: cUsername, mode: "insensitive" } }] },
     select: { id: true },
   });
   if (usernameTaken) return jsonError("اسم المستخدم محجوز — يرجى اختيار اسم آخر");
 
   const pendingUsername = await sysDb.registrationRequest.findFirst({
-    where: { requestedUsername: input.requestedUsername, status: "pending" },
+    where: { requestedUsernameCanonical: cUsername, status: "pending" },
     select: { id: true },
   });
   if (pendingUsername) return jsonError("اسم المستخدم محجوز لطلب قيد المراجعة — اختر اسمًا آخر");
 
-  const h = hashPassword(input.password);
-  const row = await sysDb.registrationRequest.create({
-    data: {
-      companyName: input.companyName,
-      shortName: input.shortName,
-      contactName: input.contactName,
-      phone: input.phone,
-      email: input.email,
-      activity: activityLabel,
-      activityType: activityTypeSel.code,
-      modules: modulesJson,
-      requestedUsername: input.requestedUsername,
-      passwordHash: h.hash,
-      salt: h.salt,
-      adminFullName: input.adminFullName || input.contactName,
-    },
+  const emailTaken = await db.company.findFirst({
+    where: { OR: [{ emailCanonical: cEmail }, { email: { equals: cEmail, mode: "insensitive" } }] },
+    select: { id: true },
   });
+  if (emailTaken) return jsonError("البريد الإلكتروني مستخدم مسبقًا في النظام");
+
+  const pendingEmail = await sysDb.registrationRequest.findFirst({
+    where: { emailCanonical: cEmail, status: "pending" },
+    select: { id: true },
+  });
+  if (pendingEmail) return jsonError("البريد الإلكتروني محجوز لطلب قيد المراجعة");
+
+  const phoneTaken = await db.company.findFirst({
+    where: { OR: [{ phoneCanonical: cPhone }, { phone: { equals: cPhone, mode: "insensitive" } }] },
+    select: { id: true },
+  });
+  if (phoneTaken) return jsonError("رقم الهاتف مستخدم مسبقًا في النظام");
+
+  const pendingPhone = await sysDb.registrationRequest.findFirst({
+    where: { phoneCanonical: cPhone, status: "pending" },
+    select: { id: true },
+  });
+  if (pendingPhone) return jsonError("رقم الهاتف محجوز لطلب قيد المراجعة");
+
+  const h = hashPassword(input.password);
+  let row;
+  try {
+    row = await sysDb.registrationRequest.create({
+      data: {
+        companyName: input.companyName,
+        shortName: input.shortName,
+        contactName: input.contactName,
+        phone: input.phone,
+        email: input.email,
+        activity: activityLabel,
+        activityType: activityTypeSel.code,
+        modules: modulesJson,
+        requestedUsername: input.requestedUsername,
+        // الصيغ الموحدة — تُحسب قبل التخزين (المقارنة عليها والفهارس الفريدة تحمي التزامن)
+        requestedUsernameCanonical: cUsername,
+        emailCanonical: cEmail,
+        phoneCanonical: cPhone,
+        passwordHash: h.hash,
+        salt: h.salt,
+        adminFullName: input.adminFullName || input.contactName,
+      },
+    });
+  } catch (e) {
+    // تصحيح المالك: أي تعارض هنا على فهارس المعلق الجزئية حصرًا — الرسالة «محجوز لطلب قيد المراجعة»
+    const conflict = pendingRequestConflictMessage(e) ?? uniquenessConflictMessage(e);
+    if (conflict) return jsonError(conflict); // تعارض تزامن (فهرس فريد) — رسالة مفهومة لا 500
+    throw e;
+  }
 
   return ok(
     {

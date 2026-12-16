@@ -23,6 +23,7 @@ import { enabledModuleCodes } from "@/lib/modules-server";
 import { seedCompanyModules } from "@/lib/modules-server";
 import { MODULE_CATALOG } from "@/lib/modules-catalog";
 import { ensurePostingRules } from "@/lib/posting-rules-server";
+import { canonicalUsername } from "@/lib/identity";
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { username?: string; password?: string };
@@ -81,7 +82,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const user = await db.user.findUnique({ where: { username } });
+  // جولة الهوية: الدخول على الصيغة الموحدة — ينجح بأي حالة حروف، مع ترجيع المطابقة
+  // الحرفية للصفوف القديمة بلا موحد مخزن (canonical NULL — بلا تعبئة رجعية)
+  const user =
+    (await db.user.findUnique({ where: { usernameCanonical: canonicalUsername(username) } })) ??
+    (await db.user.findUnique({ where: { username } }));
   if (!user || !user.active || !verifyPassword(password, user.salt, user.passwordHash)) {
     // رسالة الفشل حرفية من المكتبي ui/login.py مع عدد المحاولات المتبقية
     const res = await registerFailedAttempt(key);

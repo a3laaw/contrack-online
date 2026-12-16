@@ -16,6 +16,7 @@ import { getPlanByCode } from "@/lib/saas-server";
 import { addDays } from "@/lib/saas-core";
 import { validateModuleSelection } from "@/lib/modules-catalog";
 import { seedCompanyModules } from "@/lib/modules-server";
+import { canonicalUsername, uniquenessConflictMessage } from "@/lib/identity";
 
 export async function GET(req: NextRequest) {
   const guard = await adminGuard(req);
@@ -98,8 +99,12 @@ export async function POST(req: NextRequest) {
   const exists = await db.company.findFirst({ where: { name } });
   if (exists) return jsonError("يوجد شركة بهذا الاسم مسبقًا");
   if (wantsAdmin) {
-    // اسم المستخدم فريد على مستوى النظام كله (عبر كل الشركات)
-    const userExists = await db.user.findUnique({ where: { username: adminUsername }, select: { id: true } });
+    // اسم المستخدم فريد على مستوى النظام كله (عبر كل الشركات) — غير حساس لحالة الحروف (جولة الهوية)
+    // // والصفوف القديمة بلا موحد مخزن (canonical NULL) تُكشف بمطابقة غير حساسة لحالة الحروف — بلا تعبئة رجعية
+    const userExists = await db.user.findFirst({
+      where: { OR: [{ usernameCanonical: canonicalUsername(adminUsername) }, { username: { equals: canonicalUsername(adminUsername), mode: "insensitive" } }] },
+      select: { id: true },
+    });
     if (userExists) return jsonError("اسم مستخدم المدير موجود مسبقًا في النظام");
   }
 
@@ -130,17 +135,28 @@ export async function POST(req: NextRequest) {
   await seedCompanyModules(company.id, modulesSel.codes, guard.user.username);
   if (wantsAdmin && h) {
     // مدير الشركة الأول — admin بصلاحيات دور المدير الافتراضية كاملة داخل شركته
-    await db.user.create({
-      data: {
-        companyId: company.id,
-        username: adminUsername,
-        passwordHash: h.hash,
-        salt: h.salt,
-        role: "admin",
-        fullName: String(body.adminFullName || "").trim() || "مدير",
-        jobTitle: "مدير",
-      },
-    });
+    try {
+      await db.user.create({
+        data: {
+          companyId: company.id,
+          username: adminUsername,
+          usernameCanonical: canonicalUsername(adminUsername), // الصيغة الموحدة — جولة الهوية
+          passwordHash: h.hash,
+          salt: h.salt,
+          role: "admin",
+          fullName: String(body.adminFullName || "").trim() || "مدير",
+          jobTitle: "مدير",
+        },
+      });
+    } catch (e) {
+      // تعارض تزامن (فهرس فريد) — تُراجع الشركة حديثة الإنشاء فلا يبقى نصف إنشاء
+      const conflict = uniquenessConflictMessage(e);
+      if (conflict) {
+        await db.company.delete({ where: { id: company.id } }).catch(() => {});
+        return jsonError(conflict);
+      }
+      throw e;
+    }
   }
   await audit(db, {
     username: guard.user.username,

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ACCOUNTING_ROLE_PRESETS } from "@/lib/permissions-catalog";
+import { ACCOUNTING_ROLE_PRESETS, applyRolePreset, roleDefaultAllowed } from "@/lib/permissions-catalog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
@@ -305,9 +305,13 @@ function PermissionsDialog({
 
   React.useEffect(() => {
     if (permsQuery.data && !initialized) {
+      const role = permsQuery.data.user?.role ?? "secretary";
       const map: Record<string, boolean> = {};
+      // بند ب — الإصلاح: الصف غير المحفوظ يُعرض بافتراضيات دوره (لا true مجانية)
+      // — وإلا ظهرت إجراءات المراجع مفعّلة ثم حُفظت صفوفًا صريحة تتجاوز افتراضيات الدور
       for (const c of permsQuery.data.catalog) {
-        map[c.key] = permsQuery.data.permissions.find((i) => i.permKey === c.key)?.allowed ?? true;
+        map[c.key] = permsQuery.data.permissions.find((i) => i.permKey === c.key)?.allowed
+          ?? roleDefaultAllowed(role, c.key);
       }
       setAllowed(map);
       setInitialized(true);
@@ -350,7 +354,7 @@ function PermissionsDialog({
             <ShieldCheck className="size-5 text-primary-ink" />
             صلاحيات المستخدم
           </DialogTitle>
-          <DialogDescription>المدير/المطور يملك كل الصلاحيات تلقائيًا — الضبط هنا يخص السكرتير.</DialogDescription>
+          <DialogDescription>المدير/المطور يملك كل الصلاحيات تلقائيًا — الضبط هنا يخص بقية الأدوار (السكرتير والمحاسبة والمراجع).</DialogDescription>
         </DialogHeader>
 
         {/* Task 112 — الأدوار المحاسبية الجاهزة: حزمة مفاتيح بضغطة واحدة */}
@@ -365,8 +369,10 @@ function PermissionsDialog({
               className="h-7 px-2 text-xs"
               title={preset.desc}
               onClick={() => {
-                const next: Record<string, boolean> = { ...allowed };
-                for (const k of preset.keys) next[k] = true;
+                // بند ب — الإصلاح الكانوني: القالب يُطبَّق كاملًا — مفاتيح القالب وحدها تُفعَّل
+                // والباقي يُطفأ على كل مفاتيح الكتالوج (الطريقة القديمة كانت تفعيلًا تراكميًا
+                // بلا إطفاء فتبقى الإجراءات المفعّلة سابقًا تُحفظ وتتجاوز افتراضيات الدور)
+                const next = applyRolePreset(preset.keys, permsQuery.data?.catalog.map((c) => c.key) ?? []);
                 setAllowed(next);
                 toast({ title: `طُبّق دور «${preset.label}»`, description: `${preset.desc} — راجع ثم احفظ.` });
               }}

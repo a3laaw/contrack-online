@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { PERMISSIONS } from "@/lib/auth";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
+import { roleDefaultAllowed } from "@/lib/permissions-catalog";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -26,9 +27,11 @@ export async function GET(req: NextRequest, { params }: P) {
 
   const rows = await db.userPermission.findMany({ where: { userId: id } });
   const stateMap = new Map(rows.map((r) => [r.permKey, r.allowed]));
+  // بند ب — الحقيقة الافتراضية: الصف غير المحفوظ يُعرض بقيمة افتراضيات دوره
+  // (لا true مجانية) — وإلا ظهرت إجراءات المراجع مفعّلة في الحوار ثم حُفظت صفوفًا صريحة
   const permissions = PERMISSIONS.map((p) => ({
     permKey: p.key,
-    allowed: stateMap.get(p.key) ?? true,
+    allowed: stateMap.get(p.key) ?? roleDefaultAllowed(user.role, p.key),
   }));
   return ok({ user, catalog: PERMISSIONS, permissions });
 }

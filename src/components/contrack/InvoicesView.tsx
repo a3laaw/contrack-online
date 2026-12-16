@@ -61,11 +61,14 @@ import type {
   User,
 } from "./contrack-types";
 import { errMessage, isManagerRole } from "./contrack-types";
+import { canCancelAccountingPerms, canWriteAccountingPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
 import { INV_STATE_DRAFT } from "@/lib/invoice-state-core";
 
 interface InvoicesViewProps {
   user: User;
+  /** بند ب — صلاحيات المستخدم (فاتورة جديدة/الإلغاء تختفيان لمن بلا إجرارهما) */
+  perms?: PermsMap;
   onAuthError: () => void;
   /** فتح القيد المرتبط في شاشة القيود اليومية (نمط Task 106) */
   onOpenJournal?: (entryNo: string) => void;
@@ -159,10 +162,15 @@ function RetentionBadge({ amount, released }: { amount: number; released?: boole
   );
 }
 
-export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewProps) {
+export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: InvoicesViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  // بند ب — الكتابة (فاتورة جديدة) والإلغاء خلف إجراءيهما
+  const canWrite = canWriteAccountingPerms(perms, manager);
+  const canCancel = canCancelAccountingPerms(perms, manager);
+  // بند ج — فلتر العقود لوحدة المقاولات المفعّلة حصرًا
+  const contractingOn = contractingEnabledPerms(user.modules);
 
   // ===== الفلاتر (خادمية عبر مفاتيح الاستعلام) =====
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -353,7 +361,7 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
           اعتماد
         </Button>
       )}
-      {manager && inv.status !== "void" && (
+      {canCancel && inv.status !== "void" && (
         <Button
           variant="outline"
           size="sm"
@@ -384,10 +392,12 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
             فاتورة ببنود تُصدر قيدًا آليًا (ذمم/إيراد) — السداد عبر سندات القبض يحدّث حالتها آليًا.
           </p>
         </div>
-        <Button size="sm" className="h-9 gap-1.5" onClick={openNew}>
-          <Plus className="size-4" />
-          فاتورة جديدة
-        </Button>
+        {canWrite && (
+          <Button size="sm" className="h-9 gap-1.5" onClick={openNew}>
+            <Plus className="size-4" />
+            فاتورة جديدة
+          </Button>
+        )}
       </div>
 
       {/* KPI */}
@@ -466,17 +476,20 @@ export function InvoicesView({ user, onAuthError, onOpenJournal }: InvoicesViewP
           searchPlaceholder="ابحث بالاسم…"
           emptyText="لا نتائج مطابقة"
         />
-        <SearchableSelect
-          value={contractFilter}
-          onValueChange={setContractFilter}
-          options={[
-            { value: "all", label: "كل العقود" },
-            ...contractOptions.map(([id, num]) => ({ value: String(id), label: num })),
-          ]}
-          placeholder="العقد"
-          searchPlaceholder="ابحث برقم العقد…"
-          emptyText="لا نتائج مطابقة"
-        />
+        {/* بند ج — فلتر العقود لوحدة المقاولات المفعّلة حصرًا */}
+        {contractingOn && (
+          <SearchableSelect
+            value={contractFilter}
+            onValueChange={setContractFilter}
+            options={[
+              { value: "all", label: "كل العقود" },
+              ...contractOptions.map(([id, num]) => ({ value: String(id), label: num })),
+            ]}
+            placeholder="العقد"
+            searchPlaceholder="ابحث برقم العقد…"
+            emptyText="لا نتائج مطابقة"
+          />
+        )}
         <Input
           className="h-9"
           placeholder="بحث برقم الفاتورة/العميل/الوصف…"

@@ -3,6 +3,7 @@
  * حساب الحالة الفعلية للاشتراك، حسابات التجديد، والتحقق من مدخلات طلب الانضمام.
  * نقي 100% ليُختبر آليًا في tests/ ويُستهلك من الخادم والواجهة معًا.
  */
+import { canonicalEmail, isValidCanonicalEmail, phoneValidationError } from "./identity";
 
 /** الحالة المخزنة في صف الاشتراك */
 export type SaasStoredStatus = "trial" | "active" | "frozen" | "cancelled";
@@ -95,14 +96,17 @@ export interface RegistrationInput {
   password: string;
 }
 
-/** تحقق مدخلات طلب الانضمام — يُرجع أول خطأ أو null */
+/** تحقق مدخلات طلب الانضمام — يُرجع أول خطأ أو null.
+ *  جولة الهوية (قرار المالك 16-12): الإيميل والتليفون إجباريان والفحص على الصيغة الموحدة —
+ *  فحص الطول القديم كان يستخدم /\D/ اللاتينية فتُحسب الأرقام العربية-الهندية صفر رقم وتعدّي،
+ *  صُلح بالفحص بعد التحويل في identity.ts. الخادم هو المرجع النهائي. */
 export function validateRegistrationInput(input: RegistrationInput): string | null {
   if (input.companyName.trim().length < 2) return "اسم الشركة مطلوب (حرفان على الأقل)";
   if (!input.contactName.trim()) return "اسم مسؤول التواصل مطلوب";
-  const digits = input.phone.replace(/\D/g, "");
-  if (digits && digits.length < 6) return "رقم الهاتف غير صالح";
-  if (input.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))
-    return "البريد الإلكتروني غير صالح";
+  const phoneErr = phoneValidationError(input.phone);
+  if (phoneErr) return phoneErr;
+  const emailErr = isValidCanonicalEmail(canonicalEmail(input.email));
+  if (emailErr) return emailErr;
   if (input.requestedUsername.trim().length < 3 || /\s/.test(input.requestedUsername.trim()))
     return "اسم المستخدم: 3 أحرف على الأقل وبلا فراغات";
   if (input.password.length < 6) return "كلمة المرور يجب أن تكون 6 أحرف على الأقل";

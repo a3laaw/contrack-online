@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { isReadOnlyUser } from "@/lib/auth";
 
 /**
  * تعديل/حذف حساب من دليل الحسابات — Task 102.
@@ -15,6 +16,9 @@ interface Params {
 export async function PATCH(req: NextRequest, { params }: Params) {
   const guard = await authGuard(req, "screen_chart_of_accounts");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تعديل دليل الحسابات", 403);
+  }
 
   const { id: rawId } = await params;
   const id = Number(rawId);
@@ -80,6 +84,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   const guard = await authGuard(req, "screen_chart_of_accounts");
   if ("response" in guard) return guard.response;
+  if (await isReadOnlyUser(guard.user.id, guard.user.role)) {
+    return jsonError("حسابك للقراءة فقط (مراجع) — لا يمكن تعديل دليل الحسابات", 403);
+  }
 
   const { id: rawId } = await params;
   const id = Number(rawId);

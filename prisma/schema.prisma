@@ -21,6 +21,13 @@ model Company {
   notes        String          @default("")
   foreignOwned Boolean         @default(false) @map("foreign_owned") // Task 111 — شركة أجنبية ملكية: يفعّل وحدة ضريبة دخل الأجانب 15%
   createdAt    DateTime        @default(now()) @map("created_at")
+  // جولة الهوية — قرار المالك 16-12: إيميل وتليفون الشركة مع الصيغة الموحدة للمقارنة.
+  // الأعمدة الموحدة قابلة للفراغ (NULL) والفهرس الفريد عليها يستثني NULL تلقائيًا في Postgres،
+  // فلا تُقيَّد الصفوف القديمة (بلا تعبئة رجعية) — ملف الهجرة يولّد للنشر فقط ولا يُطبَّق هنا.
+  email          String  @default("") @map("email")
+  emailCanonical String? @unique @map("email_canonical") // canonicalEmail — فهرس فريد للمنع تحت التزامن
+  phone          String  @default("") @map("phone")
+  phoneCanonical String? @unique @map("phone_canonical") // canonicalPhone
   users        User[]
   subscription Subscription?   @relation("SubscriptionCompany")
   modules      CompanyModule[] @relation("CompanyModules")
@@ -35,6 +42,9 @@ model User {
   companyId         Int?                     @map("company_id")
   company           Company?                 @relation(fields: [companyId], references: [id])
   username          String                   @unique
+  // جولة الهوية — الصيغة الموحدة (trim + lowercase) للمقارنة غير الحساسة لحالة الحروف؛
+  // العرض يبقى النص الأصلي، والفهرس الفريد على الموحد يستثني NULL فلا يقيّد الصفوف القديمة
+  usernameCanonical String?                  @unique @map("username_canonical")
   passwordHash      String                   @map("password_hash")
   salt              String
   // (M8-ب) نسخة الجلسة: ترتفع عند تغيير كلمة المرور فتبطل كل التوكنات القديمة للمستخدم
@@ -2544,6 +2554,14 @@ model RegistrationRequest {
   activity          String    @default("") // النشاط المطلوب — تسمية مشتقة من اختيار الموديولات (للعرض والتوافق)
   activityType      String    @default("") @map("activity_type") // كود نوع النشاط (الكتالوج في activity-types.ts) — فارغ لطلبات ما قبل التقسيم
   requestedUsername String    @map("requested_username")
+  // جولة الهوية — الصيغ الموحدة للمقارنة والفهارس الفريدة (NULL للطلبات القديمة بلا تعبئة رجعية).
+  // قرار المالك اللاحق: حجز المعرّفات للطلب المعلق حصرًا — الفهارس في الإنتاج فريدة جزئية
+  // WHERE status = 'pending' (ملف الهجرة المولّد؛ مخطط Prisma لا يعبّر عن الفهارس الجزئية
+  // وبيئة الاختبار تواءمها بscripts/apply-partial-indexes.ts) — فيتحرر الحجز تلقائيًا عند
+  // الرفض بقاءً لسجل الطلب وقيمه المعروضة، وبعد الاعتماد تنتقل الحماية لفهارس الشركات والمستخدمين.
+  requestedUsernameCanonical String? @unique @map("requested_username_canonical")
+  emailCanonical    String?   @unique @map("email_canonical")
+  phoneCanonical    String?   @unique @map("phone_canonical")
   passwordHash      String    @map("password_hash")
   salt              String
   adminFullName     String    @default("") @map("admin_full_name")

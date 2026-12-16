@@ -42,12 +42,15 @@ import type {
   SubcontractorStatementResponse,
   User,
 } from "./contrack-types";
-import { errMessage } from "./contrack-types";
+import { errMessage, isManagerRole } from "./contrack-types";
+import { canPrintStatementPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
 import { formatKWD } from "@/lib/format";
 
 interface StatementViewProps {
   user: User;
   onAuthError: () => void;
+  /** بند ب — صلاحيات المستخدم (الطباعة/الـPDF تختفي لمن بلا إجراءها) */
+  perms?: PermsMap;
   /** هدف مسبق (عقد/عميل/مقاول) — من تفاصيل العقد أو البحث الشامل */
   presetTarget?: StatementTarget | null;
   onConsumePreset?: () => void;
@@ -80,7 +83,11 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
   );
 }
 
-export function StatementView({ user: _user, onAuthError, presetTarget, onConsumePreset }: StatementViewProps) {
+export function StatementView({ user, onAuthError, perms, presetTarget, onConsumePreset }: StatementViewProps) {
+  // بند ب — الطباعة/الـPDF لمن يملك إجراء الطباعة (المدير دائمًا)
+  const canPrint = canPrintStatementPerms(perms, isManagerRole(user.role));
+  // بند ج — تبويب «مقاول باطن» وفلتر العقود لوحدة المقاولات فقط
+  const contractingOn = contractingEnabledPerms(user.modules);
   const { toast } = useToast();
 
   const [kind, setKind] = React.useState<"customer" | "subcontractor">("customer");
@@ -275,8 +282,9 @@ export function StatementView({ user: _user, onAuthError, presetTarget, onConsum
             {(
               [
                 { v: "customer", label: "عميل", icon: UsersIcon },
-                { v: "subcontractor", label: "مقاول باطن", icon: HardHat },
-              ] as const
+                // بند ج — «مقاول باطن» لوحدة المقاولات المفعّلة حصرًا
+                ...(contractingOn ? [{ v: "subcontractor", label: "مقاول باطن", icon: HardHat }] : []),
+              ] as { v: "customer" | "subcontractor"; label: string; icon: typeof UsersIcon }[]
             ).map((t) => {
               const Icon = t.icon;
               const active = kind === t.v;
@@ -341,21 +349,24 @@ export function StatementView({ user: _user, onAuthError, presetTarget, onConsum
                   clearLabel="إلغاء التحديد — كشف شامل"
                 />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">العقد</Label>
-                <SearchableSelect
-                  value={contractId}
-                  onValueChange={setContractId}
-                  disabled={customerId === "" || directContractId !== null}
-                  options={[
-                    { value: "all", label: "كل العقود (كشف شامل)" },
-                    ...(customerDetailQuery.data?.contracts ?? []).map((ct) => ({ value: String(ct.id), label: `${ct.contractNumber} — ${ct.contractName || "بدون اسم"}` })),
-                  ]}
-                  placeholder="اختر العقد"
-                  searchPlaceholder="ابحث برقم/اسم العقد…"
-                  emptyText="لا نتائج مطابقة"
-                />
-              </div>
+              {/* بند ج — فلتر العقود («كل العقود — كشف شامل») لوحدة المقاولات المفعّلة حصرًا */}
+              {contractingOn && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">العقد</Label>
+                  <SearchableSelect
+                    value={contractId}
+                    onValueChange={setContractId}
+                    disabled={customerId === "" || directContractId !== null}
+                    options={[
+                      { value: "all", label: "كل العقود (كشف شامل)" },
+                      ...(customerDetailQuery.data?.contracts ?? []).map((ct) => ({ value: String(ct.id), label: `${ct.contractNumber} — ${ct.contractName || "بدون اسم"}` })),
+                    ]}
+                    placeholder="اختر العقد"
+                    searchPlaceholder="ابحث برقم/اسم العقد…"
+                    emptyText="لا نتائج مطابقة"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

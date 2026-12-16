@@ -40,7 +40,7 @@ import { CustomerEditPage } from "./CustomerEditPage";
 import { ProjectsManagerDialog } from "./ProjectsManagerDialog";
 import { QuotesManagerDialog } from "./QuotesManagerDialog";
 import { useFeatureFlags } from "./FeatureFlagsProvider";
-import { canAddCustomerPerms, type PermsMap } from "./nav-perms";
+import { canAddCustomerPerms, contractingEnabledPerms, projectsEnabledPerms, type PermsMap } from "./nav-perms";
 import type { Customer, CustomersResponse, User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 
@@ -70,6 +70,9 @@ export function CustomersView({
   const flags = useFeatureFlags();
   // مفتاح المزايا «المشاريع» — كما تتبع بطاقة العداد المكتبية (main_window.py:154)
   const projectsOn = flags.enabled("projects");
+  // بند ج — وحدة المقاولات غير مفعّلة («الأساس فقط») ⇒ زرا المشاريع/العروض وشارة العقود تختفي
+  const contractingOn = contractingEnabledPerms(user.modules);
+  const projectsModuleOn = projectsOn && projectsEnabledPerms(user.modules);
   const [projectsOpen, setProjectsOpen] = React.useState(false);
   // عروض الأسعار — بند 12: بلا مفتاح مزايا (لا مفتاح للعروض بالمكتبي ولا بالكتالوج)
   const [quotesOpen, setQuotesOpen] = React.useState(false);
@@ -148,16 +151,18 @@ export function CustomersView({
         <Button variant="outline" size="icon" className="size-9" onClick={() => listQuery.refetch()} aria-label="تحديث">
           <RefreshCw className={listQuery.isFetching ? "size-4 animate-spin" : "size-4"} />
         </Button>
-        {projectsOn && (
+        {projectsModuleOn && (
           <Button variant="outline" className="h-9 gap-1.5" onClick={() => setProjectsOpen(true)}>
             <span aria-hidden>🏗</span>
             المشاريع
           </Button>
         )}
-        <Button variant="outline" className="h-9 gap-1.5" onClick={() => setQuotesOpen(true)}>
-          <span aria-hidden>🧾</span>
-          عروض الأسعار
-        </Button>
+        {contractingOn && (
+          <Button variant="outline" className="h-9 gap-1.5" onClick={() => setQuotesOpen(true)}>
+            <span aria-hidden>🧾</span>
+            عروض الأسعار
+          </Button>
+        )}
         {canAddCustomer && (
           <Button className="h-9 gap-1.5" onClick={openAdd}>
             <Plus className="size-4" />
@@ -255,10 +260,12 @@ export function CustomersView({
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                    <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink tabular-nums">
-                      {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية */}
-                      {c.contractsCount ?? 0} عقد
-                    </span>
+                    {contractingOn && (
+                      <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink tabular-nums">
+                        {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية — بند ج: بوحدة المقاولات حصرًا */}
+                        {c.contractsCount ?? 0} عقد
+                      </span>
+                    )}
                     {manager && (
                       <>
                         <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(c)} aria-label="تعديل">

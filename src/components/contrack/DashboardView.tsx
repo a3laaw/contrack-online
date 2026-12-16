@@ -47,7 +47,7 @@ import type {
   User,
 } from "./contrack-types";
 import { isManagerRole, errMessage } from "./contrack-types";
-import { permAllows, type PermsMap } from "./nav-perms";
+import { canAddCustomerPerms, canWriteAccountingPerms, contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
 import { useFeatureFlags } from "./FeatureFlagsProvider";
 import { TaskEditPage } from "./TaskEditPage";
 import {
@@ -118,6 +118,8 @@ export function DashboardView({
   const tasksOn = flags.enabled("tasks");
   const projectsOn = flags.enabled("projects");
   const manager = isManagerRole(user.role);
+  // بند ج — وحدة المقاولات غير مفعّلة («الأساس فقط») ⇒ بطاقات العقود/المشاريع وإجراءاها تختفي
+  const contractingOn = contractingEnabledPerms(user.modules);
 
   // ===== البيانات — مسار واحد محسّن + keepPreviousData عند التحديث =====
   const dashQuery = useQuery<DashboardResponse>({
@@ -199,22 +201,26 @@ export function DashboardView({
   const counters = React.useMemo(() => {
     const specs: { key: string; label: string; icon: string; value: number }[] = [
       { key: "customers", label: "عدد العملاء", icon: "👥", value: data?.counts.customers ?? 0 },
-      { key: "contracts", label: "عدد العقود", icon: "📑", value: data?.counts.contracts ?? 0 },
     ];
-    // V4.5.13: بطاقة «عدد المشاريع» تتبع مفتاح المزايا فعليًا
-    if (projectsOn) specs.push({ key: "projects", label: "عدد المشاريع", icon: "🏗", value: data?.counts.projects ?? 0 });
+    // بند ج — بطاقة العقود لوحدة المقاولات فقط؛ V4.5.13: «عدد المشاريع» تتبع الميزة ووحدة المقاولات معًا
+    if (contractingOn) specs.push({ key: "contracts", label: "عدد العقود", icon: "📑", value: data?.counts.contracts ?? 0 });
+    if (projectsOn && contractingOn) specs.push({ key: "projects", label: "عدد المشاريع", icon: "🏗", value: data?.counts.projects ?? 0 });
     specs.push({ key: "vouchers", label: "عدد السندات", icon: "💵", value: data?.counts.vouchers ?? 0 });
     return specs;
-  }, [data, projectsOn]);
+  }, [data, projectsOn, contractingOn]);
 
   // ===== الإجراءات السريعة — specs المكتبي (main_window.py:190-199) =====
+  // بند ب — كل إجراء خلف بابه الصلاحي (المراجع بلا إجراءات يرى بطاقة فارغة بدل أزرار ميتة)
+  // بند ج — إجراءا العقود/المقاول باطن لوحدة المقاولات فقط
   const quickSpecs: { text: string; action: DashboardQuickAction }[] = [
-    { text: "＋ تسجيل عميل", action: "new_customer" },
-    { text: "＋ عقد جديد", action: "new_contract" },
-    { text: "＋ سند قبض", action: "new_receipt" },
-    { text: "＋ سند صرف", action: "new_payment" },
+    ...(canAddCustomerPerms(perms, manager) ? [{ text: "＋ تسجيل عميل", action: "new_customer" as DashboardQuickAction }] : []),
+    ...(contractingOn && permAllows(perms, "action_add_contract", manager) ? [{ text: "＋ عقد جديد", action: "new_contract" as DashboardQuickAction }] : []),
+    ...(canWriteAccountingPerms(perms, manager) ? [
+      { text: "＋ سند قبض", action: "new_receipt" as DashboardQuickAction },
+      { text: "＋ سند صرف", action: "new_payment" as DashboardQuickAction },
+    ] : []),
   ];
-  if (permAllows(perms, "action_add_subcontractor", manager)) {
+  if (contractingOn && permAllows(perms, "action_add_subcontractor", manager)) {
     quickSpecs.push({ text: "＋ مقاول باطن", action: "new_subcontractor" });
   }
 
