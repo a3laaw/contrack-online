@@ -130,7 +130,12 @@ function isUnpostedInvoice(invoice: { state?: string; status: InvoiceStatus }) {
 
 function InvoiceStateBadges({ invoice }: { invoice: { state?: string; status: InvoiceStatus; legacy?: boolean } }) {
   if (invoice.status === "void") {
-    return <StatusBadge status={invoice.status} legacy={invoice.legacy} />;
+    return (
+      <>
+        {invoice.state !== INV_STATE_DRAFT && invoice.state !== INV_STATE_SUBMITTED && <StateBadge state={invoice.state} />}
+        <StatusBadge status={invoice.status} legacy={invoice.legacy} />
+      </>
+    );
   }
   if (invoice.state === INV_STATE_SUBMITTED) {
     return <Badge className="border-0 bg-status-info-bg text-status-info">بانتظار الاعتماد</Badge>;
