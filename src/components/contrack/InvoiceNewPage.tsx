@@ -348,7 +348,10 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       toast({ variant: "destructive", title: "حدد تاريخ الفاتورة" });
       return;
     }
-    const clean = isEdit ? items : items.filter((it) => it.description.trim() && num(it.quantity) > 0 && num(it.unitPrice) > 0);
+    const clean = isEdit ? items : items.filter((it) => {
+      const price = parseDraftNumber(it.unitPrice);
+      return it.description.trim() && num(it.quantity) > 0 && Number.isFinite(price) && price >= 0;
+    });
     if (isEdit && clean.some((it) => {
       const quantity = parseDraftNumber(it.quantity);
       const price = parseDraftNumber(it.unitPrice);
