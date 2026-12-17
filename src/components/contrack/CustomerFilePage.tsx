@@ -153,6 +153,7 @@ export function CustomerFilePage({
   const attachmentsQuery = useQuery<{ attachments: CustomerAttachment[] }>({
     queryKey: ["customer-file", customerId, "attachments"],
     queryFn: () => apiGet<{ attachments: CustomerAttachment[] }>(`/api/attachments?customerId=${customerId}`),
+    enabled: contractingOn || (fileQuery.data?.contracts.length ?? 0) > 0,
   });
 
   const [page, setPage] = React.useState<PageKey>("overview");
@@ -213,6 +214,7 @@ export function CustomerFilePage({
   const customer = fileQuery.data?.customer;
   const totals = fileQuery.data?.totals;
   const contracts = fileQuery.data?.contracts ?? [];
+  const showContractHistory = contractingOn || contracts.length > 0;
 
   // ===== واتساب (كالمصدر _whatsapp 1814–1828) =====
   const openWhatsapp = () => {
@@ -300,7 +302,7 @@ export function CustomerFilePage({
               className="h-9 gap-1.5"
               onClick={() => onOpenStatement({ kind: "customer", id: customerId })}
               // بند الدفعة 1 — الاختصار مفتوح لكل عميل حتى بلا عقد: الكشف يشمل قسم الخدمات
-              title="كشف حساب العميل — يشمل العقود والخدمات بلا عقد"
+              title={contractingOn ? "كشف حساب العميل — يشمل العقود والخدمات بلا عقد" : "كشف حساب العميل"}
             >
               <FileText className="size-4" />
               كشف حساب
@@ -444,7 +446,7 @@ export function CustomerFilePage({
                       tone={(totals.remainingTotal ?? totals.remaining) <= 0.001 ? "text-status-done" : totals.overdueCount > 0 ? "text-status-danger" : "text-status-warn"}
                       title={fileQuery.data.meta.overdueTooltip || undefined}
                     />
-                    <MetricTile label="العقود" value={`${totals.count}  (نشط: ${totals.active})`} />
+                    {showContractHistory && <MetricTile label="العقود" value={`${totals.count}  (نشط: ${totals.active})`} />}
                     <MetricTile label="شيكات 14 يوم" value={String(fileQuery.data.cheques14)} />
                     <MetricTile
                       label="أقصى تأخر"
@@ -452,7 +454,7 @@ export function CustomerFilePage({
                       title={fileQuery.data.meta.overdueTooltip || undefined}
                     />
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2 border-t pt-2 text-center sm:grid-cols-4">
+                  {showContractHistory && <div className="mt-2 grid grid-cols-2 gap-2 border-t pt-2 text-center sm:grid-cols-4">
                     <div>
                       <div className="text-[11px] text-muted-foreground">القيمة</div>
                       <div className="text-sm font-bold tabular-nums">{formatKWD(totals.current)}</div>
@@ -478,7 +480,7 @@ export function CustomerFilePage({
                         {formatKWD(totals.advanceUnapplied ?? 0)}
                       </div>
                     </div>
-                  </div>
+                  </div>}
                 </CardContent>
               </Card>
 
@@ -538,7 +540,7 @@ export function CustomerFilePage({
               )}
 
               {/* نماذج ومرفقات العميل */}
-              <DocsCard
+              {showContractHistory && <DocsCard
                 customerId={customerId}
                 customer={customer}
                 contracts={contracts}
@@ -549,10 +551,10 @@ export function CustomerFilePage({
                   qc.invalidateQueries({ queryKey: ["customer-file", customerId, "attachments"] });
                 }}
                 onError={handleError}
-              />
+              />}
 
               {/* السجل الزمني (كالمصدر _fill_customer_timeline) */}
-              <Card>
+              {(contractingOn || fileQuery.data.timeline.length > 0) && <Card>
                 <CardContent className="p-4">
                   <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold">
                     <CalendarClock className="size-4" />
@@ -576,7 +578,7 @@ export function CustomerFilePage({
                     </ul>
                   )}
                 </CardContent>
-              </Card>
+              </Card>}
             </div>
 
           </div>
@@ -618,6 +620,7 @@ export function CustomerFilePage({
               <CommentsPanel
                 customerId={customerId}
                 contracts={contracts.map((c) => ({ id: c.id, name: c.name || c.contractNumber, contractNumber: c.contractNumber }))}
+                contractingOn={contractingOn}
                 user={user}
                 onAuthError={onAuthError}
                 onError={handleError}
@@ -895,12 +898,14 @@ interface CommentRowLite {
 function CommentsPanel({
   customerId,
   contracts,
+  contractingOn,
   user,
   onAuthError,
   onError,
 }: {
   customerId: number;
   contracts: { id: number; name: string; contractNumber: string }[];
+  contractingOn: boolean;
   user: User;
   onAuthError: () => void;
   onError: (e: unknown, fallback: string) => void;
@@ -971,10 +976,11 @@ function CommentsPanel({
   const [editBody, setEditBody] = React.useState("");
 
   // سطر الملخص (كالمصدر _sec_comments)
+  const showContractFilters = contractingOn || contracts.length > 0;
   const scopeTxt = filter === "all" ? "كل العقود" : filter === "none" ? "غير محدد" : contracts.find((c) => String(c.id) === filter)?.name || "عقد";
   const total = filter === "all" && !q ? commentsQuery.data?.customerTotal ?? rows.length : rows.length;
   const pinnedCount = rows.filter((r) => r.pinned).length;
-  let summaryText = `التعليقات (${total}) · ${scopeTxt}`;
+  let summaryText = `التعليقات (${total})${showContractFilters ? ` · ${scopeTxt}` : ""}`;
   if (pinnedCount) summaryText += ` · مثبّت: ${pinnedCount}`;
   if (q) summaryText += ` · نتائج البحث: ${rows.length}`;
 
@@ -986,7 +992,7 @@ function CommentsPanel({
         <p className="text-xs font-semibold text-foreground">{summaryText}</p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={filter} onValueChange={setFilter}>
+          {showContractFilters && <Select value={filter} onValueChange={setFilter}>
             <SelectTrigger className="h-9 min-w-0 flex-1" title="فلتر سريع للتعليقات: كل العقود، بلا عقد محدد، أو عقد بعينه">
               <SelectValue />
             </SelectTrigger>
@@ -999,12 +1005,13 @@ function CommentsPanel({
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
+          </Select>}
           <Input className="h-9 min-w-0 flex-1" placeholder="ابحث في التعليقات..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
         </div>
 
         {/* صندوق الكتابة السريعة */}
         <div className="rounded-lg border bg-muted/20 p-3">
+          {showContractFilters && <>
           <Label className="text-xs">يخص العقد:</Label>
           <Select value={writeContract} onValueChange={setWriteContract}>
             <SelectTrigger className="mt-1 h-9 w-full">
@@ -1019,6 +1026,7 @@ function CommentsPanel({
               ))}
             </SelectContent>
           </Select>
+          </>}
           <Textarea
             className="mt-2 min-h-[76px]"
             placeholder="اكتب ما دار مع العميل اليوم · مثال: كلّمته ووعد بالسداد الخميس..."

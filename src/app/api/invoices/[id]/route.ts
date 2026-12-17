@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { adminGuard, audit, authGuard, jsonError, ok, parseDay } from "@/lib/api-utils";
+import { adminGuard, audit, authGuard, jsonError, moduleGuard, ok, parseDay } from "@/lib/api-utils";
 import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
@@ -237,6 +237,10 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if (body.notes !== undefined) data.notes = String(body.notes).trim();
   if (body.contractId !== undefined) {
     const cid = intOr(body.contractId, 0) || null;
+    if (cid && cid !== inv.contractId) {
+      const module = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
+      if (module) return module;
+    }
     if (cid) {
       const contract = await db.contract.findUnique({
         where: { id: cid },

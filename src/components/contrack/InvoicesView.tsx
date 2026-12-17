@@ -231,10 +231,10 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
     if (unpaid) p.set("state", INV_STATE_APPROVED);
     else if (stateFilter !== "all") p.set("state", stateFilter);
     if (customerFilter !== "all") p.set("customerId", customerFilter);
-    if (contractFilter !== "all") p.set("contractId", contractFilter);
+    if (contractingOn && contractFilter !== "all") p.set("contractId", contractFilter);
     if (q.trim()) p.set("q", q.trim());
     return p.toString();
-  }, [statusFilter, unpaid, stateFilter, customerFilter, contractFilter, q]);
+  }, [statusFilter, unpaid, stateFilter, customerFilter, contractingOn, contractFilter, q]);
 
   const invoicesQuery = useQuery<InvoicesResponse>({
     queryKey: ["invoices", filtersQs],
@@ -700,7 +700,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                   </div>
                   <div className="text-xs">
                     <span className="font-semibold">{inv.customerName}</span>
-                    <span className="text-muted-foreground"> · {inv.contractNumber ?? "—"}</span>
+                    {(contractingOn || inv.contractId != null) && <span className="text-muted-foreground"> · {inv.contractNumber ?? "—"}</span>}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
                     <span>{fmtDate(inv.invoiceDate)}</span>
@@ -753,7 +753,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
               {dInv && <InvoiceStateBadges invoice={dInv} />}
             </DialogTitle>
             <DialogDescription>
-              الإصدار ينشر قيدًا آليًا (مدين ذمم العملاء / دائن إيراد العقود) — والسداد عبر سندات القبض.
+              الإصدار ينشر قيدًا آليًا للذمم والإيراد، والسداد عبر سندات القبض.
             </DialogDescription>
           </DialogHeader>
           {detailQuery.isLoading ? (
@@ -772,10 +772,10 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                   <div className="font-bold">{dInv.customerName}</div>
                   {dInv.customerCode && <div className="font-mono text-[10px] text-muted-foreground">{dInv.customerCode}</div>}
                 </div>
-                <div>
+                {(contractingOn || dInv.contractNumber) && <div>
                   <div className="text-muted-foreground">العقد</div>
                   <div className="font-mono font-bold">{dInv.contractNumber ?? "—"}</div>
-                </div>
+                </div>}
                 <div>
                   <div className="text-muted-foreground">التاريخ / الاستحقاق</div>
                   <div className="font-bold">

@@ -157,7 +157,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   const custContractsQuery = useQuery<CustomerDetailResponse>({
     queryKey: ["customer", nCustomerIdNum],
     queryFn: () => apiGet<CustomerDetailResponse>(`/api/customers/${nCustomerIdNum}`),
-    enabled: nCustomerIdNum !== null,
+    enabled: contractingOn && nCustomerIdNum !== null,
   });
   const nContracts = (custContractsQuery.data?.contracts ?? []).filter((c) => c.status !== "ملغى");
 
@@ -408,7 +408,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         <p className="text-xs text-muted-foreground">المحاسبة ← الفواتير</p>
         <h1 className="text-xl font-bold">{isEdit ? `تعديل مسودة ${invNoun} ${editQuery.data?.invoice?.invoiceNumber ?? ""}` : `فاتورة جديدة`}</h1>
         <p className="text-sm text-muted-foreground">
-          العميل إجباري والعقد اختياري — الإصدار ينشر قيدًا آليًا متوازنًا: مدين ذمم العملاء (1121) / دائن إيراد العقود (4100).
+          {contractingOn ? "العميل إجباري والعقد اختياري." : "اختر العميل وأضف بنود الخدمة."} الإصدار ينشر قيدًا آليًا متوازنًا للذمم والإيراد.
         </p>
       </div>
 
@@ -621,7 +621,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-xs text-muted-foreground">
-                  <th className="w-56 p-2 text-start font-semibold">بند BOQ</th>
+                  {contractingOn && <th className="w-56 p-2 text-start font-semibold">بند BOQ</th>}
                   <th className="p-2 text-start font-semibold">البيان</th>
                   <th className="w-24 p-2 text-start font-semibold">الكمية</th>
                   <th className="w-32 p-2 text-start font-semibold">سعر الوحدة</th>
@@ -636,9 +636,8 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                   const lineTotal = r3(gross * (1 - Math.min(100, Math.max(0, num(it.discountPct))) / 100));
                   return (
                     <tr key={idx} className="border-b">
-                      <td className="p-1">
+                      {contractingOn && <td className="p-1">
                         {/* ز1 — منتقي بند BOQ: السعر والوصف يُملآن من البند — الخادم يُحارس المتاح */}
-                        {contractingOn && (
                         <SearchableSelect
                           value={it.boqItemId}
                           onValueChange={(v) => selectBoqItem(idx, v)}
@@ -650,7 +649,6 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                           allowClear
                           clearLabel="عودة لسطر حر"
                         />
-                        )}
                         {(() => {
                           if (it.boqItemId === "none") return null;
                           const b = boqById.get(Number(it.boqItemId));
@@ -666,7 +664,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                             </p>
                           );
                         })()}
-                      </td>
+                      </td>}
                       <td className="p-1">
                         <Input
                           className="h-8"
@@ -745,7 +743,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                     </Button>
                   </div>
                   {/* ز1 — منتقي بند BOQ (موبايل) */}
-                  {nContractIdNum !== null && (
+                  {contractingOn && nContractIdNum !== null && (
                     <div>
                       <Label className="text-[10px] text-muted-foreground">بند BOQ (اختياري)</Label>
                       <SearchableSelect
@@ -862,7 +860,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
           </div>
           <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ScrollText className="size-3.5 shrink-0" />
-            عند الإصدار: قيد posted متوازن آليًا — مدين ذمم العملاء / دائن إيراد العقود، والإلغاء لاحقًا بقيد عكسي مرتبط.
+            عند الإصدار: قيد متوازن آليًا للذمم والإيراد، والإلغاء لاحقًا بقيد عكسي مرتبط.
           </p>
 
           <div className="space-y-1.5">

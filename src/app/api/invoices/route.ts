@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { audit, authGuard, jsonError, nextNumber, ok, parseDay } from "@/lib/api-utils";
+import { audit, authGuard, jsonError, moduleGuard, nextNumber, ok, parseDay } from "@/lib/api-utils";
 import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
@@ -38,6 +38,8 @@ export async function GET(req: NextRequest) {
   const contractId = intOr(sp.get("contractId"), 0);
   if (sp.get("view") === "contract-capacity") {
     if (contractId <= 0) return jsonError("معرف العقد غير صالح");
+    const module = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
+    if (module) return module;
     const core = await loadContractCore(contractId);
     if (!core) return jsonError("العقد غير موجود", 404);
     const current = r3(core.current);
@@ -156,6 +158,10 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const customerId = intOr(body.customerId, 0);
   const contractId = intOr(body.contractId, 0) || null;
+  if (contractId) {
+    const module = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
+    if (module) return module;
+  }
   // جسر الإنجاز إلى الفوترة (docs/revisions-ipc-design.md §2.4) — ربط اختياري بدفعة خطة السداد
   const paymentId = intOr(body.paymentId, 0) || null;
   if (!customerId) return jsonError("العميل مطلوب");
