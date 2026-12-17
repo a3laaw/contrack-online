@@ -64,7 +64,7 @@ import type {
 import { errMessage, isManagerRole } from "./contrack-types";
 import { canCancelAccountingPerms, canWriteAccountingPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
-import { INV_STATE_DRAFT } from "@/lib/invoice-state-core";
+import { INV_STATE_APPROVED, INV_STATE_DRAFT } from "@/lib/invoice-state-core";
 
 interface InvoicesViewProps {
   user: User;
@@ -196,19 +196,25 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
   const [contractFilter, setContractFilter] = React.useState("all");
   const [q, setQ] = React.useState("");
 
+  // "Unpaid" means a posted receivable on this screen. Incompatible workflow
+  // and financial filters have no intersection, without changing other API callers.
+  const unpaid = statusFilter === "unpaid";
+  const conflictingFilters = unpaid && stateFilter !== "all" && stateFilter !== INV_STATE_APPROVED;
   const filtersQs = React.useMemo(() => {
     const p = new URLSearchParams();
     if (statusFilter !== "all") p.set("status", statusFilter);
-    if (stateFilter !== "all") p.set("state", stateFilter);
+    if (unpaid) p.set("state", INV_STATE_APPROVED);
+    else if (stateFilter !== "all") p.set("state", stateFilter);
     if (customerFilter !== "all") p.set("customerId", customerFilter);
     if (contractFilter !== "all") p.set("contractId", contractFilter);
     if (q.trim()) p.set("q", q.trim());
     return p.toString();
-  }, [statusFilter, stateFilter, customerFilter, contractFilter, q]);
+  }, [statusFilter, unpaid, stateFilter, customerFilter, contractFilter, q]);
 
   const invoicesQuery = useQuery<InvoicesResponse>({
     queryKey: ["invoices", filtersQs],
     queryFn: () => apiGet<InvoicesResponse>(`/api/invoices${filtersQs ? `?${filtersQs}` : ""}`),
+    enabled: !conflictingFilters,
   });
 
   React.useEffect(() => {
@@ -216,7 +222,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
     if (e instanceof ApiError && e.status === 401) onAuthError();
   }, [invoicesQuery.error, onAuthError]);
 
-  const allInvoices = invoicesQuery.data?.invoices ?? [];
+  const allInvoices = conflictingFilters ? [] : invoicesQuery.data?.invoices ?? [];
   // (إصلاح M2) «السارية» للإجماليات = غير ملغاة ومعتمدة حصرًا — المسودة/المقدم
   // لا تستهلك المفوتر ولا المحصل ولا المتبقي (تتحسب لحظة الاعتماد — ز2 §3) —
   // والقائمة تعرض كل الفواتير بما فيها المسودات بشارات ولايتها.

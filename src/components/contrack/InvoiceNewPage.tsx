@@ -38,6 +38,7 @@ import type {
 } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { formatKWD, round3 } from "@/lib/format";
+import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
 
 interface InvoiceNewPageProps {
   onAuthError: () => void;
@@ -185,36 +186,48 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     label: `${b.itemNo ? `${b.itemNo} · ` : ""}${b.description.length > 55 ? `${b.description.slice(0, 55)}…` : b.description}`,
   }));
 
-  // المفوتر سابقًا على هذا العقد (لغير الملغاة) — تنبيه السقف قبل الرفض الخادمي
+  // The approval total is server-calculated for existing drafts; creation
+  // uses the same approved-only filter on its contract invoice query.
+  const approvedQuery = `contractId=${nContractIdNum}&state=${encodeURIComponent(INV_STATE_APPROVED)}`;
   const contractInvoicesQuery = useQuery<InvoicesResponse>({
-    queryKey: ["invoices", nContractIdNum ? `contractId=${nContractIdNum}` : "__none__"],
-    queryFn: () => apiGet<InvoicesResponse>(`/api/invoices?contractId=${nContractIdNum}`),
-    enabled: nContractIdNum !== null,
+    queryKey: ["invoices", approvedQuery],
+    queryFn: () => apiGet<InvoicesResponse>(`/api/invoices?${approvedQuery}`),
+    enabled: !isEdit && nContractIdNum !== null,
   });
-  const nInvoiced = round3(
-    (contractInvoicesQuery.data?.invoices ?? [])
-      .filter((i) => i.status !== "void")
-      .reduce((s, i) => s + i.total, 0)
-  );
-  const nRemaining = nCurrent !== null ? round3(nCurrent - nInvoiced) : null;
-  const nExceeds = nRemaining !== null && totals.total > nRemaining + 0.001;
-
-  // ===== المرحلة (أ) — المحتجزات والدفعة المقدمة (docs/retention-subipc-advance-design.md §5.1)
-  const [nRetentionRate, setNRetentionRate] = React.useState("0");
-  const retentionRateNum = Math.min(25, Math.max(0, num(nRetentionRate)));
-  const retentionAmount = round3((totals.total * retentionRateNum) / 100);
-  const advanceRecoveryEstimate = round3(Math.min((totals.total * nAdvancePct) / 100, nAdvance));
-  const netDue = round3(totals.total - retentionAmount);
 
   // Validate the current response during render. A refetch must not leave a window
   // where Save is enabled by the previous response while an effect catches up.
-  const editQuery = useQuery<{ invoice?: { id: number; invoiceNumber: string; customerId: number; contractId: number | null; invoiceDate: string; dueDate: string; description: string; notes?: string | null; state: string; retentionRate: number }; items?: unknown }>({
+  const editQuery = useQuery<{
+    invoice?: {
+      id: number; invoiceNumber: string; customerId: number; customerName: string;
+      contractId: number | null; contractNumber: string | null; contractName: string | null;
+      invoiceDate: string; dueDate: string; description: string; notes?: string | null;
+      state: string; retentionRate: number; retentionAmount: number;
+    };
+    items?: unknown;
+    financials?: { current: number; invoiced: number; remaining: number } | null;
+  }>({
     queryKey: ["invoice-edit", editInvoiceId],
     queryFn: () => apiGet(`/api/invoices/${editInvoiceId}`),
     enabled: isEdit,
     refetchOnMount: "always",
   });
   const savedInvoice = editQuery.data?.invoice;
+  const editFinancials = editQuery.data?.financials;
+  const nInvoiced = isEdit ? editFinancials?.invoiced ?? null : contractInvoicesQuery.data
+    ? round3(contractInvoicesQuery.data.invoices.filter((i) => i.status !== "void" && i.state === INV_STATE_APPROVED).reduce((s, i) => s + i.total, 0))
+    : null;
+  const capCurrent = isEdit ? editFinancials?.current ?? null : nCurrent;
+  const nRemaining = isEdit ? editFinancials?.remaining ?? null
+    : capCurrent !== null && nInvoiced !== null ? round3(capCurrent - nInvoiced) : null;
+  const nExceeds = nRemaining !== null && totals.total > nRemaining + 0.001;
+
+  // Draft edits keep the saved retention snapshot, never recompute it from edited lines.
+  const [nRetentionRate, setNRetentionRate] = React.useState("0");
+  const retentionRateNum = isEdit ? savedInvoice?.retentionRate ?? 0 : Math.min(25, Math.max(0, num(nRetentionRate)));
+  const retentionAmount = isEdit ? savedInvoice?.retentionAmount ?? 0 : round3((totals.total * retentionRateNum) / 100);
+  const advanceRecoveryEstimate = round3(Math.min((totals.total * nAdvancePct) / 100, nAdvance));
+  const netDue = round3(totals.total - retentionAmount);
   const savedItems = editQuery.data?.items;
   const editReady = savedInvoice?.state === "مسودة" && savedInvoice.id === editInvoiceId && isSavedDraftItems(savedItems);
   const [editHydrated, setEditHydrated] = React.useState(false);
@@ -227,7 +240,6 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     setNDueDate(savedInvoice.dueDate || "");
     setNDescription(savedInvoice.description || "");
     setNNotes(savedInvoice.notes || "");
-    setNRetentionRate(String(savedInvoice.retentionRate ?? 0));
     setNAsDraft(true);
     const initialLines = savedItems.map((it) => ({
       description: it.description,
@@ -346,14 +358,16 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         line.boqItemId === saved.boqItemId;
     });
     createMutation.mutate({
-      customerId: Number(nCustomerId),
-      contractId: nContractIdNum ?? undefined,
+      ...(!isEdit ? {
+        customerId: Number(nCustomerId),
+        contractId: nContractIdNum ?? undefined,
+        retentionRate: nContractIdNum !== null ? retentionRateNum : undefined,
+        state: nAsDraft ? "مسودة" : undefined,
+      } : {}),
       invoiceDate: nDate,
-      dueDate: nDueDate || undefined,
-      description: nDescription.trim() || undefined,
-      notes: nNotes.trim() || undefined,
-      retentionRate: nContractIdNum !== null ? retentionRateNum : undefined,
-      state: nAsDraft ? "مسودة" : undefined,
+      dueDate: isEdit ? nDueDate : nDueDate || undefined,
+      description: isEdit ? nDescription.trim() : nDescription.trim() || undefined,
+      notes: isEdit ? nNotes.trim() : nNotes.trim() || undefined,
       ...(sameLines ? {} : { items: clean.map((it) => ({
         description: it.description.trim(),
         quantity: num(it.quantity),
@@ -391,8 +405,10 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         <CardContent className="p-4 md:p-6">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1.5">
-              <Label className="text-xs">العميل *</Label>
-              <SearchableSelect
+              <Label className="text-xs" htmlFor={isEdit ? "draft-customer" : undefined}>العميل {isEdit ? "(للقراءة فقط)" : "*"}</Label>
+              {isEdit ? (
+                <Input id="draft-customer" value={savedInvoice?.customerName ?? ""} readOnly />
+              ) : <SearchableSelect
                 value={nCustomerId}
                 onValueChange={(v) => {
                   setNCustomerId(v);
@@ -402,12 +418,15 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                 placeholder="اختر العميل"
                 searchPlaceholder="ابحث بالاسم…"
                 emptyText="لا نتائج مطابقة"
-              />
+              />}
             </div>
             {contractingOn && (
             <div className="space-y-1.5">
-              <Label className="text-xs">العقد (اختياري)</Label>
-              <Select
+              <Label className="text-xs" htmlFor={isEdit ? "draft-contract" : undefined}>العقد {isEdit ? "(للقراءة فقط)" : "(اختياري)"}</Label>
+              {isEdit ? (
+                <Input id="draft-contract" value={savedInvoice?.contractId == null ? "بدون عقد"
+                  : [savedInvoice.contractNumber, savedInvoice.contractName].filter(Boolean).join(" · ")} readOnly />
+              ) : <Select
                 value={nContractId}
                 onValueChange={(v) => {
                   setNContractId(v);
@@ -429,7 +448,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                     </SelectItem>
                   ))}
                 </SelectContent>
-              </Select>
+              </Select>}
             </div>
             )}
             <div className="space-y-1.5">
@@ -456,13 +475,13 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                 <div>
                   <div className="text-muted-foreground">القيمة الحالية</div>
                   <div className="font-mono font-bold tabular-nums" dir="ltr">
-                    {nCurrent !== null ? formatKWD(nCurrent) : "…"}
+                    {capCurrent !== null ? formatKWD(capCurrent) : "…"}
                   </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">المفوتر سابقًا</div>
                   <div className="font-mono font-bold tabular-nums" dir="ltr">
-                    {formatKWD(nInvoiced)}
+                    {nInvoiced !== null ? formatKWD(nInvoiced) : "…"}
                   </div>
                 </div>
                 <div>
@@ -481,7 +500,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
             {nExceeds && (
               <p className="flex items-center gap-1.5 rounded-lg border border-status-warn/40 bg-status-warn-bg p-2 text-xs font-semibold text-status-warn md:col-span-2 lg:col-span-3">
                 <TriangleAlert className="size-3.5 shrink-0" />
-                الصافي يتجاوز المتبقي من العقد ({formatKWD(nRemaining ?? 0)}) — سيُرفض من الخادم
+                الصافي يتجاوز المتبقي من العقد ({formatKWD(nRemaining ?? 0)}) — {isEdit ? "لن يقبل الخادم تعديل البنود بهذا الإجمالي" : "سيُرفض من الخادم"}
               </p>
             )}
 
@@ -489,6 +508,13 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
             {nContractIdNum !== null && (
               <div className="space-y-2 rounded-lg border bg-muted/30 p-3 md:col-span-2 lg:col-span-3">
                 <div className="flex flex-wrap items-center gap-2">
+                  {isEdit ? (
+                    <p className="text-xs text-muted-foreground">
+                      المحتجزات المحفوظة (للقراءة فقط): <span dir="ltr">{retentionRateNum}%</span>،
+                      <span className="font-bold tabular-nums" dir="ltr"> {formatKWD(retentionAmount)}</span>
+                    </p>
+                  ) : (
+                    <>
                   <Label className="text-xs">نسبة المحتجزات %</Label>
                   <div className="flex items-center gap-1">
                     {[0, 5, 10].map((p) => (
@@ -514,6 +540,8 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                   <span className="text-xs text-muted-foreground">
                     المحتجز: <span className="font-bold tabular-nums" dir="ltr">{formatKWD(retentionAmount)}</span> — يُحجز في 1122 ويُفرج عنه لاحقًا من صفحة الدفعات
                   </span>
+                    </>
+                  )}
                 </div>
                 {nAdvance > 0 && (
                   <p className="text-[11px] text-muted-foreground">
