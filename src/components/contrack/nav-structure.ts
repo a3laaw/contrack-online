@@ -123,6 +123,8 @@ export interface NavChild {
   /** مفتاح التقرير داخل شاشة مركز التقارير (view=reports) */
   report?: string;
   adminOnly?: boolean;
+  /** بند الدفعة 2 — بند مقاولاتي يظهر لوحدة المقاولات حصرًا (شركة «الأساس فقط» لا تراه) */
+  contractingOnly?: boolean;
   /** يظهر للمطور حصرًا (is_developer) — نمط Task 97: بابان معًا يستثني المدير والسكرتير */
   developerOnly?: boolean;
   /** مفتاح الميزة (feature_flags) الذي يخفي البند عند تعطيله — كالشجرة المكتبية */
@@ -468,10 +470,10 @@ export const NAV_MODULES: NavModule[] = [
     icon: BookMarked,
     children: [
       // الشاشة الموحدة — قرار المالك: «أنواع العقود ومراحل العمل والدفعات كلها في صفحة واحدة»
-      { id: "ref-tsp", label: "الأنواع والمراحل والدفعات", icon: Layers, view: "ref-lists", section: "types-stages-payments", adminOnly: true },
+      { contractingOnly: true, id: "ref-tsp", label: "الأنواع والمراحل والدفعات", icon: Layers, view: "ref-lists", section: "types-stages-payments", adminOnly: true },
       // شاشة الربط الفعلي «المراحل والدفعات» — قرار المالك 2026-11: «ربط المراحل والدفعات
       // يكون داخل القوائم المرجعية وليس في العقد» — انتقلت من وحدة العقود إلى المرجعية
-      { id: "stage-payments", label: "المراحل والدفعات", icon: ListTree, view: "stage-payments", adminOnly: true },
+      { contractingOnly: true, id: "stage-payments", label: "المراحل والدفعات", icon: ListTree, view: "stage-payments", adminOnly: true },
       // الشاشة الموحدة الثانية — تغيير المالك: «هتكون الوظائف وتاني عمود الادارة وتلت عمود
       // القسم ورابع عمود الوظيفه» — أربعة أعمدة: مكتبة الوظائف ← الإدارة ← القسم ← الوظيفة
       { id: "ref-org", label: "الوظائف والإدارات والأقسام", icon: Network, view: "ref-lists", section: "org-structure", adminOnly: true },
@@ -479,10 +481,10 @@ export const NAV_MODULES: NavModule[] = [
       { id: "ref-areas", label: "المناطق", icon: MapPin, view: "ref-lists", section: "areas", adminOnly: true },
       // جدول الكميات BOQ — قرار المالك 2026-11-15: «انقل جدول الكميات من الاعدادت الي القوائم المرجعية»
       // وثائق BOQ المستقلة مكتبة مرجعية تُبنى قبل العقد — المكوّن نفسه (BoqDocsTab) بلا تكرار
-      { id: "boq-docs-config", label: "جدول الكميات BOQ", icon: FileSpreadsheet, view: "ref-lists", section: "boq-docs", adminOnly: true },
+      { contractingOnly: true, id: "boq-docs-config", label: "جدول الكميات BOQ", icon: FileSpreadsheet, view: "ref-lists", section: "boq-docs", adminOnly: true },
       // مصمم القوالب — «تصميم العقد وعرض السعر» زي ملف ورد داخل النظام
       // (docs/contract-template-design.md — D1-D11 معتمدة والجلسة 2026-11-15 (7)) — مرجعية تُبنى قبل العقد
-      { id: "doc-templates", label: "مصمم القوالب", icon: FileSignature, view: "ref-lists", section: "doc-templates", adminOnly: true },
+      { contractingOnly: true, id: "doc-templates", label: "مصمم القوالب", icon: FileSignature, view: "ref-lists", section: "doc-templates", adminOnly: true },
       // القوائم العامة — الأوزان والقوائم المخصصة فقط (بلا تكرار للشاشات أعلاه)
       { id: "ref-lists", label: "القوائم العامة", icon: BookMarked, view: "ref-lists", section: "lists", adminOnly: true, perm: "screen_ref_lists" },
     ],

@@ -1,3 +1,4 @@
+import React from "react";
 'use client'
 
 // ============================================================
@@ -60,7 +61,10 @@ export function VoucherPrintDialog({ voucher, open, onOpenChange }: VoucherPrint
           <div ref={sheetRef} className="print-area print-sheet rounded-lg border print-border p-5 space-y-4" dir="rtl">
             {/* الترويسة */}
             <header className="text-center space-y-1 border-b-2 border-foreground pb-3 print-border">
-              <h1 className="text-lg font-extrabold">{settings?.companyName || 'شركة المقاولات'}</h1>
+              <h1 className="text-lg font-extrabold">
+                {/* قرار معلق: بديلا الاسم الفارغ في المستندات معروضان للمالك — لا احتياط تلقائي */}
+                {settings?.companyName || ""}
+              </h1>
               {settings?.companyAddress && <p className="text-xs text-muted-foreground">{settings.companyAddress}</p>}
               <p className="text-xs text-muted-foreground">
                 {settings?.companyPhone && <span className="numeric">هاتف: {settings.companyPhone}</span>}

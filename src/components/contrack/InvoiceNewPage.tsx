@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { ApiError, apiGet, apiPost } from "./api";
+import { ApiError, apiGet, apiPatch, apiPost } from "./api";
 import { SearchableSelect } from "./SearchableSelect";
 import {
   Select,
@@ -43,6 +43,10 @@ interface InvoiceNewPageProps {
   onAuthError: () => void;
   /** عميل محدد مسبقًا من فلتر الشاشة */
   presetCustomerId?: string | null;
+  /** بند الدفعة 6 — معرف مسودة للتحرير عبر PATCH /api/invoices/[id] (مسودة حصرًا) */
+  editInvoiceId?: number | null;
+  /** بند الدفعة 2 — هل وحدة المقاولات مفعّلة؟ (عناصر العقد/BOQ/المحتجزات) — الافتراضي مفعّلة للتوافق */
+  contractingOn?: boolean;
   /** بعد الإصدار الناجح — تُغلق الصفحة من الشاشة المستدعية */
   onSaved?: () => void;
   /** العودة لقائمة الفواتير */
@@ -84,7 +88,10 @@ const num = (s: string): number => {
 
 const r3 = (n: number): number => round3(n);
 
-export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCancel }: InvoiceNewPageProps) {
+export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCancel,
+  editInvoiceId = null,
+  contractingOn = true,
+}: InvoiceNewPageProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -99,6 +106,9 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   // ز2 — «حفظ كمسودة» خيار صريح (docs/boq-state-timeline-design.md §3):
   // المسودة بلا قيد ولا لقطات مجمدة — تُحرَّر ثم تُقدَّم فتُعتمد لنشر قيدها — الغياب يعني الإصدار الفوري كما اليوم
   const [nAsDraft, setNAsDraft] = React.useState(false);
+  // بند الدفعة 6 — وضع التعديل: مسودة موجودة تُحمَّل وتُحفظ عبر PATCH — بلا قيد حتى الاعتماد
+  const isEdit = editInvoiceId != null;
+  const invNoun = contractingOn ? "المستخلص" : "الفاتورة";
 
   // ===== البنود =====
   const [items, setItems] = React.useState<DraftItem[]>([{ ...EMPTY_ITEM, description: "" }]);
@@ -177,9 +187,43 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   const advanceRecoveryEstimate = round3(Math.min((totals.total * nAdvancePct) / 100, nAdvance));
   const netDue = round3(totals.total - retentionAmount);
 
+  // ===== بند الدفعة 6 — تحميل المسودة للتحرير (GET /api/invoices/[id]) وتعبئة النموذج مرة واحدة =====
+  const editQuery = useQuery<{ invoice: { id: number; invoiceNumber: string; customerId: number; contractId: number | null; invoiceDate: string; dueDate: string; description: string; notes?: string; state: string; items?: { description: string; quantity: number; unitPrice: number; discountPct?: number }[] } }>({
+    queryKey: ["invoice-edit", editInvoiceId],
+    queryFn: () => apiGet(`/api/invoices/${editInvoiceId}`),
+    enabled: isEdit,
+  });
+  const editPrefilled = React.useRef(false);
+  React.useEffect(() => {
+    if (!isEdit || editPrefilled.current || !editQuery.data?.invoice) return;
+    const inv = editQuery.data.invoice;
+    if (inv.state !== "مسودة") return; // المسودة حصرًا — المقدم/المعتمد مقفلان خادميًا وواجهةً
+    editPrefilled.current = true;
+    setNCustomerId(String(inv.customerId));
+    setNContractId(inv.contractId != null ? String(inv.contractId) : "none");
+    setNDate(inv.invoiceDate || "");
+    setNDueDate(inv.dueDate || "");
+    setNDescription(inv.description || "");
+    if (inv.notes) setNNotes(inv.notes);
+    if (Array.isArray(inv.items) && inv.items.length) {
+      setItems(inv.items.map((it) => ({
+        description: it.description,
+        quantity: String(it.quantity),
+        unitPrice: String(it.unitPrice),
+        discountPct: String(it.discountPct ?? 0),
+        boqItemId: "none",
+      })));
+    }
+    setNAsDraft(true);
+  }, [isEdit, editQuery.data]);
+
   // ===== الإصدار — ينشر القيد الآلي داخل المعاملة (المسودة تُحفظ بلا قيد — ز2) =====
+  // بند الدفعة 6 — الحفظ: POST للإنشاء، PATCH للمسودة المعدَّلة (بلا قيد — الاعتماد يرحّل مرة واحدة)
   const createMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => apiPost<{ invoice?: { invoiceNumber?: string; entryNo?: number | null } }>("/api/invoices", body),
+    mutationFn: (body: Record<string, unknown>) =>
+      isEdit
+        ? apiPatch<{ invoice?: { invoiceNumber?: string; entryNo?: number | null } }>(`/api/invoices/${editInvoiceId}`, body)
+        : apiPost<{ invoice?: { invoiceNumber?: string; entryNo?: number | null } }>("/api/invoices", body),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["contract"] });
@@ -257,7 +301,10 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       return;
     }
     setNewError("");
+    // بند الدفعة 6 — في وضع التعديل لا يُعاد إرسال العقد (نطاق التعديل: التاريخ/الوصف/البنود) —
+    // العقد ثابت على ما أنشأت به المسودة حفاظًا على اتساق اللقطات
     createMutation.mutate({
+      ...(isEdit ? {} : { contractId: nContractIdNum ?? undefined }),
       customerId: Number(nCustomerId),
       contractId: nContractIdNum ?? undefined,
       invoiceDate: nDate,
@@ -281,7 +328,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       {/* ===== رأس الصفحة ===== */}
       <div>
         <p className="text-xs text-muted-foreground">المحاسبة ← الفواتير</p>
-        <h1 className="text-xl font-bold">فاتورة جديدة</h1>
+        <h1 className="text-xl font-bold">{isEdit ? `تعديل مسودة ${invNoun} ${editQuery.data?.invoice?.invoiceNumber ?? ""}` : `فاتورة جديدة`}</h1>
         <p className="text-sm text-muted-foreground">
           العميل إجباري والعقد اختياري — الإصدار ينشر قيدًا آليًا متوازنًا: مدين ذمم العملاء (1121) / دائن إيراد العقود (4100).
         </p>
@@ -305,6 +352,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                 emptyText="لا نتائج مطابقة"
               />
             </div>
+            {contractingOn && (
             <div className="space-y-1.5">
               <Label className="text-xs">العقد (اختياري)</Label>
               <Select
@@ -331,6 +379,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                 </SelectContent>
               </Select>
             </div>
+            )}
             <div className="space-y-1.5">
               <Label className="text-xs">تاريخ الفاتورة *</Label>
               <Input type="date" className="h-9" value={nDate} onChange={(e) => setNDate(e.target.value)} />
@@ -343,7 +392,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
               <Label className="text-xs">وصف عام</Label>
               <Input
                 className="h-9"
-                placeholder="مثال: المستخلص رقم 2 — أعمال الحفر"
+                placeholder={contractingOn ? "مثال: المستخلص رقم 2 — أعمال الحفر" : "مثال: خدمات استشارية — دفعة أولى"}
                 value={nDescription}
                 onChange={(e) => setNDescription(e.target.value)}
               />
@@ -464,6 +513,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                     <tr key={idx} className="border-b">
                       <td className="p-1">
                         {/* ز1 — منتقي بند BOQ: السعر والوصف يُملآن من البند — الخادم يُحارس المتاح */}
+                        {contractingOn && (
                         <SearchableSelect
                           value={it.boqItemId}
                           onValueChange={(v) => selectBoqItem(idx, v)}
@@ -475,6 +525,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
                           allowClear
                           clearLabel="عودة لسطر حر"
                         />
+                        )}
                         {(() => {
                           if (it.boqItemId === "none") return null;
                           const b = boqById.get(Number(it.boqItemId));
@@ -711,7 +762,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
               className="me-auto flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-status-info/50 bg-status-info-bg/60 px-3 py-2 text-xs font-semibold text-status-info"
               title="المسودة بلا قيد ولا لقطات مجمدة — تُقدَّم ثم تُعتمد لنشر قيدها، وما زالت قابلة للتحرير حتى التقديم"
             >
-              <Switch checked={nAsDraft} onCheckedChange={setNAsDraft} aria-label="حفظ كمسودة" />
+              <Switch checked={isEdit ? true : nAsDraft} onCheckedChange={(v) => !isEdit && setNAsDraft(v)} disabled={isEdit} aria-label="حفظ كمسودة" />
               حفظ كمسودة (بلا قيد حتى الاعتماد)
             </label>
             <Button variant="outline" className="h-9" onClick={onCancel} disabled={createMutation.isPending}>
@@ -719,7 +770,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
             </Button>
             <Button className="h-9" disabled={createMutation.isPending} onClick={submitNew}>
               {createMutation.isPending && <Loader2 className="size-4 animate-spin" />}
-              {nAsDraft ? "حفظ المسودة" : "إصدار الفاتورة"}
+              {isEdit ? "حفظ التعديل" : nAsDraft ? "حفظ المسودة" : "إصدار الفاتورة"}
             </Button>
           </CardContent>
         </Card>

@@ -14,6 +14,7 @@ import { Banknote, Boxes, Loader2, NotebookPen, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -105,32 +106,36 @@ export function OrdersSection({ onAuthError, isAdmin }: Props) {
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1">
           <span className="text-[11px] text-muted-foreground">الحالة</span>
-          <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            value={filters.status}
-            onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+          <Select
+            value={filters.status || "__all__"}
+            onValueChange={(v) => setFilters({ ...filters, status: v === "__all__" ? "" : v })}
           >
-            {STATUS_FILTERS.map((s) => (
-              <option key={s} value={s}>
-                {s || "الكل"}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTERS.map((s) => (
+                <SelectItem key={s || "__all__"} value={s || "__all__"}>
+                  {s || "الكل"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid gap-1">
           <span className="text-[11px] text-muted-foreground">العقد</span>
-          <select
-            className="h-9 max-w-56 rounded-md border border-input bg-background px-2 text-sm"
-            value={filters.contractId}
-            onChange={(e) => setFilters({ ...filters, contractId: e.target.value })}
+          <Select
+            value={filters.contractId || "__all__"}
+            onValueChange={(v) => setFilters({ ...filters, contractId: v === "__all__" ? "" : v })}
           >
-            <option value="">كل العقود</option>
-            {(contractsQuery.data?.contracts ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.contractNumber}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 max-w-56"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">كل العقود</SelectItem>
+              {(contractsQuery.data?.contracts ?? []).map((c) => (
+                <SelectItem key={c.id} value={String(c.id)}>
+                  {c.contractNumber}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid gap-1">
           <span className="text-[11px] text-muted-foreground">من</span>
@@ -272,18 +277,20 @@ function NewOrderDialog({ onDone, onErr }: { onDone: () => void; onErr: (e: unkn
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label>عقد الصيانة *</Label>
-              <select
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                value={form.contractId}
-                onChange={(e) => setForm({ ...form, contractId: e.target.value })}
+              <Select
+                value={form.contractId || "__none__"}
+                onValueChange={(v) => setForm({ ...form, contractId: v === "__none__" ? "" : v })}
               >
-                <option value="">— اختر العقد —</option>
-                {activeContracts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.contractNumber} — {c.contractName || c.contractType}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="h-9"><SelectValue placeholder="— اختر العقد —" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">— اختر العقد —</SelectItem>
+                  {activeContracts.map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>
+                      {c.contractNumber} — {c.contractName || c.contractType}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="grid gap-1.5">
               <Label>العنوان *</Label>
@@ -296,18 +303,20 @@ function NewOrderDialog({ onDone, onErr }: { onDone: () => void; onErr: (e: unkn
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label>الفني</Label>
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={form.technicianId}
-                  onChange={(e) => setForm({ ...form, technicianId: e.target.value })}
+                <Select
+                  value={form.technicianId || "__none__"}
+                  onValueChange={(v) => setForm({ ...form, technicianId: v === "__none__" ? "" : v })}
                 >
-                  <option value="">— بلا فني —</option>
-                  {(techQuery.data?.technicians ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-9"><SelectValue placeholder="— بلا فني —" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— بلا فني —</SelectItem>
+                    {(techQuery.data?.technicians ?? []).map((t) => (
+                      <SelectItem key={t.id} value={String(t.id)}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1.5">
                 <Label>تاريخ الجدولة *</Label>
@@ -575,37 +584,41 @@ function MaterialsPanel({
         </div>
         <div className="grid gap-1.5">
           <Label>المستودع *</Label>
-          <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            value={warehouseId}
-            onChange={(e) => setWarehouseId(e.target.value)}
+          <Select
+            value={warehouseId || undefined}
+            onValueChange={(v) => setWarehouseId(v)}
           >
-            {(whQuery.data?.warehouses ?? [])
-              .filter((x) => x.active)
-              .map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-          </select>
+            <SelectTrigger className="h-9"><SelectValue placeholder="— اختر المستودع —" /></SelectTrigger>
+            <SelectContent>
+              {(whQuery.data?.warehouses ?? [])
+                .filter((x) => x.active)
+                .map((x) => (
+                  <SelectItem key={x.id} value={String(x.id)}>
+                    {x.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <div className="space-y-2">
         {lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[1fr_90px_1fr_32px] items-center gap-2">
-            <select
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-              value={l.itemId}
-              onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemId: e.target.value } : x)))}
+            <Select
+              value={l.itemId || "__none__"}
+              onValueChange={(v) => setLines(lines.map((x, j) => (j === i ? { ...x, itemId: v === "__none__" ? "" : v } : x)))}
             >
-              <option value="">— الصنف —</option>
-              {items.map((it) => (
-                <option key={it.id} value={it.id}>
-                  {it.name}
-                  {it.unit ? ` (${it.unit})` : ""}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="— الصنف —" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">— الصنف —</SelectItem>
+                {items.map((it) => (
+                  <SelectItem key={it.id} value={String(it.id)}>
+                    {it.name}
+                    {it.unit ? ` (${it.unit})` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Input
               type="number"
               step="0.001"

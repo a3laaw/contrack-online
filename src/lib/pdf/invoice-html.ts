@@ -6,7 +6,7 @@
  * الوحدة نقية (بلا server-only) لتُستخدم في الاختبارات والمسارات معًا.
  */
 
-import { ARABIC_FONT_B64 } from "./font-data";
+import { ARABIC_FONT_FACE_CSS, ARABIC_TEXT_SHAPE_CSS } from "./font-data";
 import { formatKWD } from "@/lib/format";
 
 const GREEN = "#1E7D4F";
@@ -110,15 +110,9 @@ function money(v: number): string {
 }
 
 function invoiceCss(primary: string, accent: string, lightBg: string): string {
-  const fontUrl = `data:font/ttf;base64,${ARABIC_FONT_B64}`;
   return `
 @page { size: A4; margin: 14mm; }
-@font-face {
-  font-family: "NotoNaskhArabic";
-  src: url("${fontUrl}") format("truetype");
-  font-weight: 400 700;
-  font-style: normal;
-}
+${ARABIC_FONT_FACE_CSS}
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -126,6 +120,7 @@ body {
   font-family: "NotoNaskhArabic", "Traditional Arabic", sans-serif;
   color: #000;
   font-size: 10pt;
+  ${ARABIC_TEXT_SHAPE_CSS}
 }
 .hdr { background: ${primary}; color: #fff; padding: 7mm 7mm 5.5mm; margin-bottom: 5mm; }
 .hdr-company { font-size: 15pt; font-weight: 700; margin: 0 0 1.5mm; }

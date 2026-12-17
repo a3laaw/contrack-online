@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
   const [customersCount, contractsCount, vouchersCount, flagRows] = await Promise.all([
     db.customer.count(),
     db.contract.count(),
-    db.voucher.count(),
+    /* بند الدفعة 7 — العداد يطابق القائمة: السارية حصرًا */ db.voucher.count({ where: { cancelled: false } }),
     db.featureFlag.findMany({ where: { key: { in: ["comments", "followup"] } } }),
   ]);
   const projectsCount = await db.contract.count({

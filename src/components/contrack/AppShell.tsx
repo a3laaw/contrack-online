@@ -91,12 +91,18 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
   // خطة الأنشطة: تبويبات الشل تُحصر بأنشطة الشركة الفعّالة أولاً (user.modules —
   // null/غياب = الكل: مطور أو جلسة قديمة) ثم الفلترة المعتادة بالصلاحيات والمزايا
   const allowedNavIds = React.useMemo(() => navModulesFor(user.modules), [user.modules]);
+  // بند الدفعة 2 — هل وحدة المقاولات مفعّلة؟ (نفس قاعدة contractingEnabledPerms: null = الكل)
+  const contractingOn = user.modules == null || user.modules.includes("contracting");
   const modules = React.useMemo<ModuleWithChildren[]>(
     () =>
       NAV_MODULES.filter((m) => !allowedNavIds || allowedNavIds.has(m.id as ModuleId))
-        .map((m) => ({ module: m, children: visibleChildren(m, manager, flagOn, permOn, isDeveloper) }))
+        .map((m) => ({
+          module: m,
+          // بند الدفعة 2 — بنود المقاولات داخل الوحدات المملوكة للكور تُرشّح على الموديولات
+          children: visibleChildren(m, manager, flagOn, permOn, isDeveloper).filter((c) => !c.contractingOnly || contractingOn),
+        }))
         .filter((m) => m.children.length > 0),
-    [manager, isDeveloper, flagOn, permOn, allowedNavIds]
+    [manager, isDeveloper, flagOn, permOn, allowedNavIds, contractingOn]
   );
 
   const active = findNavChild(activeNav);

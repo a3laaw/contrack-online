@@ -111,6 +111,27 @@ export type PermissionSpec = (typeof PERMISSIONS)[number];
  * تُطبَّق كحزمة مفاتيح على صلاحيات مستخدم عبر شاشة الصلاحيات (زر لكل دور) — وتوفر
  * بنفس آلية user_permissions القائمة بلا أي بنية أدوار جديدة.
  */
+/**
+ * بند الدفعة 2 — مفاتيح مملوكة لوحدة المقاولات: تُرشَّح من «عرض» مجموعات الصلاحيات
+ * في شركة «الأساس فقط» (بلا contracting). هذا ترشيح عرض حصرًا — لا يغيّر الصلاحيات
+ * الفعلية ولا القوالب الجاهزة ولا ما مُنح سابقًا (البيانات المرتبطة القائمة تظل صالحة).
+ */
+export const CONTRACTING_PERM_KEYS = new Set<string>([
+  "screen_contracts",
+  "screen_subcontractors",
+  "report_stage_dues",
+  "report_subcontractors",
+  "report_contracts",
+  "report_execution",
+  "action_add_contract",
+  "action_edit_contract",
+  "action_cancel_contract",
+  "action_stage_advance",
+  "action_add_subcontractor",
+  "action_supervision_waive",
+  "action_change_status",
+]);
+
 export const ACCOUNTING_ROLE_PRESETS: Record<
   "accountant" | "chief_accountant" | "auditor",
   { label: string; desc: string; keys: string[] }

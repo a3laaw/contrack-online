@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, Boxes, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -238,20 +239,18 @@ function WhPicker({
   onValueChange: (v: string) => void;
   warehouses: { id: number; name: string }[];
 }) {
+  // بند 2 (المتابعة) — قائمة باحثة باسم المستودع
   return (
-    <select
-      className="h-8 rounded-md border bg-background px-2 text-xs"
+    <SearchableSelect
       value={value}
-      onChange={(e) => onValueChange(e.target.value)}
+      onValueChange={(v) => onValueChange(v)}
+      options={[{ value: "all", label: "كل المستودعات" }, ...warehouses.map((w) => ({ value: String(w.id), label: w.name }))]}
+      placeholder="كل المستودعات"
+      searchPlaceholder="ابحث باسم المستودع…"
+      emptyText="لا مستودعات مطابقة"
+      triggerClassName="h-8 rounded-md border bg-background"
       aria-label="المستودع"
-    >
-      <option value="all">كل المستودعات</option>
-      {warehouses.map((w) => (
-        <option key={w.id} value={String(w.id)}>
-          {w.name}
-        </option>
-      ))}
-    </select>
+    />
   );
 }
 
@@ -295,19 +294,20 @@ function MovementLedgerDialog({
 
         <div className="flex items-center gap-2">
           <Label className="text-[11px] text-muted-foreground">المستودع</Label>
-          <select
-            className="h-8 rounded-md border bg-background px-2 text-xs"
-            value={whId}
-            onChange={(e) => setWhId(e.target.value)}
-            aria-label="مستودع كشف الحركة"
+          <Select
+            value={whId || "all"}
+            onValueChange={(v) => setWhId(v)}
           >
-            <option value="all">الكل</option>
-            {warehouses.map((w) => (
-              <option key={w.id} value={String(w.id)}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-8 text-xs" aria-label="مستودع كشف الحركة"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">الكل</SelectItem>
+              {warehouses.map((w) => (
+                <SelectItem key={w.id} value={String(w.id)}>
+                  {w.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {q.isLoading ? (

@@ -554,6 +554,9 @@ export interface CustomerFileResponse {
     remaining: number;
     /** (جولة 8 — F-4) إجمالي المقدّم غير الموزّع عبر عقود العميل */
     advanceUnapplied?: number;
+    /** بند الدفعة 1 — رصيد الخدمات بلا عقد من الحركات المعتمدة + الرصيد الكلي (تعاقدي + خدمي) */
+    serviceBalance?: number;
+    remainingTotal?: number;
   };
   cheques14: number;
   topContracts: CustomerFileTopContract[];

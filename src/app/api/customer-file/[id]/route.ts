@@ -4,6 +4,7 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { EPS, r3, todayStr } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
+import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -159,6 +160,28 @@ export async function GET(req: NextRequest, { params }: P) {
   }
   const active = contracts.filter((c) => c.status === "نشط").length;
   const overdueContracts = contracts.filter((c) => c.hasOverdue);
+  // بند الدفعة 1 — رصيد الخدمات (بلا عقد): صافي الحركات المعتمدة على عائلة حسابات الذمم
+  // ببُعد العميل وبدون بُعد عقد — المصدر الموحّد نفسه لكشف الحساب وتقرير الأرصدة
+  const arCodeCf = await resolveDefaultAccountCode("receivable");
+  const arAccountsCf = await db.account.findMany({
+    where: { code: { startsWith: arCodeCf }, isActive: true },
+    select: { id: true },
+  });
+  const svcLinesCf = arAccountsCf.length
+    ? await db.journalLine.aggregate({
+        where: {
+          accountId: { in: arAccountsCf.map((a) => a.id) },
+          contractId: null,
+          customerId: id,
+          entry: { status: "posted" },
+        },
+        _sum: { debit: true, credit: true },
+      })
+    : null;
+  const serviceBalance = svcLinesCf
+    ? r3(Number(svcLinesCf._sum.debit || 0) - Number(svcLinesCf._sum.credit || 0))
+    : 0;
+
   const totals = {
     count: contracts.length,
     active,
@@ -170,6 +193,10 @@ export async function GET(req: NextRequest, { params }: P) {
     remaining: r3(tCurrent - tCollected),
     // (جولة 8 — F-4) إجمالي المقدّم غير الموزّع عبر عقود العميل
     advanceUnapplied: r3(tAdvanceUnapplied),
+    // بند الدفعة 1 — رصيد الخدمات بلا عقد من الحركات المعتمدة على الذمم (عائلة الذمم بلا بُعد عقد)
+    serviceBalance,
+    // الرصيد الكلي للشارة والملخص = التعاقدي + الخدمي (نطاق الرصيد الصحيح بلا عد مزدوج)
+    remainingTotal: r3(r3(tCurrent - tCollected) + serviceBalance),
   };
 
   // شيكات 14 يوم: سندات بطريقة «شيك» بتاريخ استحقاق خلال 14 يومًا (كالمكتبي

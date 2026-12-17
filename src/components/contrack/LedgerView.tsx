@@ -53,6 +53,9 @@ import { errMessage } from "./contrack-types";
 import { fetchBlobDownload } from "@/lib/download-blob";
 import { formatKWD } from "@/lib/format";
 import { AGING_BUCKET_LABELS } from "@/lib/accounting-reports-core";
+import { contractingEnabledPerms } from "./nav-perms";
+import type { User } from "./contrack-types";
+import { SearchableSelect } from "./SearchableSelect";
 
 // ==================== الأنواع ====================
 
@@ -185,7 +188,9 @@ const TB_TYPE_BADGE: Record<string, string> = {
 const displayableAccount = (a: AccountLite): boolean =>
   a.isActive && a.isLeaf && a.allowPosting;
 
-export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
+export function LedgerView({ onAuthError, user }: { onAuthError: () => void; user: User }) {
+  // بند الدفعة 2 — فلاتر وأعمدة المقاولات على نطاق الموديولات
+  const contractingOn = contractingEnabledPerms(user.modules);
   const { toast } = useToast();
 
   // ==================== خيارات الفلاتر المشتركة ====================
@@ -390,22 +395,17 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
             <CardContent className="flex flex-wrap items-end gap-2 p-3">
               <div className="w-56 space-y-1">
                 <Label className="text-xs text-muted-foreground">الحساب *</Label>
-                <Select
+                {/* بند 2 (المتابعة) — قائمة باحثة: التصفية فورية بالكود والاسم وحرفيًا بالعربي */}
+                <SearchableSelect
                   value={glAccount || ALL}
                   onValueChange={(v) => setGlAccount(v === ALL ? "" : v)}
-                >
-                  <SelectTrigger className="h-9" aria-label="اختيار الحساب">
-                    <SelectValue placeholder="اختر الحساب…" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    <SelectItem value={ALL}>— اختر الحساب —</SelectItem>
-                    {displayAccounts.map((a) => (
-                      <SelectItem key={a.id} value={String(a.id)}>
-                        {a.code} — {a.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={[{ value: ALL, label: "— اختر الحساب —" }, ...displayAccounts.map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}` }))]}
+                  placeholder="اختر الحساب…"
+                  searchPlaceholder="ابحث بالكود أو الاسم…"
+                  emptyText="لا حسابات مطابقة"
+                  triggerClassName="h-9"
+                  aria-label="اختيار الحساب"
+                />
               </div>
               <div className="w-36 space-y-1">
                 <Label className="text-xs text-muted-foreground">من تاريخ</Label>
@@ -417,52 +417,50 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
               </div>
               <div className="w-44 space-y-1">
                 <Label className="text-xs text-muted-foreground">العميل</Label>
-                <Select value={glCustomer} onValueChange={setGlCustomer}>
-                  <SelectTrigger className="h-9" aria-label="فلتر العميل">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    <SelectItem value={ALL}>الكل</SelectItem>
-                    {(optsQ.data?.customers || []).map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {/* بند 2 (المتابعة) — قائمة باحثة بالاسم العربي */}
+                <SearchableSelect
+                  value={glCustomer}
+                  onValueChange={setGlCustomer}
+                  options={[{ value: ALL, label: "الكل" }, ...(optsQ.data?.customers || []).map((c) => ({ value: String(c.id), label: c.name }))]}
+                  placeholder="الكل"
+                  searchPlaceholder="ابحث باسم العميل…"
+                  emptyText="لا عملاء مطابقين"
+                  triggerClassName="h-9"
+                  aria-label="فلتر العميل"
+                />
               </div>
+              {contractingOn && (
               <div className="w-44 space-y-1">
                 <Label className="text-xs text-muted-foreground">العقد</Label>
-                <Select value={glContract} onValueChange={setGlContract}>
-                  <SelectTrigger className="h-9" aria-label="فلتر العقد">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    <SelectItem value={ALL}>الكل</SelectItem>
-                    {(optsQ.data?.contracts || []).map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {/* بند 2 (المتابعة) — قائمة باحثة برقم العقد أو اسمه */}
+                <SearchableSelect
+                  value={glContract}
+                  onValueChange={setGlContract}
+                  options={[{ value: ALL, label: "الكل" }, ...(optsQ.data?.contracts || []).map((c) => ({ value: String(c.id), label: c.label }))]}
+                  placeholder="الكل"
+                  searchPlaceholder="ابحث برقم/اسم العقد…"
+                  emptyText="لا عقود مطابقة"
+                  triggerClassName="h-9"
+                  aria-label="فلتر العقد"
+                />
               </div>
+              )}
+              {contractingOn && (
               <div className="w-44 space-y-1">
                 <Label className="text-xs text-muted-foreground">عقد الباطن</Label>
-                <Select value={glSub} onValueChange={setGlSub}>
-                  <SelectTrigger className="h-9" aria-label="فلتر الباطن">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    <SelectItem value={ALL}>الكل</SelectItem>
-                    {(optsQ.data?.subContracts || []).map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {/* بند 2 (المتابعة) — قائمة باحثة برقم/اسم الباطن */}
+                <SearchableSelect
+                  value={glSub}
+                  onValueChange={setGlSub}
+                  options={[{ value: ALL, label: "الكل" }, ...(optsQ.data?.subContracts || []).map((s) => ({ value: String(s.id), label: s.label }))]}
+                  placeholder="الكل"
+                  searchPlaceholder="ابحث برقم/اسم الباطن…"
+                  emptyText="لا باطن مطابق"
+                  triggerClassName="h-9"
+                  aria-label="فلتر الباطن"
+                />
               </div>
+              )}
               <div className="w-36 space-y-1">
                 <Label className="text-xs text-muted-foreground">مركز التكلفة</Label>
                 <Input
@@ -899,15 +897,16 @@ export function LedgerView({ onAuthError }: { onAuthError: () => void }) {
             <CardContent className="flex flex-wrap items-end gap-2 p-3">
               <div className="w-48 space-y-1">
                 <Label className="text-xs text-muted-foreground">نوع الأعمار</Label>
-                <Select value={agKind} onValueChange={(v) => setAgKind(v as "customers" | "subcontractors")}>
-                  <SelectTrigger className="h-9" aria-label="نوع الأعمار">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="customers">ذمم العملاء (112x)</SelectItem>
-                    <SelectItem value="subcontractors">مستحقات الباطن (212x)</SelectItem>
-                  </SelectContent>
-                </Select>
+                {/* بند 2 (المتابعة) — قائمة باحثة */}
+                <SearchableSelect
+                  value={agKind}
+                  onValueChange={(v) => setAgKind(v as "customers" | "subcontractors")}
+                  options={[{ value: "customers", label: "ذمم العملاء (112x)" }, ...(contractingOn ? [{ value: "subcontractors", label: "مستحقات الباطن (212x)" }] : [])]}
+                  placeholder="نوع الأعمار"
+                  searchPlaceholder="ابحث…"
+                  triggerClassName="h-9"
+                  aria-label="نوع الأعمار"
+                />
               </div>
               <div className="w-40 space-y-1">
                 <Label className="text-xs text-muted-foreground">حتى تاريخ</Label>

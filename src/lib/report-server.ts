@@ -1,7 +1,9 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { buildReversalLabels } from "@/lib/reversal-server";
 import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
+import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
 import { cancelledVariantsMutable } from "@/lib/status-constants";
 import { formatKWD as fmt3 } from "@/lib/format";
 import {
@@ -460,13 +462,16 @@ export async function buildCustomerServiceJournalMoves(
       entry: { status: "posted" },
     },
     orderBy: [{ entry: { entryDate: "asc" } }, { entry: { entryNo: "asc" } }, { id: "asc" }],
-    include: { entry: { select: { entryNo: true, entryDate: true, description: true } } },
+    include: { entry: { select: { id: true, entryNo: true, entryDate: true, description: true, sourceType: true, sourceId: true, reversalOfId: true, cancelReason: true } } },
     take: 5000, // حماية عرض كمسار الأستاذ نفسه
   });
+  // بند الدفعة 3 — قيد العكس يُقرأ عكسًا: التسمية مشتقة من نوع الحركة ومرجعها مع رقم السند
+  // الأصلي (وقت القراءة حصرًا — لا تحديث للقيود التاريخية ولا أثر مالي إضافي)
+  const reversalLabels = await buildReversalLabels(lines.map((l) => l.entry));
   return lines.map((l) => ({
     date: l.entry.entryDate,
     ref: `#${l.entry.entryNo}`,
-    desc: l.description || l.entry.description || "قيد مرحّل",
+    desc: reversalLabels.get(l.entry.id) || l.description || l.entry.description || "قيد مرحّل",
     debit: Number(l.debit),
     credit: Number(l.credit),
     entryNo: l.entry.entryNo,
@@ -906,15 +911,59 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
   }
 
   const finances = await loadContractsFinance({ excludeStatuses: STATUS_CANCELLED });
-  const extraReceipts = await db.voucher.findMany({
-    where: { vtype: "receipt", cancelled: false, contractId: null, partyType: "customer" },
-    select: { partyId: true, amount: true },
+
+  // بند الدفعة 1 — عميل الخدمة بلا عقد يظهر بأرصدته: الحركات المعتمدة على ذمم العملاء
+  // (عائلة 1121) ببُعد العميل وبدون بُعد عقد — المصدر الموحّد نفسه الذي يقرأه كشف الحساب،
+  // فلا عد مزدوج لعميل له عقود وخدمات (سطور العقود ببُعد عقد وحصرًا خارج هذا التجميع).
+  // المحصّل الخدمي = دائن سندات القبض فقط (sourceType=voucher)؛ القيمة = المتبقي + المحصّل
+  // بما يطابق معادلة الصف التعاقدي (القيمة − المحصّل = المتبقي).
+  const arCodeSvc = await resolveDefaultAccountCode("receivable");
+  const arAccountsSvc = await db.account.findMany({
+    where: { code: { startsWith: arCodeSvc }, isActive: true },
+    select: { id: true },
   });
-  const extraByCustomer = new Map<number, number>();
-  for (const v of extraReceipts) {
-    if (!v.partyId) continue;
-    extraByCustomer.set(v.partyId, r3((extraByCustomer.get(v.partyId) || 0) + Number(v.amount)));
+  const SVC_LINES_LIMIT = 20000;
+  const svcLines = arAccountsSvc.length
+    ? await db.journalLine.findMany({
+        where: {
+          accountId: { in: arAccountsSvc.map((a) => a.id) },
+          contractId: null,
+          customerId: { not: null },
+          entry: { status: "posted" },
+        },
+        select: { customerId: true, debit: true, credit: true, entry: { select: { id: true, sourceType: true, sourceId: true } } },
+        take: SVC_LINES_LIMIT,
+      })
+    : [];
+  // بند 1 (المتابعة) — «صافي المحصّل»: ائتمان سندات القبض السارية حصرًا — سند قبض أُلغي
+  // لا يُعد محصّلًا (قيد الأصل يبقى في الصافي ويُعادله قيد العكس، لكن رصيد التحصيل الفعلي لا يتضمنه)
+  const svcVoucherIds = [...new Set(svcLines.filter((l) => l.entry.sourceType === "voucher" && l.entry.sourceId).map((l) => l.entry.sourceId as number))];
+  const svcCancelledVouchers = svcVoucherIds.length
+    ? new Set((await db.voucher.findMany({ where: { id: { in: svcVoucherIds }, cancelled: true }, select: { id: true } })).map((v) => v.id))
+    : new Set<number>();
+  const svcAgg = new Map<number, { net: number; collected: number }>();
+  for (const l of svcLines) {
+    if (!l.customerId) continue;
+    const agg = svcAgg.get(l.customerId) || { net: 0, collected: 0 };
+    agg.net = r3(agg.net + Number(l.debit) - Number(l.credit));
+    if (l.entry.sourceType === "voucher" && l.entry.sourceId && !svcCancelledVouchers.has(l.entry.sourceId)) {
+      agg.collected = r3(agg.collected + Number(l.credit) - Number(l.debit));
+    }
+    svcAgg.set(l.customerId, agg);
   }
+  // عدد فواتير الخدمة المعتمدة (غير الملغاة) لكل عميل — لإكمال عمود العقود/الفواتير
+  const svcInvCounts = await db.invoice.groupBy({
+    by: ["customerId"],
+    where: { contractId: null, status: { not: "void" }, state: INV_STATE_APPROVED },
+    _count: { _all: true },
+  });
+  const svcInvCountBy = new Map(svcInvCounts.map((g) => [g.customerId, g._count._all]));
+  // أسماء عملاء الخدمة الصرفين (بلا عقود) لصفوفهم الجديدة
+  const svcOnlyIds = [...svcAgg.keys()].filter((cid) => !finances.some((f) => f.customerId === cid));
+  const svcOnlyCustomers = svcOnlyIds.length
+    ? await db.customer.findMany({ where: { id: { in: svcOnlyIds } }, select: { id: true, name: true, phone: true } })
+    : [];
+  const svcNameById = new Map(svcOnlyCustomers.map((c) => [c.id, c]));
 
   const byCustomer = new Map<number, { name: string; phone: string; count: number; value: number; collected: number; due: number; remaining: number }>();
   for (const f of finances) {
@@ -930,12 +979,31 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
     row.remaining = r3(row.remaining + f.remaining);
     if (!closed) row.due = r3(row.due + f.dueNow);
   }
-  for (const [cid, extra] of extraByCustomer) {
-    const row = byCustomer.get(cid);
-    if (row) row.collected = r3(row.collected + extra);
+  // بند الدفعة 1 — كل العملاء يظهرون: من بلا أي حركة صفٌّ بأصفار للمقارنة
+  const allCustomers = await db.customer.findMany({ select: { id: true, name: true, phone: true } });
+  for (const c of allCustomers) {
+    if (!byCustomer.has(c.id)) {
+      byCustomer.set(c.id, { name: c.name, phone: c.phone || "", count: 0, value: 0, collected: 0, due: 0, remaining: 0 });
+    }
   }
 
-  const heads = ["#", "العميل", "البيان", "العقود", "قيمة العقود", "المحصّل", "المستحق الآن", "المتبقي", "الحالة"];
+  // دمج البعد الخدمي في صف العميل نفسه (مختلط) أو إنشاء صفه (خدمي صرف) — بلا عد مزدوج
+  for (const [cid, svc] of svcAgg) {
+    let row = byCustomer.get(cid);
+    if (!row) {
+      const c = svcNameById.get(cid);
+      if (!c) continue;
+      row = { name: c.name, phone: c.phone || "", count: 0, value: 0, collected: 0, due: 0, remaining: 0 };
+      byCustomer.set(cid, row);
+    }
+    row.count += svcInvCountBy.get(cid) || 0;
+    row.value = r3(row.value + r3(svc.net + svc.collected));
+    row.collected = r3(row.collected + Math.max(svc.collected, 0));
+    row.remaining = r3(row.remaining + svc.net);
+    row.due = r3(row.due + svc.net); // رصيد الخدمة مستحق الآن حصرًا (بلا خطة سداد)
+  }
+
+  const heads = ["#", "العميل", "البيان", "العقود/الفواتير", "قيمة العقود والفواتير", "المحصّل", "المستحق الآن", "المتبقي", "الحالة"];
   const rows: (string | number)[][] = [];
   const accentRows: number[] = [];
   let idx = 1;
@@ -956,6 +1024,11 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
     tDue = r3(tDue + r.due);
     tRemaining = r3(tRemaining + r.remaining);
   }
+  // بند 1 (المتابعة) — لا اقتطاع صامت: بلوغ حد تجميع سطور الخدمات يُنبه صراحةً في الملاحظة
+  const svcTruncated = svcLines.length >= 20000;
+  const truncationNote = svcTruncated
+    ? " ⚠ تنبيه: وصل تجميع سطور خدمات الذمم الحد الأقصى (20000 سطر) — قد تكون الأرقام مقتطعة؛ راجع الأستاذ العام للأرقام النهائية."
+    : "";
   return {
     title: "تقرير العملاء والأرصدة",
     heads,
@@ -963,7 +1036,11 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
     numberCols: [3, 4, 5, 6, 7],
     accentRows,
     totals: { count: rows.length, value: tValue, collected: tCollected, due: tDue, remaining: tRemaining },
-    note: option === "due_only" ? "يعرض العملاء ذوي مستحق صارم (متأخر أو مستحق اليوم) فقط" : undefined,
+    // بند الدفعة 1 — النطاق الحقيقي للتقرير: رصيد تراكمي بلا فترة، مع التمييز عن الكشف والأعمار
+    note:
+      option === "due_only"
+        ? "يعرض العملاء ذوي مستحق صارم (متأخر أو مستحق اليوم) فقط" + truncationNote
+        : "نطاق التقرير: أرصدة تراكمية حتى الآن من كل الحركات المعتمدة (تعاقدية + خدمات بلا عقد) — بلا فترة. لكشف الحركة عن فترة محددة: كشف حساب العميل؛ ولرصيد كل عميل حتى تاريخ قطع مع أعماره: أعمار الذمم." + truncationNote,
   };
 }
 

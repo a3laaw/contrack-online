@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { r3 } from "@/lib/accounting-journal";
+import { buildReversalLabels } from "@/lib/reversal-server";
 import {
   buildGlRows,
   buildPeriodTrialBalance,
@@ -121,7 +122,7 @@ export async function buildGeneralLedger(opts: {
       },
     },
     orderBy: [{ entry: { entryDate: "asc" } }, { entry: { entryNo: "asc" } }, { id: "asc" }],
-    include: { entry: { select: { entryNo: true, entryDate: true, description: true, sourceType: true } } },
+    include: { entry: { select: { id: true, entryNo: true, entryDate: true, description: true, sourceType: true, sourceId: true, reversalOfId: true, cancelReason: true } } },
     take: 5000, // حماية عرض — الأستاذ النشط لفترة محدودة لا يتجاوزها عمليًا
   });
 
@@ -141,11 +142,13 @@ export async function buildGeneralLedger(opts: {
   const custName = new Map(customers.map((c) => [c.id, c.name]));
   const contractNo = new Map(contracts.map((c) => [c.id, c.contractNumber]));
 
+  // بند الدفعة 3 — العكس في تفاصيل الأستاذ يُقرأ عكسًا برقم السند الأصلي (وقت القراءة حصرًا)
+  const reversalLabels = await buildReversalLabels(lines.map((l) => l.entry));
   const movements: GlMovement[] = lines.map((l) => ({
     entryNo: l.entry.entryNo,
     entryDate: l.entry.entryDate,
-    description: l.entry.description,
-    lineDescription: l.description,
+    description: reversalLabels.get(l.entry.id) || l.entry.description,
+    lineDescription: reversalLabels.has(l.entry.id) ? "" : l.description,
     debit: Number(l.debit),
     credit: Number(l.credit),
     sourceType: l.entry.sourceType,

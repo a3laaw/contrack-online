@@ -18,6 +18,7 @@ import {
   Eye,
   FileStack,
   Loader2,
+  Pencil,
   Plus,
   Printer,
   ReceiptText,
@@ -171,6 +172,8 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
   const canCancel = canCancelAccountingPerms(perms, manager);
   // بند ج — فلتر العقود لوحدة المقاولات المفعّلة حصرًا
   const contractingOn = contractingEnabledPerms(user.modules);
+  // بند الدفعة 2 — أعمدة وعبارات المقاولات على نطاق الموديولات؛ تسمية الوثيقة «مستخلص» للمقاولات و«فاتورة» للأساس
+  const invNoun = contractingOn ? "المستخلص" : "الفاتورة";
 
   // ===== الفلاتر (خادمية عبر مفاتيح الاستعلام) =====
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -279,7 +282,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
       qc.invalidateQueries({ queryKey: ["contract"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast({
-        title: vars.action === "submit" ? "قُدّمت المسودة" : "اعتُمد المستخلص",
+        title: vars.action === "submit" ? `قُدّمت المسودة` : `اعتُمدت ${invNoun}`,
         description:
           vars.action === "submit"
             ? "انتقلت من «مسودة» إلى «مقدم» — مقفلة التحرير بانتظار الاعتماد"
@@ -293,9 +296,13 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
   });
 
   // ===== فاتورة جديدة — صفحة كاملة بدل النافذة =====
-  const [newPage, setNewPage] = React.useState<{ presetCustomerId: string | null } | null>(null);
+  const [newPage, setNewPage] = React.useState<{ presetCustomerId: string | null; editInvoiceId?: number | null } | null>(null);
   const openNew = () => {
     setNewPage({ presetCustomerId: customerFilter !== "all" ? customerFilter : null });
+  };
+  // بند الدفعة 6 — تعديل مسودة عبر المسار الموجود invoices/[id] (PATCH) — بلا قيد حتى الاعتماد
+  const openEditDraft = (id: number) => {
+    setNewPage({ presetCustomerId: null, editInvoiceId: id });
   };
 
   // صفحة «فاتورة جديدة» تُعرض مكان القائمة (بعد كل الـhooks — بلا مسار جديد)
@@ -304,6 +311,8 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
       <InvoiceNewPage
         onAuthError={onAuthError}
         presetCustomerId={newPage.presetCustomerId}
+        editInvoiceId={newPage.editInvoiceId ?? null}
+        contractingOn={contractingOn}
         onSaved={() => setNewPage(null)}
         onCancel={() => setNewPage(null)}
       />
@@ -339,6 +348,18 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
         <Button
           variant="outline"
           size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          onClick={() => openEditDraft(inv.id)}
+          aria-label={`تعديل المسودة ${inv.invoiceNumber}`}
+        >
+          <Pencil className="size-3.5" />
+          تعديل
+        </Button>
+      )}
+      {inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
+        <Button
+          variant="outline"
+          size="sm"
           className="h-7 gap-1 border-status-info/40 px-2 text-xs text-status-info hover:bg-status-info-bg hover:text-status-info"
           disabled={stateMutation.isPending}
           onClick={() => stateMutation.mutate({ id: inv.id, action: "submit" })}
@@ -355,7 +376,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           className="h-7 gap-1 border-status-done/40 px-2 text-xs text-status-done hover:bg-status-done-bg hover:text-status-done"
           disabled={stateMutation.isPending}
           onClick={() => stateMutation.mutate({ id: inv.id, action: "approve" })}
-          aria-label={`اعتماد المستخلص ${inv.invoiceNumber}`}
+          aria-label={`اعتماد ${invNoun} ${inv.invoiceNumber}`}
         >
           {stateMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCheck className="size-3.5" />}
           اعتماد
@@ -519,7 +540,9 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
               {filtersQs ? "لا نتائج مطابقة للفلاتر" : "لا فواتير بعد"}
             </p>
             <p className="text-xs text-muted-foreground">
-              أصدر فاتورة ببنودها — تنشر قيدًا آليًا (مدين ذمم العملاء / دائن إيراد العقود).
+              {contractingOn
+                ? "أصدر مستخلصًا ببنوده — ينشر قيدًا آليًا (مدين ذمم العملاء / دائن إيراد العقود)."
+                : "أصدر فاتورة ببنودها — تنشر قيدًا آليًا (مدين ذمم العملاء / دائن إيرادات الخدمات)."}
             </p>
           </CardContent>
         </Card>
@@ -534,11 +557,11 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                     <TableHead className="text-start">الرقم</TableHead>
                     <TableHead className="text-start">التاريخ</TableHead>
                     <TableHead className="text-start">العميل</TableHead>
-                    <TableHead className="text-start">العقد</TableHead>
+                    {contractingOn && <TableHead className="text-start">العقد</TableHead>}
                     <TableHead className="text-start">الصافي</TableHead>
                     <TableHead className="text-start">المسدد</TableHead>
                     <TableHead className="text-start">المتبقي</TableHead>
-                    <TableHead className="text-start">المحتجزات</TableHead>
+                    {contractingOn && <TableHead className="text-start">المحتجزات</TableHead>}
                     <TableHead className="text-start">الحالة</TableHead>
                     <TableHead className="text-start">القيد</TableHead>
                     <TableHead className="text-start">إجراءات</TableHead>
@@ -556,9 +579,11 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                           {inv.customerName}
                         </div>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-xs">
-                        {inv.contractNumber ?? "—"}
-                      </TableCell>
+                      {contractingOn && (
+                        <TableCell className="whitespace-nowrap font-mono text-xs">
+                          {inv.contractNumber ?? "—"}
+                        </TableCell>
+                      )}
                       <TableCell className="whitespace-nowrap text-xs font-bold tabular-nums">
                         {formatKWD(inv.total)}
                       </TableCell>
@@ -575,13 +600,15 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                           formatKWD(inv.remainingNow ?? inv.remaining)
                         )}
                       </TableCell>
-                      <TableCell>
-                        {(inv.retentionAmount ?? 0) > 0 ? (
-                          <RetentionBadge amount={inv.retentionAmount ?? 0} released={inv.retentionReleased} />
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
+                      {contractingOn && (
+                        <TableCell>
+                          {(inv.retentionAmount ?? 0) > 0 ? (
+                            <RetentionBadge amount={inv.retentionAmount ?? 0} released={inv.retentionReleased} />
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell>
                         <span className="inline-flex items-center gap-1">
                           <StateBadge state={inv.state} />
@@ -850,9 +877,9 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-3 text-xs">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">العميل / العقد</span>
+              <span className="text-muted-foreground">{contractingOn ? "العميل / العقد" : "العميل"}</span>
               <span className="font-bold">
-                {voidTarget?.customerName ?? "—"} · {voidTarget?.contractNumber ?? "—"}
+                {voidTarget?.customerName ?? "—"}{contractingOn ? ` · ${voidTarget?.contractNumber ?? "—"}` : ""}
               </span>
             </div>
             <div className="mt-1 flex justify-between">

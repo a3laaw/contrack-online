@@ -62,7 +62,9 @@ export async function GET(req: NextRequest, { params }: P) {
     },
     {
       company: {
-        name: settings.companyName,
+        // (قرار معلق — عرض للمالك): الاسم المحفوظ في الإعدادات حصرًا؛ الاحتياط بالاسم المسجل
+        // أُزيل من الدفعة بطلب المالك حتى يُحسم البديل: استخدام الاسم المسجل تلقائيًا أو طلب استكمال الإعدادات
+        name: settings.companyName || "",
         address: settings.companyAddress,
         phone: settings.companyPhone,
         email: settings.companyEmail,

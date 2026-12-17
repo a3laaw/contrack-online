@@ -14,6 +14,7 @@ import { CalendarClock, CalendarOff, Loader2, Pencil, Plus } from "lucide-react"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPatch, apiPost } from "../api";
 import { statusTone, type MaintenanceContractRow, type SchedulePlanRow } from "../MaintenanceView";
+import { SearchableSelect } from "../SearchableSelect";
 
 interface Props {
   onAuthError: () => void;
@@ -264,18 +266,16 @@ export function ScheduleSection({ onAuthError }: Props) {
             {dlg?.mode === "new" && (
               <div className="grid gap-1.5">
                 <Label>عقد الصيانة *</Label>
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                {/* بند 2 (المتابعة) — قائمة باحثة برقم/اسم العقد */}
+                <SearchableSelect
                   value={form.contractId}
-                  onChange={(e) => setForm({ ...form, contractId: e.target.value })}
-                >
-                  <option value="">— اختر العقد —</option>
-                  {activeContracts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.contractNumber} — {c.contractName || c.contractType}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(v) => setForm({ ...form, contractId: v })}
+                  options={[{ value: "", label: "— اختر العقد —" }, ...activeContracts.map((c) => ({ value: String(c.id), label: `${c.contractNumber} — ${c.contractName || c.contractType}` }))]}
+                  placeholder="— اختر العقد —"
+                  searchPlaceholder="ابحث برقم/اسم العقد…"
+                  emptyText="لا عقود مطابقة"
+                  triggerClassName="h-9 rounded-md border border-input bg-background"
+                />
                 {activeContracts.length === 0 && (
                   <p className="text-[11px] text-status-warn">لا عقود صيانة نشطة بلا خطة — أنشئ العقد من قسم «عقود الصيانة»</p>
                 )}
@@ -292,17 +292,19 @@ export function ScheduleSection({ onAuthError }: Props) {
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label>الفاصل *</Label>
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={form.intervalMonths}
-                  onChange={(e) => setForm({ ...form, intervalMonths: e.target.value })}
+                <Select
+                  value={form.intervalMonths ? String(form.intervalMonths) : undefined}
+                  onValueChange={(v) => setForm({ ...form, intervalMonths: v })}
                 >
-                  {PLAN_INTERVAL_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-9"><SelectValue placeholder="— اختر الفاصل —" /></SelectTrigger>
+                  <SelectContent>
+                    {PLAN_INTERVAL_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={String(o.value)}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1.5">
                 <Label>عدد الزيارات (1..60) *</Label>
@@ -439,18 +441,20 @@ function OpenOrderDialog({
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label>الفني</Label>
-                <select
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={technicianId}
-                  onChange={(e) => setTechnicianId(e.target.value)}
+                <Select
+                  value={technicianId || "__none__"}
+                  onValueChange={(v) => setTechnicianId(v === "__none__" ? "" : v)}
                 >
-                  <option value="">— بلا فني —</option>
-                  {(techQuery.data?.technicians ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-9"><SelectValue placeholder="— بلا فني —" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— بلا فني —</SelectItem>
+                    {(techQuery.data?.technicians ?? []).map((t) => (
+                      <SelectItem key={t.id} value={String(t.id)}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1.5">
                 <Label>تاريخ الجدولة *</Label>

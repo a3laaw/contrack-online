@@ -4,6 +4,7 @@
  */
 
 import { formatKWD as fmt3 } from "@/lib/format";
+import { ARABIC_FONT_FACE_REGULAR_CSS, ARABIC_TEXT_SHAPE_CSS } from "./font-data";
 
 export interface BankReconPdfData {
   account: { code: string; name: string };
@@ -63,9 +64,10 @@ function lightTint(hex: string): string {
 }
 
 function nowStamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  // بند الدفعة 4 — توقيت الكويت صراحةً (كانت ساعة الخادم المحلية) — YYYY-MM-DD HH:MM
+  const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const hm = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuwait", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  return `${d} ${hm}`;
 }
 
 /** التنسيق المالي المطابق للمكتبي {v:,.3f} — موحّد في lib/format.ts كـformatKWD (جولة 12A-1:
@@ -74,8 +76,10 @@ function nowStamp(): string {
 function baseCss(primary: string, accent: string, lightBg: string): string {
   return `
 @page { size: A4; margin: 12mm 10mm; }
+${ARABIC_FONT_FACE_REGULAR_CSS}
+
 * { box-sizing: border-box; }
-body { font-family: "Cairo", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif; color: #1A2430; font-size: 10pt; margin: 0; }
+body { font-family: "NotoNaskhArabic", "Cairo", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif; color: #1A2430; font-size: 10pt; margin: 0; ${ARABIC_TEXT_SHAPE_CSS} }
 .hdr { background: ${primary}; color: #fff; padding: 7mm 7mm 5.5mm; margin-bottom: 5mm; }
 .hdr-company { font-size: 15pt; font-weight: 700; margin: 0 0 1.5mm; }
 .hdr-info { font-size: 9pt; color: ${STRIPE_C}; margin: 0 0 3mm; }

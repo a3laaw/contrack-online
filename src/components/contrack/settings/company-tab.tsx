@@ -13,7 +13,7 @@
  */
 
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { ApiError, apiDelete, apiPatch, apiPost } from "../api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "../api";
 import type { PaymentMethodDTO, PaymentMethodsResponse } from "../contrack-types";
 import { errMessage } from "../contrack-types";
 import { formatKuwaitDate, formatKwd, formatPct } from "@/lib/format-display";
@@ -70,6 +70,9 @@ export interface SettingsCardProps {
 // ==================== عام / هوية الشركة — كارت بيانات الشركة كما هو حرفيًا ====================
 
 export function CompanyIdentityCard({ form, upd }: SettingsCardProps) {
+  // بند 3 (المتابعة) — هوية الشركة للعرض في الواجهة حصرًا، منفصلة تمامًا عن قرار المستندات
+  const meQuery = useQuery({ queryKey: ["me-company-identity"], queryFn: async () => apiGet<{ user: { companyName?: string } }>("/api/auth/me") });
+  const registeredName = meQuery.data?.user?.companyName ?? "";
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -77,8 +80,12 @@ export function CompanyIdentityCard({ form, upd }: SettingsCardProps) {
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="s-company">اسم الشركة</Label>
+          <Label htmlFor="s-company">اسم العرض في المستندات</Label>
           <Input id="s-company" className="h-9" value={form.companyName} onChange={(e) => upd({ companyName: e.target.value })} />
+          <p className="text-[11px] text-muted-foreground">
+            الاسم المسجل للشركة (هوية العرض في الواجهة حصرًا): <span className="font-medium">{registeredName || "—"}</span>.
+            قرار رأس المستندات عند فراغ «اسم العرض» معلق للمالك — البديلان معروضان: استخدام الاسم المسجل تلقائيًا في المستندات / طلب استكمال الإعدادات. أي اسم محفوظ يبقى كما هو.
+          </p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="s-currency">العملة</Label>

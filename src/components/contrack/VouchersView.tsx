@@ -51,6 +51,7 @@ import { ScrollText, Landmark } from "lucide-react";
 import { VoucherPage } from "./VoucherPage";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChequesPanel } from "./ChequesPanel";
+import { keepPreviousData } from "@tanstack/react-query";
 
 interface VouchersViewProps {
   user: User;
@@ -134,6 +135,8 @@ export function VouchersView({ user, onAuthError, perms, presetQ, onConsumePrese
   const listQuery = useQuery<VouchersResponse>({
     queryKey: ["vouchers", params.toString()],
     queryFn: () => apiGet<VouchersResponse>(`/api/vouchers?${params.toString()}`),
+    // بند الدفعة 7 — بيانات سابقة أثناء إعادة الجلب (لا قائمة فارغة لحظة تغيير فلتر أو عودة من الحفظ)
+    placeholderData: keepPreviousData,
   });
 
   React.useEffect(() => {

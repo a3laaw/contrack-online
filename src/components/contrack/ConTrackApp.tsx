@@ -638,7 +638,7 @@ function AppRoot() {
       {view === "journal-entries" && (
         <JournalEntriesView user={user} onAuthError={onAuthError} perms={perms} presetQ={journalPresetQ} onConsumePresetQ={() => setJournalPresetQ(null)} />
       )}
-      {view === "ledger" && <LedgerView onAuthError={onAuthError} />}
+      {view === "ledger" && <LedgerView user={user} onAuthError={onAuthError} />}
       {view === "fiscal-close" && <FiscalPeriodsView user={user} onAuthError={onAuthError} />}
       {view === "financial-statements" && <FinancialStatementsView onAuthError={onAuthError} />}
       {view === "bank-recon" && <BankReconView user={user} onAuthError={onAuthError} />}
@@ -778,6 +778,7 @@ function AppRoot() {
         onNavigate={navigate}
         onOpenContract={openContract}
         onOpenCustomerDetail={openCustomerDetail}
+        user={user}
         onOpenVouchersWithQ={openVouchersWithQ}
       />
     </AppShell>

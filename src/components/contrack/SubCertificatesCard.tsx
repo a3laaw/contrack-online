@@ -17,6 +17,7 @@ import { Banknote, CheckCheck, Loader2, PiggyBank, Plus, Send, Trash2, X } from 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -499,11 +500,9 @@ export function SubCertificatesCard({
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="space-y-1">
                         <Label className="text-[10px] text-muted-foreground">بند العقد (اختياري — يتحقق التراكمي الكمي)</Label>
-                        <select
-                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                          value={l.subItemId}
-                          onChange={(e) => {
-                            const v = e.target.value;
+                        <Select
+                          value={l.subItemId || "none"}
+                          onValueChange={(v) => {
                             setDraftLines((p) =>
                               p.map((row, i) =>
                                 i === idx
@@ -520,13 +519,16 @@ export function SubCertificatesCard({
                             );
                           }}
                         >
-                          <option value="none">سطر حر (بلا بند)</option>
-                          {items.map((it) => (
-                            <option key={it.id} value={String(it.id)} disabled={it.availableQty <= 0}>
-                              {it.description} — متاح {round3(it.availableQty)} {it.unit}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger className="h-9 w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">سطر حر (بلا بند)</SelectItem>
+                            {items.map((it) => (
+                              <SelectItem key={it.id} value={String(it.id)} disabled={it.availableQty <= 0}>
+                                {it.description} — متاح {round3(it.availableQty)} {it.unit}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label className="text-[10px] text-muted-foreground">الوصف *</Label>

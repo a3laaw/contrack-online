@@ -5,7 +5,7 @@
  * الوحدة نقية (بلا server-only) لتُستخدم في الاختبارات والمسارات معًا.
  */
 
-import { ARABIC_FONT_B64 } from "./font-data";
+import { ARABIC_FONT_FACE_CSS, ARABIC_TEXT_SHAPE_CSS } from "./font-data";
 import { DEFAULT_PRIMARY, DEFAULT_ACCENT, fmt3 } from "./statement-html";
 
 const GREEN = "#1E7D4F";
@@ -63,9 +63,10 @@ function lightTint(hex: string): string {
 }
 
 function nowStamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  // بند الدفعة 4 — توقيت الكويت صراحةً (كانت ساعة الخادم المحلية) — YYYY-MM-DD HH:MM
+  const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const hm = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuwait", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  return `${d} ${hm}`;
 }
 
 function moneyCell(v: number, cls: string): string {
@@ -74,15 +75,9 @@ function moneyCell(v: number, cls: string): string {
 }
 
 function baseCss(primary: string, accent: string, lightBg: string): string {
-  const fontUrl = `data:font/ttf;base64,${ARABIC_FONT_B64}`;
   return `
 @page { size: A4; margin: 15mm; }
-@font-face {
-  font-family: "NotoNaskhArabic";
-  src: url("${fontUrl}") format("truetype");
-  font-weight: 400 700;
-  font-style: normal;
-}
+${ARABIC_FONT_FACE_CSS}
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -90,6 +85,7 @@ body {
   font-family: "NotoNaskhArabic", "Traditional Arabic", sans-serif;
   color: #000;
   font-size: 10pt;
+  ${ARABIC_TEXT_SHAPE_CSS}
 }
 .hdr { background: ${primary}; color: #fff; padding: 7mm 7mm 5.5mm; margin-bottom: 5mm; }
 .hdr-company { font-size: 15pt; font-weight: 700; margin: 0 0 1.5mm; }

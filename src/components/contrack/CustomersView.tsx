@@ -138,7 +138,10 @@ export function CustomersView({
       {/* الرأس المضغوط — سطر واحد */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-bold whitespace-nowrap">العملاء</h1>
-        <span className="hidden xl:inline text-xs text-muted-foreground">إدارة ملفات العملاء وعقودهم</span>
+        <span className="hidden xl:inline text-xs text-muted-foreground">
+            {/* بند الدفعة 2 — نص الرأس على نطاق الموديولات (لا مقاولات بلا عقود) */}
+            {contractingOn ? "إدارة ملفات العملاء وعقودهم" : "إدارة ملفات العملاء"}
+          </span>
         <div className="relative order-last w-full sm:order-none sm:ms-auto sm:w-auto sm:min-w-44 sm:max-w-xs sm:flex-1">
           <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -202,7 +205,8 @@ export function CustomersView({
                   <TableHead className="w-24">الكود</TableHead>
                   <TableHead>الاسم</TableHead>
                   <TableHead className="w-36">الهاتف</TableHead>
-                  <TableHead className="w-20 text-center">العقود</TableHead>
+                  {/* بند الدفعة 2 — عمود العقود بوحدة المقاولات حصرًا (تطابق شارة الموبايل) */}
+                  {contractingOn && <TableHead className="w-20 text-center">العقود</TableHead>}
                   {manager && <TableHead className="w-24 text-center">إجراءات</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -220,10 +224,12 @@ export function CustomersView({
                     <TableCell dir="ltr" className="tabular-nums">
                       {c.phone || "—"}
                     </TableCell>
-                    <TableCell className="text-center tabular-nums">
-                      {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية (كانت من _count غير المرسل فتظهر 0) */}
-                      {c.contractsCount ?? 0}
-                    </TableCell>
+                    {contractingOn && (
+                      <TableCell className="text-center tabular-nums">
+                        {/* (جولة 5 — P1-6) العقود من contractsCount الخادمية (كانت من _count غير المرسل فتظهر 0) */}
+                        {c.contractsCount ?? 0}
+                      </TableCell>
+                    )}
                     {manager && (
                       <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1">

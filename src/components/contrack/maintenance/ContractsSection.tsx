@@ -14,6 +14,7 @@ import { CalendarClock, FileSignature, NotebookPen, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPost } from "../api";
 import { fmtMoney, fmtNum, statusTone, type MaintenanceContractRow } from "../MaintenanceView";
+import { SearchableSelect } from "../SearchableSelect";
 
 interface Props {
   onAuthError: () => void;
@@ -183,33 +185,35 @@ export function ContractsSection({ onAuthError, onOpenContract }: Props) {
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label>العميل *</Label>
-              <select
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              {/* بند 2 (المتابعة) — قائمة باحثة بالاسم العربي */}
+              <SearchableSelect
                 value={form.customerId}
-                onChange={(e) => setForm({ ...form, customerId: e.target.value })}
-              >
-                <option value="">— اختر العميل —</option>
-                {(customersQuery.data?.customers ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(v) => setForm({ ...form, customerId: v })}
+                options={[{ value: "", label: "— اختر العميل —" }, ...(customersQuery.data?.customers ?? []).map((c) => ({ value: String(c.id), label: c.name }))]}
+                placeholder="— اختر العميل —"
+                searchPlaceholder="ابحث باسم العميل…"
+                emptyText="لا عملاء مطابقين"
+                triggerClassName="h-9 rounded-md border border-input bg-background"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>نوع الصيانة *</Label>
-              <select
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                value={form.contractType}
-                onChange={(e) => setForm({ ...form, contractType: e.target.value })}
+              <Select
+                value={form.contractType || undefined}
+                onValueChange={(v) => setForm({ ...form, contractType: v })}
               >
-                {types.length === 0 && <option value="">لا أنواع موسومة صيانة</option>}
-                {types.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="h-9"><SelectValue placeholder="— اختر النوع —" /></SelectTrigger>
+                <SelectContent>
+                  {types.length === 0 && (
+                    <div className="px-3 py-2 text-sm text-muted-foreground">لا أنواع موسومة صيانة</div>
+                  )}
+                  {types.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">

@@ -5,7 +5,7 @@
  * الوحدة نقية (بلا server-only) لتُستخدم في الاختبارات والمسارات معًا.
  */
 
-import { ARABIC_FONT_B64 } from "./font-data";
+import { ARABIC_FONT_FACE_REGULAR_CSS, ARABIC_TEXT_SHAPE_CSS } from "./font-data";
 import { formatKWD as fmt3 } from "@/lib/format";
 
 const PRIMARY = "#1F3A5F";
@@ -41,9 +41,9 @@ ${body}
 function baseCss(): string {
   return `
 @page { size: A4; margin: 12mm; }
-@font-face { font-family: "NotoNaskhArabic"; src: url(data:font/ttf;base64,${ARABIC_FONT_B64}) format("truetype"); }
+${ARABIC_FONT_FACE_REGULAR_CSS}
 * { box-sizing: border-box; }
-body { direction: rtl; font-family: "NotoNaskhArabic", "Segoe UI", Tahoma, sans-serif; color: #1E293B; margin: 0; font-size: 12px; }
+body { direction: rtl; font-family: "NotoNaskhArabic", "Segoe UI", Tahoma, sans-serif; color: #1E293B; margin: 0; font-size: 12px; ${ARABIC_TEXT_SHAPE_CSS} }
 .hdr { background: ${PRIMARY}; color: #fff; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
 .hdr-company { font-size: 17px; font-weight: 700; margin: 0 0 2px; }
 .hdr-info { font-size: 10px; opacity: .85; margin: 0 0 4px; }

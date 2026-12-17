@@ -67,6 +67,7 @@ import type {
 import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
+import { contractingEnabledPerms } from "./nav-perms";
 
 // ==================== أدوات محلية ====================
 
@@ -140,6 +141,8 @@ export function CustomerFilePage({
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = user.role === "admin" || user.role === "developer";
+  // بند الدفعة 2 — عناصر المقاولات على نطاق الموديولات من مصدر الحالة المركزي (الجلسة)
+  const contractingOn = contractingEnabledPerms(user.modules);
 
   // ===== البيانات =====
   const fileQuery = useQuery<CustomerFileResponse>({
@@ -286,16 +289,18 @@ export function CustomerFilePage({
           </Button>
           <h1 className="truncate text-base font-bold">ملف العميل — {customer.name}</h1>
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            <Button className="h-9 gap-1.5" onClick={() => onNewContract(customerId)}>
-              <Plus className="size-4" />
-              عقد جديد
-            </Button>
+            {contractingOn && (
+              <Button className="h-9 gap-1.5" onClick={() => onNewContract(customerId)}>
+                <Plus className="size-4" />
+                عقد جديد
+              </Button>
+            )}
             <Button
               variant="outline"
               className="h-9 gap-1.5"
               onClick={() => onOpenStatement({ kind: "customer", id: customerId })}
-              disabled={contracts.length === 0}
-              title={contracts.length === 0 ? "لا توجد عقود لهذا العميل بعد." : "كشف حساب العميل"}
+              // بند الدفعة 1 — الاختصار مفتوح لكل عميل حتى بلا عقد: الكشف يشمل قسم الخدمات
+              title="كشف حساب العميل — يشمل العقود والخدمات بلا عقد"
             >
               <FileText className="size-4" />
               كشف حساب
@@ -325,8 +330,8 @@ export function CustomerFilePage({
                 {
                   key: "pages",
                   items: [
-                    // قائمة «المزيد» — كالمصدر _customer_more_menu
-                    { key: "contracts", label: "عقود العميل", onSelect: () => switchPage("contracts") },
+                    // قائمة «المزيد» — كالمصدر _customer_more_menu — بند العقود بوحدة المقاولات
+                    ...(contractingOn ? [{ key: "contracts", label: "عقود العميل", onSelect: () => switchPage("contracts") }] : []),
                     {
                       key: "comments",
                       label: "مركز التعليقات",
@@ -373,14 +378,14 @@ export function CustomerFilePage({
               </div>
               <p className="mt-0.5 text-sm text-muted-foreground">{contactLine}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {totals.count > 0 ? (
+                {contractingOn && (totals.count > 0 ? (
                   <Badge className="bg-primary/10 text-primary-ink hover:bg-primary/10" title="عدد العقود والنشط منها">
                     {totals.count} عقد · منها {totals.active} نشط
                   </Badge>
                 ) : (
                   <Badge variant="secondary">لا توجد عقود</Badge>
-                )}
-                {totals.remaining > 0.001 ? (
+                ))}
+                {(totals.remainingTotal ?? totals.remaining) > 0.001 ? (
                   <Badge
                     className={
                       totals.overdueCount > 0
@@ -389,7 +394,9 @@ export function CustomerFilePage({
                     }
                     title={fileQuery.data.meta.overdueTooltip || undefined}
                   >
-                    متبقٍ {formatKWD(totals.remaining)}
+                    متبقٍ {formatKWD(totals.remainingTotal ?? totals.remaining)}
+                    {/* بند الدفعة 1 — الشارة تعكس النطاق الكامل: عقود + خدمات بلا عقد */}
+                    {Math.abs((totals.serviceBalance ?? 0)) > 0.001 ? " · من خدمات بلا عقد" : ""}
                   </Badge>
                 ) : (
                   <Badge className="bg-status-done-bg text-status-done hover:bg-status-done-bg">
@@ -408,9 +415,11 @@ export function CustomerFilePage({
           <TabsTrigger value="overview" className="h-9">
             عام
           </TabsTrigger>
-          <TabsTrigger value="contracts" className="h-9">
-            العقود والتفاصيل
-          </TabsTrigger>
+          {contractingOn && (
+            <TabsTrigger value="contracts" className="h-9">
+              العقود والتفاصيل
+            </TabsTrigger>
+          )}
           <TabsTrigger value="statement" className="h-9">
             الكشف المالي
           </TabsTrigger>
@@ -430,9 +439,9 @@ export function CustomerFilePage({
                   <h3 className="mb-3 text-sm font-bold">ملخص العميل</h3>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <MetricTile
-                      label="المتبقي"
-                      value={formatKWD(totals.remaining)}
-                      tone={totals.remaining <= 0.001 ? "text-status-done" : totals.overdueCount > 0 ? "text-status-danger" : "text-status-warn"}
+                      label="المتبقي (الكل)"
+                      value={formatKWD(totals.remainingTotal ?? totals.remaining)}
+                      tone={(totals.remainingTotal ?? totals.remaining) <= 0.001 ? "text-status-done" : totals.overdueCount > 0 ? "text-status-danger" : "text-status-warn"}
                       title={fileQuery.data.meta.overdueTooltip || undefined}
                     />
                     <MetricTile label="العقود" value={`${totals.count}  (نشط: ${totals.active})`} />
@@ -456,6 +465,11 @@ export function CustomerFilePage({
                       <div className="text-[11px] text-muted-foreground">المدفوع</div>
                       <div className="text-sm font-bold tabular-nums">{formatKWD(totals.paid)}</div>
                     </div>
+                    {Math.abs((totals.serviceBalance ?? 0)) > 0.001 && (
+                      <div className="col-span-2 text-[11px] text-muted-foreground sm:col-span-4">
+                        منها رصيد خدمات بلا عقد: {formatKWD(totals.serviceBalance)} (من الحركات المعتمدة على الذمم — يظهر في الكشف المالي)
+                      </div>
+                    )}
                     <div
                       title="(جولة 8 — F-4) المقدّم المتبقي من سندات القبض بعد توزيعه آليًا على أقدم الأقساط غير المسددة بالترتيب — عرضي بلا مساس بالسندات"
                     >
@@ -468,7 +482,8 @@ export function CustomerFilePage({
                 </CardContent>
               </Card>
 
-              {/* أهم عقود العميل — الجدول الرئيسي يظهر فورًا دون تمرير */}
+              {/* أهم عقود العميل — الجدول الرئيسي يظهر فورًا دون تمرير — بوحدة المقاولات */}
+              {contractingOn && (
               <Card>
                 <CardContent className="p-4">
                   <h3 className="mb-3 text-sm font-bold">📌 أهم عقود العميل</h3>
@@ -520,6 +535,7 @@ export function CustomerFilePage({
                   )}
                 </CardContent>
               </Card>
+              )}
 
               {/* نماذج ومرفقات العميل */}
               <DocsCard
@@ -566,7 +582,8 @@ export function CustomerFilePage({
           </div>
         </TabsContent>
 
-        {/* ==================== تبويب «العقود والتفاصيل» (مقابل _page_contracts) ==================== */}
+        {/* ==================== تبويب «العقود والتفاصيل» (مقابل _page_contracts) — بوحدة المقاولات ==================== */}
+        {contractingOn && (
         <TabsContent value="contracts" className="mt-3">
           <ContractsMasterDetail
             contracts={contracts}
@@ -578,6 +595,7 @@ export function CustomerFilePage({
             onLeaveDetail={refreshFile}
           />
         </TabsContent>
+        )}
 
         {/* ==================== تبويب «الكشف المالي» — ر2 ملف العميل الموحد ==================== */}
         <TabsContent value="statement" className="mt-3 space-y-4">
@@ -810,6 +828,9 @@ function AddAttachmentDialog({
           <DialogDescription>المرفقات تُربط بعقد للعميل وتُحفظ في النظام بأمان.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          {/* بند الدفعة 2 — منتقي «يُربط بعقد» عند وجود عقود فحصًا (شركة الأساس فقط بلا عقود)؛
+              المرفقات المرتبطة القائمة تظل معروضة كبيانات لا قرارًا بإخفائها */}
+          {contracts.length > 0 && (
           <div className="space-y-1.5">
             <Label>يُربط بعقد</Label>
             <Select value={contractId} onValueChange={setContractId}>
@@ -825,6 +846,7 @@ function AddAttachmentDialog({
               </SelectContent>
             </Select>
           </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="att-file">الملف</Label>
             <Input

@@ -55,6 +55,8 @@ import type {
 } from "./contrack-types";
 import { ROLE_LABEL, errMessage } from "./contrack-types";
 import { UserEditPage } from "./UserEditPage";
+import { contractingEnabledPerms } from "./nav-perms";
+import { CONTRACTING_PERM_KEYS } from "@/lib/permissions-catalog";
 
 interface UsersViewProps {
   user: User;
@@ -64,6 +66,8 @@ interface UsersViewProps {
 export function UsersView({ user, onAuthError }: UsersViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
+  // بند الدفعة 2 — شركة الأساس فقط تخفي مفاتيح المقاولات من العرض (بلا مساس بالصلاحيات الفعلية)
+  const contractingOn = contractingEnabledPerms(user.modules);
   const manager = user.role === "admin" || user.role === "developer";
 
   const listQuery = useQuery<UsersResponse>({
@@ -267,6 +271,7 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
       {permsId !== null && (
         <PermissionsDialog
           userId={permsId}
+          contractingOn={contractingOn}
           onClose={() => setPermsId(null)}
           onAuthError={onAuthError}
         />
@@ -285,10 +290,13 @@ const GROUP_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
 
 function PermissionsDialog({
   userId,
+  contractingOn,
   onClose,
   onAuthError,
 }: {
   userId: number;
+  /** بند الدفعة 2 — شركة الأساس فقط: إخفاء مفاتيح المقاولات من العرض حصرًا */
+  contractingOn: boolean;
   onClose: () => void;
   onAuthError: () => void;
 }) {
@@ -335,9 +343,12 @@ function PermissionsDialog({
   });
 
   const catalog = permsQuery.data?.catalog ?? [];
+  // بند الدفعة 2 — شركة «الأساس فقط»: إخفاء مفاتيح المقاولات من العرض حصرًا
+  // (لا مساس بالصلاحيات الفعلية ولا بالقوالب ولا بما مُنح سابقًا)
+  const visibleCatalog = contractingOn ? catalog : catalog.filter((c) => !CONTRACTING_PERM_KEYS.has(c.key));
   // تجميع حسب المجموعة مع الحفاظ على ترتيب الكتالوج
   const groups: { group: string; items: { key: string; label: string }[] }[] = [];
-  for (const c of catalog) {
+  for (const c of visibleCatalog) {
     let g = groups.find((x) => x.group === c.group);
     if (!g) {
       g = { group: c.group, items: [] };
