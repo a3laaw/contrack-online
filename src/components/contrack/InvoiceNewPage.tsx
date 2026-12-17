@@ -77,6 +77,25 @@ interface BoqOption {
 
 const EMPTY_ITEM: DraftItem = { description: "", quantity: "1", unitPrice: "", discountPct: "0", boqItemId: "none" };
 
+type SavedDraftItem = { description: string; quantity: number; unitPrice: number; discountPct: number; boqItemId: number | null };
+
+function isSavedDraftItems(value: unknown): value is SavedDraftItem[] {
+  return Array.isArray(value) && value.length > 0 && value.every((row: unknown) => {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) return false;
+    const { description, quantity, unitPrice, discountPct, boqItemId } = row as Record<string, unknown>;
+    return typeof description === "string" && description.trim().length > 0 &&
+      typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0 &&
+      typeof unitPrice === "number" && Number.isFinite(unitPrice) && unitPrice >= 0 &&
+      typeof discountPct === "number" && Number.isFinite(discountPct) && discountPct >= 0 && discountPct <= 100 &&
+      (boqItemId === null || (typeof boqItemId === "number" && Number.isSafeInteger(boqItemId) && boqItemId > 0));
+  });
+}
+
+function parseDraftNumber(value: string): number {
+  const text = value.replace(/,/g, "").trim();
+  return text === "" ? NaN : Number(text);
+}
+
 function todayStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -187,35 +206,41 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   const advanceRecoveryEstimate = round3(Math.min((totals.total * nAdvancePct) / 100, nAdvance));
   const netDue = round3(totals.total - retentionAmount);
 
-  // ===== بند الدفعة 6 — تحميل المسودة للتحرير (GET /api/invoices/[id]) وتعبئة النموذج مرة واحدة =====
-  const editQuery = useQuery<{ invoice: { id: number; invoiceNumber: string; customerId: number; contractId: number | null; invoiceDate: string; dueDate: string; description: string; notes?: string; state: string; items?: { description: string; quantity: number; unitPrice: number; discountPct?: number }[] } }>({
+  // Validate the current response during render. A refetch must not leave a window
+  // where Save is enabled by the previous response while an effect catches up.
+  const editQuery = useQuery<{ invoice?: { id: number; invoiceNumber: string; customerId: number; contractId: number | null; invoiceDate: string; dueDate: string; description: string; notes?: string | null; state: string; retentionRate: number }; items?: unknown }>({
     queryKey: ["invoice-edit", editInvoiceId],
     queryFn: () => apiGet(`/api/invoices/${editInvoiceId}`),
     enabled: isEdit,
+    refetchOnMount: "always",
   });
-  const editPrefilled = React.useRef(false);
+  const savedInvoice = editQuery.data?.invoice;
+  const savedItems = editQuery.data?.items;
+  const editReady = savedInvoice?.state === "مسودة" && savedInvoice.id === editInvoiceId && isSavedDraftItems(savedItems);
+  const [editHydrated, setEditHydrated] = React.useState(false);
+  const originalDraftLines = React.useRef<DraftItem[] | null>(null);
   React.useEffect(() => {
-    if (!isEdit || editPrefilled.current || !editQuery.data?.invoice) return;
-    const inv = editQuery.data.invoice;
-    if (inv.state !== "مسودة") return; // المسودة حصرًا — المقدم/المعتمد مقفلان خادميًا وواجهةً
-    editPrefilled.current = true;
-    setNCustomerId(String(inv.customerId));
-    setNContractId(inv.contractId != null ? String(inv.contractId) : "none");
-    setNDate(inv.invoiceDate || "");
-    setNDueDate(inv.dueDate || "");
-    setNDescription(inv.description || "");
-    if (inv.notes) setNNotes(inv.notes);
-    if (Array.isArray(inv.items) && inv.items.length) {
-      setItems(inv.items.map((it) => ({
-        description: it.description,
-        quantity: String(it.quantity),
-        unitPrice: String(it.unitPrice),
-        discountPct: String(it.discountPct ?? 0),
-        boqItemId: "none",
-      })));
-    }
+    if (!isEdit || editHydrated || editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editReady) return;
+    setNCustomerId(String(savedInvoice.customerId));
+    setNContractId(savedInvoice.contractId != null ? String(savedInvoice.contractId) : "none");
+    setNDate(savedInvoice.invoiceDate || "");
+    setNDueDate(savedInvoice.dueDate || "");
+    setNDescription(savedInvoice.description || "");
+    setNNotes(savedInvoice.notes || "");
+    setNRetentionRate(String(savedInvoice.retentionRate ?? 0));
     setNAsDraft(true);
-  }, [isEdit, editQuery.data]);
+    const initialLines = savedItems.map((it) => ({
+      description: it.description,
+      quantity: String(it.quantity),
+      unitPrice: String(it.unitPrice),
+      discountPct: String(it.discountPct),
+      boqItemId: it.boqItemId === null ? "none" : String(it.boqItemId),
+    }));
+    originalDraftLines.current = initialLines;
+    setItems(initialLines);
+    setEditHydrated(true);
+  }, [isEdit, editHydrated, editQuery.isLoading, editQuery.isFetching, editQuery.isError, editReady, savedInvoice, savedItems]);
+  const editLoadBlocked = isEdit && (editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editHydrated || !editReady);
 
   // ===== الإصدار — ينشر القيد الآلي داخل المعاملة (المسودة تُحفظ بلا قيد — ز2) =====
   // بند الدفعة 6 — الحفظ: POST للإنشاء، PATCH للمسودة المعدَّلة (بلا قيد — الاعتماد يرحّل مرة واحدة)
@@ -283,6 +308,8 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   };
 
   const submitNew = () => {
+    // إصلاح 2 — حارس كتابة: بلا أي PATCH/POST ما لم تُحمَّل بنود المسودة المتحققة فعليًا
+    if (editLoadBlocked) return;
     if (nCustomerId === "none") {
       toast({ variant: "destructive", title: "اختر العميل" });
       return;
@@ -291,7 +318,17 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       toast({ variant: "destructive", title: "حدد تاريخ الفاتورة" });
       return;
     }
-    const clean = items.filter((it) => it.description.trim() && num(it.quantity) > 0 && num(it.unitPrice) > 0);
+    const clean = isEdit ? items : items.filter((it) => it.description.trim() && num(it.quantity) > 0 && num(it.unitPrice) > 0);
+    if (isEdit && clean.some((it) => {
+      const quantity = parseDraftNumber(it.quantity);
+      const price = parseDraftNumber(it.unitPrice);
+      const discount = parseDraftNumber(it.discountPct);
+      return !it.description.trim() || !Number.isFinite(quantity) || quantity <= 0 ||
+        !Number.isFinite(price) || price < 0 || !Number.isFinite(discount) || discount < 0 || discount > 100;
+    })) {
+      toast({ variant: "destructive", title: "راجع بيانات كل بند قبل الحفظ" });
+      return;
+    }
     if (clean.length === 0) {
       toast({ variant: "destructive", title: "أضف بندًا واحدًا على الأقل (وصف + كمية + سعر)" });
       return;
@@ -301,10 +338,14 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       return;
     }
     setNewError("");
-    // بند الدفعة 6 — في وضع التعديل لا يُعاد إرسال العقد (نطاق التعديل: التاريخ/الوصف/البنود) —
-    // العقد ثابت على ما أنشأت به المسودة حفاظًا على اتساق اللقطات
+    const initial = originalDraftLines.current;
+    const sameLines = isEdit && initial?.length === clean.length && clean.every((line, index) => {
+      const saved = initial[index];
+      return line.description === saved.description && num(line.quantity) === num(saved.quantity) &&
+        num(line.unitPrice) === num(saved.unitPrice) && num(line.discountPct) === num(saved.discountPct) &&
+        line.boqItemId === saved.boqItemId;
+    });
     createMutation.mutate({
-      ...(isEdit ? {} : { contractId: nContractIdNum ?? undefined }),
       customerId: Number(nCustomerId),
       contractId: nContractIdNum ?? undefined,
       invoiceDate: nDate,
@@ -313,13 +354,13 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       notes: nNotes.trim() || undefined,
       retentionRate: nContractIdNum !== null ? retentionRateNum : undefined,
       state: nAsDraft ? "مسودة" : undefined,
-      items: clean.map((it) => ({
+      ...(sameLines ? {} : { items: clean.map((it) => ({
         description: it.description.trim(),
         quantity: num(it.quantity),
         unitPrice: num(it.unitPrice),
         discountPct: num(it.discountPct),
         boqItemId: it.boqItemId !== "none" ? Number(it.boqItemId) : undefined,
-      })),
+      })) }),
     });
   };
 
@@ -334,6 +375,17 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         </p>
       </div>
 
+      {isEdit && !editQuery.isLoading && !editQuery.isFetching && (editQuery.isError || !editReady) && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive" role="alert">
+          {savedInvoice && savedInvoice.state !== "مسودة"
+            ? "هذه الفاتورة ليست مسودة قابلة للتحرير."
+            : "تعذّر تحميل مسودة ببنود محفوظة صالحة. أُوقف الحفظ حفاظًا على البيانات."}
+        </div>
+      )}
+      {isEdit && !editHydrated && (editQuery.isLoading || editQuery.isFetching) && (
+        <p role="status" className="text-sm text-muted-foreground">جارٍ تحميل المسودة المحفوظة…</p>
+      )}
+      <fieldset disabled={isEdit && !editHydrated} className="min-w-0 space-y-4">
       {/* ===== رأس الفاتورة ===== */}
       <Card>
         <CardContent className="p-4 md:p-6">
@@ -753,6 +805,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         </CardContent>
       </Card>
 
+      </fieldset>
       {/* ===== شريط الإجراءات السفلي ===== */}
       <div className="sticky bottom-0 z-30">
         <Card className="border bg-background/95 shadow-sm backdrop-blur">
@@ -768,7 +821,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
             <Button variant="outline" className="h-9" onClick={onCancel} disabled={createMutation.isPending}>
               إلغاء
             </Button>
-            <Button className="h-9" disabled={createMutation.isPending} onClick={submitNew}>
+            <Button className="h-9" disabled={createMutation.isPending || editLoadBlocked} onClick={submitNew} title={editLoadBlocked ? "الحفظ معطّل حتى تُحمَّل المسودة بنجاح" : undefined}>
               {createMutation.isPending && <Loader2 className="size-4 animate-spin" />}
               {isEdit ? "حفظ التعديل" : nAsDraft ? "حفظ المسودة" : "إصدار الفاتورة"}
             </Button>

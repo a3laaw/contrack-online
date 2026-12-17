@@ -123,6 +123,20 @@ function StatusBadge({ status, legacy }: { status: InvoiceStatus; legacy?: boole
   );
 }
 
+/** إصلاح مسودة الخدمة — المسودة غير المرحّلة لا تُعرض كغير مسددة/مستحقة للتحصيل:
+ * إجمالها ظاهر لكن شارة الحالة توضح أنها مسودة بلا قيد، والمتبقي يُعرض «—» (لا مستحق).
+ * فواتير المقدم/المعتمد (بما فيها الموافق عليها) تبقى بشارات الدفع والمستحق كما هي. */
+function UnpostedDraftBadge() {
+  return (
+    <Badge
+      className="border-0 bg-muted text-[10px] text-muted-foreground"
+      title="مسودة بلا قيد محاسبي — لا تُعد غير مسددة ولا مستحقة للتحصيل حتى تُقدَّم وتُعتمد"
+    >
+      مسودة غير مرحّلة
+    </Badge>
+  );
+}
+
 // ===== ز2 — ولاية الاعتماد (docs/boq-state-timeline-design.md §3) =====
 /** شارة الولاية: مسودة رمادية · مقدم تحذيرية · معتمد خضراء — المعتمد هو الافتراضي فتُعرض بصمت هادئ */
 const STATE_BADGE_CLS: Record<string, string> = {
@@ -305,10 +319,12 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
     setNewPage({ presetCustomerId: null, editInvoiceId: id });
   };
 
-  // صفحة «فاتورة جديدة» تُعرض مكان القائمة (بعد كل الـhooks — بلا مسار جديد)
+  // صفحة «فاتورة جديدة» تُعرض مكان القائمة (بعد كل الـhooks — بلا مسار جديد) —
+  // إصلاح 2: المفتاح يعيد تركيب المحرر لكل فتح فتنظف حالة تحميل/تحقق البنود بين المسودات
   if (newPage) {
     return (
       <InvoiceNewPage
+        key={newPage.editInvoiceId ?? "new"}
         onAuthError={onAuthError}
         presetCustomerId={newPage.presetCustomerId}
         editInvoiceId={newPage.editInvoiceId ?? null}
@@ -591,7 +607,10 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                         {formatKWD(inv.paidAmount)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                        {(inv.pendingRetention ?? 0) > 0 ? (
+                        {inv.state === INV_STATE_DRAFT ? (
+                          // إصلاح مسودة الخدمة — المسودة بلا قيد: لا «مستحق للتحصيل»
+                          <span className="text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</span>
+                        ) : (inv.pendingRetention ?? 0) > 0 ? (
                           <div>
                             <div className="text-sm font-bold tabular-nums" dir="ltr">{formatKWD(inv.remainingNow ?? inv.remaining)}</div>
                             <div className="text-[10px] text-muted-foreground" dir="ltr">محتجز معلق {formatKWD(inv.pendingRetention ?? 0)}</div>
@@ -612,7 +631,12 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                       <TableCell>
                         <span className="inline-flex items-center gap-1">
                           <StateBadge state={inv.state} />
-                          <StatusBadge status={inv.status} legacy={inv.legacy} />
+                          {inv.state === INV_STATE_DRAFT ? (
+                            // إصلاح مسودة الخدمة — بدل «غير مسددة» للمسودة غير المرحّلة
+                            <UnpostedDraftBadge />
+                          ) : (
+                            <StatusBadge status={inv.status} legacy={inv.legacy} />
+                          )}
                         </span>
                       </TableCell>
                       <TableCell>
@@ -647,7 +671,11 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold">{inv.invoiceNumber}</span>
                     <StateBadge state={inv.state} />
-                    <StatusBadge status={inv.status} legacy={inv.legacy} />
+                    {inv.state === INV_STATE_DRAFT ? (
+                      <UnpostedDraftBadge />
+                    ) : (
+                      <StatusBadge status={inv.status} legacy={inv.legacy} />
+                    )}
                     <span className="ms-auto text-sm font-bold tabular-nums">{formatKWD(inv.total)}</span>
                   </div>
                   <div className="text-xs">
@@ -660,7 +688,12 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                       مسدد <span className="tabular-nums text-status-done">{formatKWD(inv.paidAmount)}</span>
                     </span>
                     <span>
-                      متبقي <span className="tabular-nums">{formatKWD(inv.remaining)}</span>
+                      {inv.state === INV_STATE_DRAFT ? (
+                        // إصلاح مسودة الخدمة — المسودة بلا مستحق للتحصيل
+                        <>متبقي <span className="text-muted-foreground">—</span></>
+                      ) : (
+                        <>متبقي <span className="tabular-nums">{formatKWD(inv.remaining)}</span></>
+                      )}
                     </span>
                     {(inv.retentionAmount ?? 0) > 0 && (
                       <span>
@@ -698,7 +731,11 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
             <DialogTitle className="flex flex-wrap items-center gap-2">
               فاتورة {dInv?.invoiceNumber ?? ""}
               {dInv && <StateBadge state={dInv.state} />}
-              {dInv && <StatusBadge status={dInv.status} legacy={dInv.legacy} />}
+              {dInv?.state === INV_STATE_DRAFT ? (
+                <UnpostedDraftBadge />
+              ) : (
+                dInv && <StatusBadge status={dInv.status} legacy={dInv.legacy} />
+              )}
             </DialogTitle>
             <DialogDescription>
               الإصدار ينشر قيدًا آليًا (مدين ذمم العملاء / دائن إيراد العقود) — والسداد عبر سندات القبض.
@@ -810,7 +847,12 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                 </div>
                 <div className="rounded-lg border bg-muted/30 p-2">
                   <div className="text-muted-foreground">المتبقي</div>
-                  <div className="font-bold tabular-nums">{formatKWD(dInv.remaining)}</div>
+                  {dInv.state === INV_STATE_DRAFT ? (
+                    // إصلاح مسودة الخدمة — المسودة بلا قيد: لا مستحق للتحصيل
+                    <div className="font-bold text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</div>
+                  ) : (
+                    <div className="font-bold tabular-nums">{formatKWD(dInv.remaining)}</div>
+                  )}
                 </div>
               </div>
 
