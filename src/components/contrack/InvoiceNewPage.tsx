@@ -232,12 +232,19 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   const editReady = savedInvoice?.state === "مسودة" && savedInvoice.id === editInvoiceId && isSavedDraftItems(savedItems);
   const [editHydrated, setEditHydrated] = React.useState(false);
   const originalDraftLines = React.useRef<DraftItem[] | null>(null);
+  const originalDraftHeader = React.useRef<{ dueDate: string; description: string; notes: string } | null>(null);
   React.useEffect(() => {
     if (!isEdit || editHydrated || editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editReady) return;
     setNCustomerId(String(savedInvoice.customerId));
     setNContractId(savedInvoice.contractId != null ? String(savedInvoice.contractId) : "none");
     setNDate(savedInvoice.invoiceDate || "");
-    setNDueDate(savedInvoice.dueDate || "");
+    const initialHeader = {
+      dueDate: savedInvoice.dueDate || "",
+      description: (savedInvoice.description || "").trim(),
+      notes: (savedInvoice.notes || "").trim(),
+    };
+    originalDraftHeader.current = initialHeader;
+    setNDueDate(initialHeader.dueDate);
     setNDescription(savedInvoice.description || "");
     setNNotes(savedInvoice.notes || "");
     setNAsDraft(true);
@@ -357,6 +364,16 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         num(line.unitPrice) === num(saved.unitPrice) && num(line.discountPct) === num(saved.discountPct) &&
         line.boqItemId === saved.boqItemId;
     });
+    const initialHeader = originalDraftHeader.current;
+    const description = nDescription.trim();
+    const notes = nNotes.trim();
+    // Omit untouched optional fields, including blanks. An intentional clear
+    // still sends an empty string, and a refetch never changes the original snapshot.
+    const optionalHeader = isEdit ? (initialHeader ? {
+      ...(nDueDate !== initialHeader.dueDate ? { dueDate: nDueDate } : {}),
+      ...(description !== initialHeader.description ? { description } : {}),
+      ...(notes !== initialHeader.notes ? { notes } : {}),
+    } : {}) : { dueDate: nDueDate || undefined, description: description || undefined, notes: notes || undefined };
     createMutation.mutate({
       ...(!isEdit ? {
         customerId: Number(nCustomerId),
@@ -365,9 +382,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         state: nAsDraft ? "مسودة" : undefined,
       } : {}),
       invoiceDate: nDate,
-      dueDate: isEdit ? nDueDate : nDueDate || undefined,
-      description: isEdit ? nDescription.trim() : nDescription.trim() || undefined,
-      notes: isEdit ? nNotes.trim() : nNotes.trim() || undefined,
+      ...optionalHeader,
       ...(sameLines ? {} : { items: clean.map((it) => ({
         description: it.description.trim(),
         quantity: num(it.quantity),

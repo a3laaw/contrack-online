@@ -123,6 +123,20 @@ function StatusBadge({ status, legacy }: { status: InvoiceStatus; legacy?: boole
   );
 }
 
+// Cancellation is a financial status; a voided invoice can retain its draft workflow state.
+function isUnpostedDraft(invoice?: { state?: string; status: InvoiceStatus }) {
+  return invoice?.state === INV_STATE_DRAFT && invoice.status !== "void";
+}
+
+function InvoiceStateBadges({ invoice }: { invoice: { state?: string; status: InvoiceStatus; legacy?: boolean } }) {
+  return (
+    <>
+      {(invoice.status !== "void" || invoice.state !== INV_STATE_DRAFT) && <StateBadge state={invoice.state} />}
+      {isUnpostedDraft(invoice) ? <UnpostedDraftBadge /> : <StatusBadge status={invoice.status} legacy={invoice.legacy} />}
+    </>
+  );
+}
+
 /** إصلاح مسودة الخدمة — المسودة غير المرحّلة لا تُعرض كغير مسددة/مستحقة للتحصيل:
  * إجمالها ظاهر لكن شارة الحالة توضح أنها مسودة بلا قيد، والمتبقي يُعرض «—» (لا مستحق).
  * فواتير المقدم/المعتمد (بما فيها الموافق عليها) تبقى بشارات الدفع والمستحق كما هي. */
@@ -613,7 +627,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                         {formatKWD(inv.paidAmount)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                        {inv.state === INV_STATE_DRAFT ? (
+                        {isUnpostedDraft(inv) ? (
                           // إصلاح مسودة الخدمة — المسودة بلا قيد: لا «مستحق للتحصيل»
                           <span className="text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</span>
                         ) : (inv.pendingRetention ?? 0) > 0 ? (
@@ -636,13 +650,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                       )}
                       <TableCell>
                         <span className="inline-flex items-center gap-1">
-                          <StateBadge state={inv.state} />
-                          {inv.state === INV_STATE_DRAFT ? (
-                            // إصلاح مسودة الخدمة — بدل «غير مسددة» للمسودة غير المرحّلة
-                            <UnpostedDraftBadge />
-                          ) : (
-                            <StatusBadge status={inv.status} legacy={inv.legacy} />
-                          )}
+                          <InvoiceStateBadges invoice={inv} />
                         </span>
                       </TableCell>
                       <TableCell>
@@ -676,12 +684,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                 <CardContent className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold">{inv.invoiceNumber}</span>
-                    <StateBadge state={inv.state} />
-                    {inv.state === INV_STATE_DRAFT ? (
-                      <UnpostedDraftBadge />
-                    ) : (
-                      <StatusBadge status={inv.status} legacy={inv.legacy} />
-                    )}
+                    <InvoiceStateBadges invoice={inv} />
                     <span className="ms-auto text-sm font-bold tabular-nums">{formatKWD(inv.total)}</span>
                   </div>
                   <div className="text-xs">
@@ -694,7 +697,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                       مسدد <span className="tabular-nums text-status-done">{formatKWD(inv.paidAmount)}</span>
                     </span>
                     <span>
-                      {inv.state === INV_STATE_DRAFT ? (
+                      {isUnpostedDraft(inv) ? (
                         // إصلاح مسودة الخدمة — المسودة بلا مستحق للتحصيل
                         <>متبقي <span className="text-muted-foreground">—</span></>
                       ) : (
@@ -736,12 +739,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">
               فاتورة {dInv?.invoiceNumber ?? ""}
-              {dInv && <StateBadge state={dInv.state} />}
-              {dInv?.state === INV_STATE_DRAFT ? (
-                <UnpostedDraftBadge />
-              ) : (
-                dInv && <StatusBadge status={dInv.status} legacy={dInv.legacy} />
-              )}
+              {dInv && <InvoiceStateBadges invoice={dInv} />}
             </DialogTitle>
             <DialogDescription>
               الإصدار ينشر قيدًا آليًا (مدين ذمم العملاء / دائن إيراد العقود) — والسداد عبر سندات القبض.
@@ -853,7 +851,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                 </div>
                 <div className="rounded-lg border bg-muted/30 p-2">
                   <div className="text-muted-foreground">المتبقي</div>
-                  {dInv.state === INV_STATE_DRAFT ? (
+                  {isUnpostedDraft(dInv) ? (
                     // إصلاح مسودة الخدمة — المسودة بلا قيد: لا مستحق للتحصيل
                     <div className="font-bold text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</div>
                   ) : (
