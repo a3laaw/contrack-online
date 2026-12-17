@@ -64,7 +64,7 @@ import type {
 import { errMessage, isManagerRole } from "./contrack-types";
 import { canCancelAccountingPerms, canWriteAccountingPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
-import { INV_STATE_APPROVED, INV_STATE_DRAFT } from "@/lib/invoice-state-core";
+import { INV_STATE_APPROVED, INV_STATE_DRAFT, INV_STATE_SUBMITTED } from "@/lib/invoice-state-core";
 
 interface InvoicesViewProps {
   user: User;
@@ -123,23 +123,29 @@ function StatusBadge({ status, legacy }: { status: InvoiceStatus; legacy?: boole
   );
 }
 
-// Cancellation is a financial status; a voided invoice can retain its draft workflow state.
-function isUnpostedDraft(invoice?: { state?: string; status: InvoiceStatus }) {
-  return invoice?.state === INV_STATE_DRAFT && invoice.status !== "void";
+// Draft and submitted invoices are not posted; cancellation outranks both.
+function isUnpostedInvoice(invoice: { state?: string; status: InvoiceStatus }) {
+  return invoice.status !== "void" && (invoice.state === INV_STATE_DRAFT || invoice.state === INV_STATE_SUBMITTED);
 }
 
 function InvoiceStateBadges({ invoice }: { invoice: { state?: string; status: InvoiceStatus; legacy?: boolean } }) {
+  if (invoice.status === "void") {
+    return <StatusBadge status={invoice.status} legacy={invoice.legacy} />;
+  }
+  if (invoice.state === INV_STATE_SUBMITTED) {
+    return <Badge className="border-0 bg-status-info-bg text-status-info">بانتظار الاعتماد</Badge>;
+  }
   return (
     <>
-      {(invoice.status !== "void" || invoice.state !== INV_STATE_DRAFT) && <StateBadge state={invoice.state} />}
-      {isUnpostedDraft(invoice) ? <UnpostedDraftBadge /> : <StatusBadge status={invoice.status} legacy={invoice.legacy} />}
+      <StateBadge state={invoice.state} />
+      {isUnpostedInvoice(invoice) ? <UnpostedDraftBadge /> : <StatusBadge status={invoice.status} legacy={invoice.legacy} />}
     </>
   );
 }
 
 /** إصلاح مسودة الخدمة — المسودة غير المرحّلة لا تُعرض كغير مسددة/مستحقة للتحصيل:
  * إجمالها ظاهر لكن شارة الحالة توضح أنها مسودة بلا قيد، والمتبقي يُعرض «—» (لا مستحق).
- * فواتير المقدم/المعتمد (بما فيها الموافق عليها) تبقى بشارات الدفع والمستحق كما هي. */
+ * الفاتورة المعتمدة فقط تستمر في عرض حالة السداد العادية. */
 function UnpostedDraftBadge() {
   return (
     <Badge
@@ -627,9 +633,9 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                         {formatKWD(inv.paidAmount)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                        {isUnpostedDraft(inv) ? (
+                        {isUnpostedInvoice(inv) ? (
                           // إصلاح مسودة الخدمة — المسودة بلا قيد: لا «مستحق للتحصيل»
-                          <span className="text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</span>
+                          <span className="text-muted-foreground" title="لم تُعتمد — لا مستحق للتحصيل">—</span>
                         ) : (inv.pendingRetention ?? 0) > 0 ? (
                           <div>
                             <div className="text-sm font-bold tabular-nums" dir="ltr">{formatKWD(inv.remainingNow ?? inv.remaining)}</div>
@@ -697,7 +703,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                       مسدد <span className="tabular-nums text-status-done">{formatKWD(inv.paidAmount)}</span>
                     </span>
                     <span>
-                      {isUnpostedDraft(inv) ? (
+                      {isUnpostedInvoice(inv) ? (
                         // إصلاح مسودة الخدمة — المسودة بلا مستحق للتحصيل
                         <>متبقي <span className="text-muted-foreground">—</span></>
                       ) : (
@@ -851,9 +857,9 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
                 </div>
                 <div className="rounded-lg border bg-muted/30 p-2">
                   <div className="text-muted-foreground">المتبقي</div>
-                  {isUnpostedDraft(dInv) ? (
+                  {isUnpostedInvoice(dInv) ? (
                     // إصلاح مسودة الخدمة — المسودة بلا قيد: لا مستحق للتحصيل
-                    <div className="font-bold text-muted-foreground" title="مسودة غير مرحّلة — لا مستحق للتحصيل">—</div>
+                    <div className="font-bold text-muted-foreground" title="لم تُعتمد — لا مستحق للتحصيل">—</div>
                   ) : (
                     <div className="font-bold tabular-nums">{formatKWD(dInv.remaining)}</div>
                   )}
