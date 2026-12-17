@@ -202,7 +202,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       id: number; invoiceNumber: string; customerId: number; customerName: string;
       contractId: number | null; contractNumber: string | null; contractName: string | null;
       invoiceDate: string; dueDate: string; description: string; notes?: string | null;
-      state: string; retentionRate: number; retentionAmount: number;
+      state: string; status: string; revision: string; retentionRate: number; retentionAmount: number;
     };
     items?: unknown;
     financials?: { current: number; invoiced: number; remaining: number } | null;
@@ -229,9 +229,12 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
   const advanceRecoveryEstimate = round3(Math.min((totals.total * nAdvancePct) / 100, nAdvance));
   const netDue = round3(totals.total - retentionAmount);
   const savedItems = editQuery.data?.items;
-  const editReady = savedInvoice?.state === "مسودة" && savedInvoice.id === editInvoiceId && isSavedDraftItems(savedItems);
+  const editReady = savedInvoice?.state === "مسودة" && savedInvoice.status !== "void" &&
+    savedInvoice.id === editInvoiceId && typeof savedInvoice.revision === "string" && !!savedInvoice.revision && isSavedDraftItems(savedItems);
   const [editHydrated, setEditHydrated] = React.useState(false);
   const originalDraftLines = React.useRef<DraftItem[] | null>(null);
+  const originalRevision = React.useRef<string | null>(null);
+  const [saveConflict, setSaveConflict] = React.useState(false);
   const originalDraftHeader = React.useRef<{ dueDate: string; description: string; notes: string } | null>(null);
   React.useEffect(() => {
     if (!isEdit || editHydrated || editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editReady) return;
@@ -244,6 +247,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       notes: (savedInvoice.notes || "").trim(),
     };
     originalDraftHeader.current = initialHeader;
+    originalRevision.current = savedInvoice.revision;
     setNDueDate(initialHeader.dueDate);
     setNDescription(savedInvoice.description || "");
     setNNotes(savedInvoice.notes || "");
@@ -259,7 +263,9 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     setItems(initialLines);
     setEditHydrated(true);
   }, [isEdit, editHydrated, editQuery.isLoading, editQuery.isFetching, editQuery.isError, editReady, savedInvoice, savedItems]);
-  const editLoadBlocked = isEdit && (editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editHydrated || !editReady);
+  const editRevisionChanged = isEdit && editHydrated && savedInvoice != null && savedInvoice.revision !== originalRevision.current;
+  const editConflict = saveConflict || editRevisionChanged;
+  const editLoadBlocked = isEdit && (editQuery.isLoading || editQuery.isFetching || editQuery.isError || !editHydrated || !editReady || editConflict);
 
   // ===== الإصدار — ينشر القيد الآلي داخل المعاملة (المسودة تُحفظ بلا قيد — ز2) =====
   // بند الدفعة 6 — الحفظ: POST للإنشاء، PATCH للمسودة المعدَّلة (بلا قيد — الاعتماد يرحّل مرة واحدة)
@@ -282,6 +288,11 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       });
     },
     onError: (e) => {
+      if (isEdit && e instanceof ApiError && e.status === 409) {
+        setSaveConflict(true);
+        void editQuery.refetch();
+        return;
+      }
       if (e instanceof ApiError && e.status === 401) onAuthError();
       setNewError(errMessage(e));
       toast({ variant: "destructive", title: "رُفضت الفاتورة", description: errMessage(e) });
@@ -380,7 +391,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         contractId: nContractIdNum ?? undefined,
         retentionRate: nContractIdNum !== null ? retentionRateNum : undefined,
         state: nAsDraft ? "مسودة" : undefined,
-      } : {}),
+      } : { revision: originalRevision.current }),
       invoiceDate: nDate,
       ...optionalHeader,
       ...(sameLines ? {} : { items: clean.map((it) => ({
@@ -404,9 +415,31 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
         </p>
       </div>
 
-      {isEdit && !editQuery.isLoading && !editQuery.isFetching && (editQuery.isError || !editReady) && (
+      {isEdit && editConflict && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive" role="alert">
-          {savedInvoice && savedInvoice.state !== "مسودة"
+          <p>لا يمكن الحفظ بهذه النسخة. ما زالت تعديلاتك ظاهرة هنا ولم تُحفظ. انسخ ما تريد الاحتفاظ به، ثم أغلق المحرر وافتح أحدث نسخة من القائمة.</p>
+          {editRevisionChanged && savedInvoice && (
+            <details className="mt-2 text-foreground">
+              <summary className="cursor-pointer">عرض أحدث نسخة محفوظة (للقراءة فقط)</summary>
+              <dl className="mt-2 space-y-1 break-words font-normal">
+                <div><dt className="inline font-semibold">الحالة: </dt><dd className="inline">{savedInvoice.status === "void" ? "ملغاة" : savedInvoice.state}</dd></div>
+                <div><dt className="inline font-semibold">تاريخ الفاتورة: </dt><dd className="inline">{savedInvoice.invoiceDate || "—"}</dd></div>
+                <div><dt className="inline font-semibold">تاريخ الاستحقاق: </dt><dd className="inline">{savedInvoice.dueDate || "—"}</dd></div>
+                <div><dt className="inline font-semibold">الوصف: </dt><dd className="inline">{savedInvoice.description || "—"}</dd></div>
+                <div><dt className="inline font-semibold">الملاحظات: </dt><dd className="inline">{savedInvoice.notes || "—"}</dd></div>
+              </dl>
+              {isSavedDraftItems(savedItems) && (
+                <ul className="my-2 list-inside list-disc break-words font-normal">
+                  {savedItems.map((item, index) => <li key={index}>{item.description} · <span dir="ltr">{item.quantity} × {formatKWD(item.unitPrice)} · {item.discountPct}%</span></li>)}
+                </ul>
+              )}
+            </details>
+          )}
+        </div>
+      )}
+      {isEdit && !editConflict && !editQuery.isLoading && !editQuery.isFetching && (editQuery.isError || !editReady) && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive" role="alert">
+          {savedInvoice && (savedInvoice.state !== "مسودة" || savedInvoice.status === "void")
             ? "هذه الفاتورة ليست مسودة قابلة للتحرير."
             : "تعذّر تحميل مسودة ببنود محفوظة صالحة. أُوقف الحفظ حفاظًا على البيانات."}
         </div>

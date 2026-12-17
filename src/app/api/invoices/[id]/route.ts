@@ -23,6 +23,8 @@ import { voidPosLinkedTx } from "@/lib/sales-server";
 
 type P = { params: Promise<{ id: string }> };
 
+const conflictMessage = "تغيّرت المسودة منذ فتحها. لم يُحفظ تعديلك. افتح أحدث نسخة قبل إعادة المحاولة.";
+
 /** GET: تفاصيل الفاتورة — البنود + سندات السداد المرتبطة + القيد + الوضع المالي للعقد */
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_invoices");
@@ -80,6 +82,7 @@ export async function GET(req: NextRequest, { params }: P) {
       status: inv.status,
       // ز2 — ولاية الاعتماد وتفاصيلها (docs/boq-state-timeline-design.md §3)
       state: inv.state,
+      revision: inv.updatedAt.toISOString(),
       submitBy: inv.submitBy,
       submitAt: inv.submitAt,
       approveBy: inv.approveBy,
@@ -189,6 +192,11 @@ export async function PATCH(req: NextRequest, { params }: P) {
     include: { items: true, customer: { select: { name: true } } },
   });
   if (!inv) return jsonError("الفاتورة غير موجودة", 404);
+  const revision = bodyEarly.revision;
+  // Older clients remain supported. The new editor supplies the revision from opening,
+  // while versionless clients can only be protected after this request has read the row.
+  if (revision !== undefined && typeof revision !== "string") return jsonError("رقم نسخة المسودة غير صالح");
+  if (typeof revision === "string" && revision !== inv.updatedAt.toISOString()) return jsonError(conflictMessage, 409);
   if (inv.status === "void") return jsonError("لا يمكن تعديل فاتورة ملغاة");
   if (inv.legacy) {
     return jsonError("الفاتورة الترحيلية أرشيفية (ما قبل النواة المزدوجة) — لا تُعدَّل مبالغها أو تواريخها، يمكن إلغاؤها فقط");
@@ -292,6 +300,13 @@ export async function PATCH(req: NextRequest, { params }: P) {
   try {
     const updated = await db.$transaction(
       async (tx) => {
+        // Claim the exact draft revision before any line writes. updateMany
+        // adds the current tenant scope; zero rows means a conflicting save or state change.
+        const claimed = await tx.invoice.updateMany({
+          where: { id, updatedAt: inv.updatedAt, state: INV_STATE_DRAFT, status: { not: "void" }, legacy: false },
+          data: { ...data, updatedAt: new Date(Math.max(Date.now(), inv.updatedAt.getTime() + 1)) },
+        });
+        if (claimed.count !== 1) return null;
         if (itemsProvided) {
           // ز1 — حارس المتاح لحظة الحقيقة داخل المعاملة (خريطة المعتمد حصرًا — ز2)
           if (effContractId) {
@@ -314,7 +329,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
             })),
           });
         }
-        const row = await tx.invoice.update({ where: { id }, data });
+        const row = await tx.invoice.findUniqueOrThrow({ where: { id } });
 
         // ز2 — صيغة الحدث تميز تعديل المسودة (بلا قيد أصلًا — النشر في مسار الاعتماد)
         if (effContractId) {
@@ -339,9 +354,11 @@ export async function PATCH(req: NextRequest, { params }: P) {
       { timeout: 30_000, maxWait: 10_000 }
     );
 
+    if (updated === null) return jsonError(conflictMessage, 409);
     return ok({
       invoice: {
         id: updated.id,
+        revision: updated.updatedAt.toISOString(),
         invoiceNumber: updated.invoiceNumber,
         invoiceDate: updated.invoiceDate,
         total: r3(Number(updated.total)),
