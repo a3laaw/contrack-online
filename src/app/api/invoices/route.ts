@@ -11,6 +11,7 @@ import {
   buildBoqCumulativeSnapshots,
   computeInvoiceAdvanceRecoveryForContract,
   guardInvoiceBoqAvailability,
+  invoicedTotalForContract,
   postInvoiceIssueEntry,
 } from "@/lib/invoice-server";
 import { resolvePostingAccountCodes } from "@/lib/default-accounts-server";
@@ -35,6 +36,14 @@ export async function GET(req: NextRequest) {
   const q = (sp.get("q") || "").trim();
   const customerId = intOr(sp.get("customerId"), 0);
   const contractId = intOr(sp.get("contractId"), 0);
+  if (sp.get("view") === "contract-capacity") {
+    if (contractId <= 0) return jsonError("معرف العقد غير صالح");
+    const core = await loadContractCore(contractId);
+    if (!core) return jsonError("العقد غير موجود", 404);
+    const current = r3(core.current);
+    const invoiced = await invoicedTotalForContract(db, contractId);
+    return ok({ current, invoiced, remaining: r3(current - invoiced) });
+  }
   const statusFilter = (sp.get("status") || "all").trim();
   const stateFilter = (sp.get("state") || "all").trim();
   const from = parseDay(sp.get("from"));

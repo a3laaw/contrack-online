@@ -34,11 +34,11 @@ import type {
   ContractDetailResponse,
   CustomerDetailResponse,
   CustomersResponse,
-  InvoicesResponse,
 } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { formatKWD, round3 } from "@/lib/format";
-import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
+
+type ContractCapacity = { current: number; invoiced: number; remaining: number };
 
 interface InvoiceNewPageProps {
   onAuthError: () => void;
@@ -168,7 +168,6 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     enabled: nContractIdNum !== null,
     retry: false,
   });
-  const nCurrent = contractDetailQuery.data ? Number(contractDetailQuery.data.current || 0) : null;
   // المرحلة (أ) — الدفعة المقدمة على العقد (للاسترداد التقديري)
   const nAdvance = contractDetailQuery.data?.contract?.advanceAmount ?? 0;
   const nAdvancePct = contractDetailQuery.data?.contract?.advanceRecoveryPct ?? 0;
@@ -186,12 +185,10 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     label: `${b.itemNo ? `${b.itemNo} · ` : ""}${b.description.length > 55 ? `${b.description.slice(0, 55)}…` : b.description}`,
   }));
 
-  // The approval total is server-calculated for existing drafts; creation
-  // uses the same approved-only filter on its contract invoice query.
-  const approvedQuery = `contractId=${nContractIdNum}&state=${encodeURIComponent(INV_STATE_APPROVED)}`;
-  const contractInvoicesQuery = useQuery<InvoicesResponse>({
-    queryKey: ["invoices", approvedQuery],
-    queryFn: () => apiGet<InvoicesResponse>(`/api/invoices?${approvedQuery}`),
+  // Use the same unpaginated approved total as the server ceiling check.
+  const capQuery = useQuery<ContractCapacity>({
+    queryKey: ["invoices", "contract-capacity", nContractIdNum],
+    queryFn: () => apiGet<ContractCapacity>(`/api/invoices?view=contract-capacity&contractId=${nContractIdNum}`),
     enabled: !isEdit && nContractIdNum !== null,
   });
 
@@ -205,7 +202,7 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
       state: string; status: string; revision: string; retentionRate: number; retentionAmount: number;
     };
     items?: unknown;
-    financials?: { current: number; invoiced: number; remaining: number } | null;
+    financials?: ContractCapacity | null;
   }>({
     queryKey: ["invoice-edit", editInvoiceId],
     queryFn: () => apiGet(`/api/invoices/${editInvoiceId}`),
@@ -213,13 +210,10 @@ export function InvoiceNewPage({ onAuthError, presetCustomerId, onSaved, onCance
     refetchOnMount: "always",
   });
   const savedInvoice = editQuery.data?.invoice;
-  const editFinancials = editQuery.data?.financials;
-  const nInvoiced = isEdit ? editFinancials?.invoiced ?? null : contractInvoicesQuery.data
-    ? round3(contractInvoicesQuery.data.invoices.filter((i) => i.status !== "void" && i.state === INV_STATE_APPROVED).reduce((s, i) => s + i.total, 0))
-    : null;
-  const capCurrent = isEdit ? editFinancials?.current ?? null : nCurrent;
-  const nRemaining = isEdit ? editFinancials?.remaining ?? null
-    : capCurrent !== null && nInvoiced !== null ? round3(capCurrent - nInvoiced) : null;
+  const capacity = isEdit ? editQuery.data?.financials : capQuery.data;
+  const nInvoiced = capacity?.invoiced ?? null;
+  const capCurrent = capacity?.current ?? null;
+  const nRemaining = capacity?.remaining ?? null;
   const nExceeds = nRemaining !== null && totals.total > nRemaining + 0.001;
 
   // Draft edits keep the saved retention snapshot, never recompute it from edited lines.
