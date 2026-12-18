@@ -369,7 +369,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
   const detail = detailQuery.data;
   const dInv = detail?.invoice;
 
-  const isReadOnlyContractInvoice = (inv: { contractId?: number | null }) => !contractingOn && inv.contractId != null;
+  const isReadOnlyContractInvoice = (inv: InvoiceRow) => inv.contractHistoryReadOnly ?? (!contractingOn && inv.contractId != null);
   const renderRowActions = (inv: InvoiceRow) => (
     <div className="flex flex-wrap items-center justify-end gap-1">
       {isReadOnlyContractInvoice(inv) && <span className="text-xs text-muted-foreground">للقراءة فقط</span>}

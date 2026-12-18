@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { audit, authGuard, jsonError, moduleGuard, nextNumber, ok, parseDay } from "@/lib/api-utils";
+import { audit, authGuard, contractHistoryReadOnly, jsonError, moduleGuard, nextNumber, ok, parseDay } from "@/lib/api-utils";
+import { needsMaintenanceInvoiceOwner } from "@/lib/invoice-module-server";
 import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
@@ -73,6 +74,9 @@ export async function GET(req: NextRequest) {
       customer: { select: { id: true, name: true, phone: true } },
       contract: { select: { id: true, contractNumber: true, contractName: true, status: true } },
       entry: { select: { id: true, entryNo: true, status: true } },
+      ...(needsMaintenanceInvoiceOwner(guard.user) ? {
+        workOrders: { where: { companyId: guard.user.companyId }, select: { contractId: true } },
+      } : {}),
     },
     orderBy: [{ invoiceDate: "desc" }, { invoiceNo: "desc" }],
     take: 2000,
@@ -101,6 +105,8 @@ export async function GET(req: NextRequest) {
         customerId: r.customerId,
         customerName: r.customer.name,
         contractId: r.contractId,
+        contractHistoryReadOnly: contractHistoryReadOnly(guard.user, r.contractId,
+          r.workOrders?.some((order) => order.contractId === r.contractId)),
         contractNumber: r.contract?.contractNumber ?? null,
         contractName: r.contract?.contractName ?? null,
         invoiceDate: r.invoiceDate,

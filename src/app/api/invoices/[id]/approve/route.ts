@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { audit, authGuard, contractHistoryWriteGuard, jsonError, ok } from "@/lib/api-utils";
+import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { invoiceHistoryWriteGuard } from "@/lib/invoice-module-server";
 import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest, { params }: P) {
       select: { contractId: true, total: true, state: true, status: true },
     });
     if (!inv0) return jsonError("الفاتورة غير موجودة", 404);
-    const historical = contractHistoryWriteGuard(guard.user, inv0.contractId);
+    const historical = await invoiceHistoryWriteGuard(db, guard.user, { id, contractId: inv0.contractId });
     if (historical) return historical;
     if (inv0.status === "void") return jsonError("الفاتورة ملغاة — لا اعتماد بعد الإلغاء", 400);
     if (inv0.contractId) {

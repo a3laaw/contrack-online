@@ -80,9 +80,15 @@ export function contractingInactiveForCompany(user: SessionUser): boolean {
   return user.companyId > 0 && user.modules?.includes("contracting") !== true;
 }
 
-/** لا تغيّر مستندًا مرتبطًا بعقد بعد إيقاف النشاط. ضوابط القراءة تبقى مستقلة. */
-export function contractHistoryWriteGuard(user: SessionUser, contractId: number | null): NextResponse | null {
+/** فواتير أوامر العمل التابعة للصيانة لها أهلية مستقلة عن المقاولات. */
+export function contractHistoryReadOnly(user: SessionUser, contractId: number | null, maintenanceOwned = false): boolean {
   return contractId != null && contractingInactiveForCompany(user)
+    && !(maintenanceOwned && user.modules?.includes("maintenance") === true);
+}
+
+/** لا تغيّر مستندات المقاولات بعد إيقاف النشاط. ضوابط القراءة تبقى مستقلة. */
+export function contractHistoryWriteGuard(user: SessionUser, contractId: number | null, maintenanceOwned = false): NextResponse | null {
+  return contractHistoryReadOnly(user, contractId, maintenanceOwned)
     ? forbidden("المقاولات غير مفعّلة لهذه الشركة. المستندات السابقة متاحة للقراءة فقط حسب الصلاحية.")
     : null;
 }

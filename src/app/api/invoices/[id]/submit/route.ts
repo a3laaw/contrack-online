@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { audit, authGuard, contractHistoryWriteGuard, jsonError, ok, todayStr } from "@/lib/api-utils";
+import { audit, authGuard, jsonError, ok, todayStr } from "@/lib/api-utils";
+import { invoiceHistoryWriteGuard } from "@/lib/invoice-module-server";
 import { isReadOnlyUser } from "@/lib/auth";
 import { canInvoiceSubmit, INV_STATE_SUBMITTED } from "@/lib/invoice-state-core";
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest, { params }: P) {
 
   const inv = await db.invoice.findUnique({ where: { id } });
   if (!inv) return jsonError("الفاتورة غير موجودة", 404);
-  const historical = contractHistoryWriteGuard(guard.user, inv.contractId);
+  const historical = await invoiceHistoryWriteGuard(db, guard.user, inv);
   if (historical) return historical;
   if (inv.status === "void") return jsonError("الفاتورة ملغاة — لا تقديم بعد الإلغاء");
   if (!canInvoiceSubmit(inv.state)) {

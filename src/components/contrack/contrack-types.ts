@@ -2209,6 +2209,7 @@ export interface InvoiceRow {
   customerId: number;
   customerName: string;
   contractId: number | null;
+  contractHistoryReadOnly?: boolean;
   contractNumber: string | null;
   contractName: string | null;
   invoiceDate: string;

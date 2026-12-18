@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { adminGuard, audit, contractHistoryWriteGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
+import { adminGuard, audit, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
+import { invoiceHistoryWriteGuard } from "@/lib/invoice-module-server";
 import { r3 } from "@/lib/contrack-core";
 import { canReleaseRetention } from "@/lib/phase-a-core";
 import { canInvoiceReleaseRetention } from "@/lib/invoice-state-core";
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest, { params }: P) {
           },
         });
         if (!inv) throw new Error("الفاتورة غير موجودة");
-        const historical = contractHistoryWriteGuard(guard.user, inv.contractId);
+        const historical = await invoiceHistoryWriteGuard(tx, guard.user, inv);
         if (historical) return { historical };
 
         // ز2 — الإفراج عن المحتجزات على المعتمد حصرًا (docs/boq-state-timeline-design.md §3:

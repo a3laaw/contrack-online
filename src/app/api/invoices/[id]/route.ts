@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { adminGuard, audit, authGuard, contractHistoryWriteGuard, jsonError, moduleGuard, ok, parseDay } from "@/lib/api-utils";
+import { adminGuard, audit, authGuard, jsonError, moduleGuard, ok, parseDay } from "@/lib/api-utils";
+import { invoiceHistoryWriteGuard } from "@/lib/invoice-module-server";
 import { isReadOnlyUser } from "@/lib/auth";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
@@ -145,7 +146,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
             include: { customer: { select: { name: true } }, contract: { select: { id: true, contractNumber: true } } },
           });
           if (!inv) throw new Error("الفاتورة غير موجودة");
-          const historical = contractHistoryWriteGuard(guard.user, inv.contractId);
+          const historical = await invoiceHistoryWriteGuard(tx, guard.user, inv);
           if (historical) return { historical };
           // المبيعات (docs/sales-design.md د8): الإلغاء الشامل — إذن الصرف الآلي أولًا ثم
           // سندات القبض المرتبطة بعكسها، ثم عكس الإصدار في voidInvoiceTx (الفاتورة العادية
@@ -195,7 +196,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     include: { items: true, customer: { select: { name: true } } },
   });
   if (!inv) return jsonError("الفاتورة غير موجودة", 404);
-  const historical = contractHistoryWriteGuard(guard.user, inv.contractId);
+  const historical = await invoiceHistoryWriteGuard(db, guard.user, inv);
   if (historical) return historical;
   const revision = bodyEarly.revision;
   // Older clients remain supported. The new editor supplies the revision from opening,
