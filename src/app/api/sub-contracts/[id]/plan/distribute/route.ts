@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
@@ -16,6 +17,8 @@ type P = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_payment");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const subContractId = Number(idStr);
   if (!Number.isFinite(subContractId)) return jsonError("معرف غير صالح");

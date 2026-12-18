@@ -1,3 +1,5 @@
+import { hasPermission } from "@/lib/auth";
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, nextNumber, ok, parseDay } from "@/lib/api-utils";
@@ -25,6 +27,8 @@ import {
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
 
   const sp = req.nextUrl.searchParams;
   const subContractId = Number(sp.get("subContractId") || 0);
@@ -109,6 +113,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
+  if (!(await hasPermission(guard.user.id, guard.user.role, "action_edit_contract"))) return jsonError("لا تملك صلاحية هذا الإجراء.", 403);
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const subContractId = Number(body.subContractId || 0);

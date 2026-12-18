@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // POST /api/boq-docs/[id]/import — استيراد جدول كميات (BOQ) إلى وثيقة مستقلة.
 // نفس المحلل المعاير على الملف الحقيقي (docs/boq-import-design.md — POMI الكويتي):
 // FormData: file (.xlsx) + mode=preview|run.
@@ -17,6 +18,8 @@ const MAX_BYTES = 15 * 1024 * 1024;
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const docId = Number(idStr);
   if (!Number.isFinite(docId)) return jsonError("معرف غير صالح");

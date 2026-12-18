@@ -1,3 +1,5 @@
+import { hasPermission } from "@/lib/auth";
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -10,6 +12,8 @@ import { computeSubRemaining } from "@/lib/sub-remaining";
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_subcontractors");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
 
   const q = (req.nextUrl.searchParams.get("q") || "").trim();
 
@@ -66,6 +70,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_subcontractors");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
+  if (!(await hasPermission(guard.user.id, guard.user.role, "action_add_subcontractor"))) return jsonError("لا تملك صلاحية هذا الإجراء.", 403);
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const name = String(body.name || "").trim();

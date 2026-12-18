@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET /api/reports/dues?from=&to=&customerId= — تقرير مستحقات العقود (dues_report)
 // القاعدة 35: value = amount + صافي ملحقات معتمدة + مديونية تمديد الإشراف
 // remaining = value − collected؛ يُخفى ما ≤ 0.001 — «مغلق» يبقى داخل التقرير.
@@ -11,8 +12,10 @@ import { EPS, advanceOverviewByContract, contractValuesMap, dayStr, receiptsByCo
 import type { DuesDTO, DuesRow } from '@/lib/report-types'
 
 export async function GET(req: NextRequest) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, "report_stage_dues")
   if ('response' in g) return g.response
+  const entitlement = await contractingOperationGuard(g.user, "history");
+  if (entitlement) return entitlement;
 
   const sp = req.nextUrl.searchParams
   const customerId = Number(sp.get('customerId') ?? '') || undefined

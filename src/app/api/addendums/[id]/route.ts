@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -24,6 +25,8 @@ async function loadAddendum(id: number) {
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");
@@ -108,6 +111,8 @@ export async function GET(req: NextRequest, { params }: P) {
 export async function PATCH(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_contract");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");
@@ -175,6 +180,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
 export async function DELETE(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id)) return jsonError("معرف غير صالح");

@@ -174,7 +174,7 @@ mock.module("@/lib/db", () => ({ db: makeRound9Db(), sysDb: {}, forCompany: () =
 const realApiUtils = await import("@/lib/api-utils");
 mock.module("@/lib/api-utils", () => ({
   ...realApiUtils,
-  authGuard: async () => ({ user: { id: 1, username: "owner", role: "admin" } }),
+  authGuard: async () => ({ user: { id: 1, modules: ["core", "contracting"], username: "owner", role: "admin" } }),
 }));
 
 // ==================== 3) تقرير المستحقات GET /api/reports/dues ====================

@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
@@ -14,8 +15,10 @@ type P = { params: Promise<{ id: string }> };
  * والتوزيع الشهري يشتقان بالعميل من الصفوف.
  */
 export async function GET(req: NextRequest, { params }: P) {
-  const guard = await authGuard(req);
+  const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");

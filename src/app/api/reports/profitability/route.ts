@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET /api/reports/profitability?groupBy=contract|customer&customerId=
 // الربحية (profitability_report): لكل عقد غير ملغى/مسودة:
 //   value = amount + صافي ملحقات معتمدة  (بلا تمديد الإشراف — كالأصل)
@@ -20,8 +21,10 @@ import { computeAccruedProfit } from '@/lib/profit-accrual-core'
 import type { ProfitabilityDTO, ProfitabilityRow } from '@/lib/report-types'
 
 export async function GET(req: NextRequest) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, "report_contracts")
   if ('response' in g) return g.response
+  const entitlement = await contractingOperationGuard(g.user, "history");
+  if (entitlement) return entitlement;
 
   const sp = req.nextUrl.searchParams
   const groupBy = (sp.get('groupBy') ?? 'contract').trim() === 'customer' ? 'customer' : 'contract'

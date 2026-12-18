@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, ok } from "@/lib/api-utils";
@@ -18,6 +19,8 @@ import { r3 } from "@/lib/contrack-core";
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
 
   const [contracts, stageRows, planRows, linkRows] = await Promise.all([
     db.contract.findMany({

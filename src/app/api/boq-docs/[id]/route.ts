@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET    /api/boq-docs/[id] — تفاصيل الوثيقة + بنودها (الشجرة مشتقة من القسم)
 // PATCH  /api/boq-docs/[id] — تعديل بيانات الوثيقة أو حالتها (draft|ready)
 // DELETE /api/boq-docs/[id] — حذف الوثيقة وبنودها (حارس مدير)
@@ -50,6 +51,8 @@ async function docDetail(docId: number) {
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const docId = Number(idStr);
   if (!Number.isFinite(docId)) return jsonError("معرف غير صالح");
@@ -62,6 +65,8 @@ export async function GET(req: NextRequest, { params }: P) {
 export async function PATCH(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const docId = Number(idStr);
   if (!Number.isFinite(docId)) return jsonError("معرف غير صالح");
@@ -104,6 +109,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
 export async function DELETE(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const docId = Number(idStr);
   if (!Number.isFinite(docId)) return jsonError("معرف غير صالح");

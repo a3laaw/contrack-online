@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET  /api/boq-docs — قائمة وثائق جدول الكميات المستقلة (BOQ Doc)
 // POST /api/boq-docs — إنشاء وثيقة جديدة (المرحلة أ — قرار المالك:
 //      «بنود العقد حاجة والـBOQ حاجة تانية» — docs/boq-doc-design.md)
@@ -16,6 +17,8 @@ export function itemAmount(itemNo: string, amount: number, qty: number, unitPric
 export async function GET(req: NextRequest) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
 
   const [docs, items] = await Promise.all([
     db.boqDoc.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }] }),
@@ -50,6 +53,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const name = String(body.name || "").trim();

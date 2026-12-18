@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -25,6 +26,8 @@ type BoardState = "over" | "near" | "ok" | "between" | "not_started" | "done" | 
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
 
   const q = (req.nextUrl.searchParams.get("q") || "").trim();
   const status = (req.nextUrl.searchParams.get("status") || "").trim();

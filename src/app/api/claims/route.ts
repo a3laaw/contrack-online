@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -16,6 +17,8 @@ import {
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const sp = req.nextUrl.searchParams;
 
   const direction = sp.get("direction") || "";
@@ -129,6 +132,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "action_claim_manage");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const direction = String(body.direction || "").trim();

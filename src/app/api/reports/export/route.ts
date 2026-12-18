@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { authGuard, featureGuard, jsonError, parseDay, todayStr } from "@/lib/api-utils";
@@ -175,6 +176,10 @@ export async function POST(req: NextRequest) {
 
   const guard = await authGuard(req, entry.permKey);
   if ("response" in guard) return guard.response;
+  if (["contracts", "stage-dues", "execution", "supervision-delays", "subcontractors"].includes(report)) {
+    const entitlement = await contractingOperationGuard(guard.user, "history");
+    if (entitlement) return entitlement;
+  }
 
   // المرحلة 3/ب: بوابة الميزة rep_* — تعطيل التقرير يوقف تصديره أيضًا (كالمكتبي)
   // («expenses» و«gateway-summary» بلا مفتاح مكتبي — بلا بوابة ميزة، موثق في report-features.ts)

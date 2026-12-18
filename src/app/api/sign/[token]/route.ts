@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { allowsContractingLinkOperation } from "@/lib/contracting-operation-server";
 import { db } from "@/lib/db";
 import {
   canDecide,
@@ -43,6 +44,9 @@ export async function GET(req: NextRequest, { params }: P) {
   const { token: rawToken } = await params;
   const verified = await verifySignatureRequest(req, rawToken, viewTokenHits, viewIpFails);
   if (!verified.ok) return verified.response;
+  if (!(await allowsContractingLinkOperation(verified.row.companyId))) {
+    return NextResponse.json({ error: "هذا الرابط مغلق." }, { status: 403, headers: signaturePublicHeaders() });
+  }
   const { contractId } = verified.row;
 
   const fc = db;
@@ -96,6 +100,9 @@ export async function POST(req: NextRequest, { params }: P) {
   const { token: rawToken } = await params;
   const verified = await verifySignatureRequest(req, rawToken, decideTokenHits, decideIpFails);
   if (!verified.ok) return verified.response;
+  if (!(await allowsContractingLinkOperation(verified.row.companyId))) {
+    return NextResponse.json({ error: "هذا الرابط مغلق." }, { status: 403, headers: signaturePublicHeaders() });
+  }
   const { contractId } = verified.row;
 
   // حارس الشكل للجسم — قرار من القائمة المغلقة حصرًا والنواة تحكم

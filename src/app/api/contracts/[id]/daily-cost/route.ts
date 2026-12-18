@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
@@ -24,6 +25,8 @@ const DEFAULT_RANGE_DAYS = 30;
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");

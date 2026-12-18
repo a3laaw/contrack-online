@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET  /api/contracts/[id]/items — بنود العقد غير المحذوفة + الإجماليات والفرق
 // POST /api/contracts/[id]/items — إضافة بند جديد (مع حدث «إضافة بند»)
 import { NextRequest, NextResponse } from 'next/server'
@@ -33,8 +34,10 @@ function normalizeStageId(v: unknown): number | null | 'invalid' {
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, "screen_contracts")
   if ('response' in g) return g.response
+  const entitlement = await contractingOperationGuard(g.user, "history");
+  if (entitlement) return entitlement;
 
   const { id } = await ctx.params
   const cid = Number(id)
@@ -82,8 +85,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, "action_edit_contract")
   if ('response' in g) return g.response
+  const entitlement = await contractingOperationGuard(g.user, "write");
+  if (entitlement) return entitlement;
 
   const { id } = await ctx.params
   const cid = Number(id)

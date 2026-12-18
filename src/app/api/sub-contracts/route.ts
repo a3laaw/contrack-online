@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -38,6 +39,8 @@ type SubContractListRow = SubContractListItem & {
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   if (!isSuperRole(guard.user.role)) {
     const [hasSubScreen, hasVouchersScreen] = await Promise.all([
       hasPermission(guard.user.id, guard.user.role, "screen_subcontractors"),
@@ -120,6 +123,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "screen_subcontractors");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
+  if (!(await hasPermission(guard.user.id, guard.user.role, "action_add_contract"))) return jsonError("لا تملك صلاحية هذا الإجراء.", 403);
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const subcontractorId = Number(body.subcontractorId || 0);

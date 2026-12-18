@@ -184,7 +184,7 @@ mock.module("@/lib/db", () => ({
 const realApi = await import("@/lib/api-utils");
 mock.module("@/lib/api-utils", () => ({
   ...realApi,
-  authGuard: async () => ({ user: { id: 1, username: "tester", role: "admin", companyId: 27 } }),
+  authGuard: async () => ({ user: { id: 1, modules: ["core", "contracting"], username: "tester", role: "admin", companyId: 27 } }),
   audit: async (_tx: unknown, payload: Record<string, unknown>) => {
     auditCalls.push(payload);
   },

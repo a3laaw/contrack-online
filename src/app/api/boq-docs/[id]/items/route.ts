@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // POST /api/boq-docs/[id]/items — إضافة بند يدوي إلى وثيقة BOQ
 // (الإضافة اليدوية للشجرة — القسم اختياري: قسم قائم بكوده أو قسم جديد)
 import { NextRequest } from "next/server";
@@ -10,6 +11,8 @@ type P = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const docId = Number(idStr);
   if (!Number.isFinite(docId)) return jsonError("معرف غير صالح");

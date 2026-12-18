@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET /api/reports/dues-board?option=all|due_only|overdue_only — لوحة مستحقات الباطن (dues_board V4.3)
 // سطور الصرف فقط: خطط الباطن بتغطية FIFO (بركة الصرف غير المخصص ثم الروابط)
 // وعقد بلا خطة = سطر مشتق «مستحق عقد الباطن (مشتق)» بـ max(0, amount − paid)
@@ -13,8 +14,10 @@ import type { DuesBoardDTO, DuesBoardRow } from '@/lib/report-types'
 const WAIT_EXCLUDED = ['لم يحل', 'بانتظار إنجاز المرحلة', 'مرحلة متخطاة', 'مدفوع']
 
 export async function GET(req: NextRequest) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, "report_stage_dues")
   if ('response' in g) return g.response
+  const entitlement = await contractingOperationGuard(g.user, "history");
+  if (entitlement) return entitlement;
 
   const sp = req.nextUrl.searchParams
   const option = (sp.get('option') ?? 'all').trim() || 'all'

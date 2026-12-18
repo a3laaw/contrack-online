@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import {
@@ -23,6 +24,8 @@ import {
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_subcontractors");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
   const subId = Number(req.nextUrl.searchParams.get("subcontractorId") || 0);
   if (!subId) return jsonError("حدد المقاول.");
   const ov = await subDeleteOverview(subId);
@@ -38,6 +41,8 @@ export async function POST(req: NextRequest) {
   if (action === "contracts") {
     const guard = await authGuard(req, "action_cancel_contract");
     if ("response" in guard) return guard.response;
+    const entitlement = await contractingOperationGuard(guard.user, "write");
+    if (entitlement) return entitlement;
     if (!subcontractorId) return jsonError("حدد المقاول.");
     const ids = Array.isArray(body.subContractIds) ? (body.subContractIds as unknown[]).map((x) => Number(x)).filter(Boolean) : [];
     try {
@@ -52,6 +57,8 @@ export async function POST(req: NextRequest) {
   if (action === "vouchers") {
     const guard = await authGuard(req, "action_cancel_contract");
     if ("response" in guard) return guard.response;
+    const entitlement = await contractingOperationGuard(guard.user, "write");
+    if (entitlement) return entitlement;
     if (!subcontractorId) return jsonError("حدد المقاول.");
     const ids = Array.isArray(body.voucherIds) ? (body.voucherIds as unknown[]).map((x) => Number(x)).filter(Boolean) : [];
     try {
@@ -69,6 +76,8 @@ export async function POST(req: NextRequest) {
   if (action === "record") {
     const guard = await authGuard(req);
     if ("response" in guard) return guard.response;
+    const entitlement = await contractingOperationGuard(guard.user, "write");
+    if (entitlement) return entitlement;
     if (!subcontractorId) return jsonError("حدد المقاول.");
     try {
       const res = await deleteSubRecord(subcontractorId, String(body.reason || ""), {

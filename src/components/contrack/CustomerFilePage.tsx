@@ -67,7 +67,8 @@ import type {
 import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
-import { contractingEnabledPerms } from "./nav-perms";
+import { ContractingArchive } from "./ContractingArchive";
+import { contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
 
 // ==================== أدوات محلية ====================
 
@@ -117,6 +118,7 @@ const EVENT_ICONS: Record<string, string> = {
 export interface CustomerFilePageProps {
   customerId: number;
   user: User;
+  perms?: PermsMap;
   onBack: () => void;
   onAuthError: () => void;
   /** «عقد جديد» — يفتح معالج العقود بهذا العميل (كالمصدر) */
@@ -132,6 +134,7 @@ type PageKey = "overview" | "contracts" | "statement" | "followup";
 export function CustomerFilePage({
   customerId,
   user,
+  perms,
   onBack,
   onAuthError,
   onNewContract,
@@ -215,6 +218,8 @@ export function CustomerFilePage({
   const totals = fileQuery.data?.totals;
   const contracts = fileQuery.data?.contracts ?? [];
   const showContractHistory = contractingOn || contracts.length > 0;
+  const canOpenArchive = !contractingOn && user.contractingArchive === true && contracts.length > 0
+    && permAllows(perms, "screen_contracts", manager);
 
   // ===== واتساب (كالمصدر _whatsapp 1814–1828) =====
   const openWhatsapp = () => {
@@ -333,7 +338,7 @@ export function CustomerFilePage({
                   key: "pages",
                   items: [
                     // قائمة «المزيد» — كالمصدر _customer_more_menu — بند العقود بوحدة المقاولات
-                    ...(contractingOn ? [{ key: "contracts", label: "عقود العميل", onSelect: () => switchPage("contracts") }] : []),
+                    ...(contractingOn || canOpenArchive ? [{ key: "contracts", label: contractingOn ? "عقود العميل" : "سجل المقاولات السابق", onSelect: () => switchPage("contracts") }] : []),
                     {
                       key: "comments",
                       label: "مركز التعليقات",
@@ -417,9 +422,9 @@ export function CustomerFilePage({
           <TabsTrigger value="overview" className="h-9">
             عام
           </TabsTrigger>
-          {contractingOn && (
+          {(contractingOn || canOpenArchive) && (
             <TabsTrigger value="contracts" className="h-9">
-              العقود والتفاصيل
+              {contractingOn ? "العقود والتفاصيل" : "سجل المقاولات السابق"}
             </TabsTrigger>
           )}
           <TabsTrigger value="statement" className="h-9">
@@ -508,9 +513,9 @@ export function CustomerFilePage({
                           {fileQuery.data.topContracts.map((c) => (
                             <TableRow
                               key={c.id}
-                              className="cursor-pointer"
-                              onClick={() => openContractInFile(c.id)}
-                              title="انقر لعرض تفاصيل العقد داخل الملف"
+                              className={contractingOn || canOpenArchive ? "cursor-pointer" : undefined}
+                              onClick={contractingOn || canOpenArchive ? () => openContractInFile(c.id) : undefined}
+                              title={contractingOn || canOpenArchive ? "انقر لعرض تفاصيل العقد داخل الملف" : undefined}
                             >
                               <TableCell className="font-medium">{c.name || c.contractNumber}</TableCell>
                               <TableCell className="text-center text-xs">{c.status || "نشط"}</TableCell>
@@ -599,6 +604,12 @@ export function CustomerFilePage({
           />
         </TabsContent>
         )}
+
+        {canOpenArchive && <TabsContent value="contracts" className="mt-3">
+          <ContractingArchive customerId={customerId} contracts={contracts} selected={selectedContractId} onSelect={setSelectedContractId}
+            canSub={permAllows(perms, "screen_subcontractors", manager)} canStatement={permAllows(perms, "screen_statement", manager)}
+            onOpenStatement={onOpenStatement} />
+        </TabsContent>}
 
         {/* ==================== تبويب «الكشف المالي» — ر2 ملف العميل الموحد ==================== */}
         <TabsContent value="statement" className="mt-3 space-y-4">

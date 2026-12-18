@@ -252,7 +252,7 @@ export const NAV_MODULES: NavModule[] = [
     label: "الباطن",
     icon: HardHat,
     children: [
-      { id: "subcontractors", label: "مقاولو الباطن", icon: HardHat, view: "subcontractors", flag: "subcontractors", perm: "screen_subcontractors" },
+      { contractingOnly: true, id: "subcontractors", label: "مقاولو الباطن", icon: HardHat, view: "subcontractors", flag: "subcontractors", perm: "screen_subcontractors" },
     ],
   },
   {
@@ -398,7 +398,7 @@ export const NAV_MODULES: NavModule[] = [
       { id: "advances", label: "سلف الموظفين", icon: UsersRound, view: "advances", flag: "custody", perm: "screen_custody" },
       { id: "gateway", label: "بوابة الدفع", icon: CreditCard, view: "gateway", flag: "payment_gateway", perm: "screen_gateway" },
       { id: "other-company", label: "الشركة الأخرى", icon: Building2, view: "other-company", perm: "screen_other_company" },
-      { id: "claims", label: "المطالبات المالية", icon: ReceiptText, view: "claims", perm: "screen_claims" },
+      { contractingOnly: true, id: "claims", label: "المطالبات المالية", icon: ReceiptText, view: "claims", perm: "screen_claims" },
       { id: "invoices", label: "الفواتير", icon: FileStack, view: "invoices", flag: "invoices", perm: "screen_invoices" },
       // R1 — قسم «الإعدادات» داخل وحدة المحاسبة (Odoo per-app settings): مجال
       // «المحاسبة» المنتقل من صفحة الإعدادات (الإعدادات المالية + أساليب الدفع +

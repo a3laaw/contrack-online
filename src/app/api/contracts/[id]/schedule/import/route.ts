@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
@@ -23,6 +24,8 @@ const MAX_BYTES = 30 * 1024 * 1024;
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_contract");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");

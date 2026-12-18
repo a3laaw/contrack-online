@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
@@ -9,6 +10,8 @@ import { authGuard, jsonError, ok } from "@/lib/api-utils";
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const sp = req.nextUrl.searchParams;
   const type = (sp.get("type") || "contract").trim();
   const id = Number(sp.get("id"));

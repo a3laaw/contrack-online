@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET /api/boq-docs/ready — الجاهزة للربط (الجاهزة ذات البنود حصراً) — ب+ج الربط
 // (docs/boq-doc-design.md §9): منتقي «ربط BOQ» بصفحة إنشاء العقد — الصلاحية
 // screen_contracts (إنشاء العقد متاح لغير المدير — والقائمة القائمة adminGuard
@@ -16,6 +17,8 @@ function itemAmount(itemNo: string, amount: number, qty: number, unitPrice: numb
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
 
   const [docs, items] = await Promise.all([
     db.boqDoc.findMany({ where: { status: "ready" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }),

@@ -564,6 +564,7 @@ function AppRoot() {
         <CustomerFilePage
           customerId={customerFileId}
           user={user}
+          perms={perms}
           onBack={() => navigate("customers")}
           onAuthError={onAuthError}
           onNewContract={startNewContractForCustomer}

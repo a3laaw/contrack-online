@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // PATCH  /api/boq-doc-items/[id] — تعديل بند في وثيقة BOQ
 // DELETE /api/boq-doc-items/[id] — حذف بند (الشجرة مشتقة — حذف آخر بند
 //        في قسم يُسقط القسم تلقائياً من العرض)
@@ -11,6 +12,8 @@ type P = { params: Promise<{ id: string }> };
 export async function PATCH(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const itemId = Number(idStr);
   if (!Number.isFinite(itemId)) return jsonError("معرف غير صالح");
@@ -55,6 +58,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
 export async function DELETE(req: NextRequest, { params }: P) {
   const guard = await adminGuard(req);
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const itemId = Number(idStr);
   if (!Number.isFinite(itemId)) return jsonError("معرف غير صالح");

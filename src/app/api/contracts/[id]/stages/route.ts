@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { authGuard, jsonError, ok, parseDay } from "@/lib/api-utils";
@@ -8,6 +9,8 @@ type P = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_contract");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");
@@ -55,6 +58,8 @@ export async function POST(req: NextRequest, { params }: P) {
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");

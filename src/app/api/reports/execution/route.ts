@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { authGuard, ok, featureGuard } from "@/lib/api-utils";
 import { REPORT_FEATURE } from "@/lib/report-features";
@@ -7,6 +8,8 @@ import { reportExecution } from "@/lib/report-server";
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "report_execution");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
 
   // المرحلة 3/ب: بوابة الميزة rep_execution — تعطيلها يوقف التقرير خادميًا (كالمكتبي)
   const fGuard = await featureGuard(REPORT_FEATURE["execution"]!);

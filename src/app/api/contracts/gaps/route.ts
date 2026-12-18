@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest, NextResponse } from "next/server";
 
 import { authGuard, jsonError } from "@/lib/api-utils";
@@ -7,6 +8,8 @@ import { contractGapsReport, fixGapsAll } from "@/lib/contracts-gaps-server";
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "operate");
+  if (entitlement) return entitlement;
   try {
     const rep = await contractGapsReport();
     return NextResponse.json(rep);
@@ -19,6 +22,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const guard = await authGuard(req, "action_edit_contract");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const body = (await req.json().catch(() => ({}))) as {
     mode?: string;
     contractIds?: number[];

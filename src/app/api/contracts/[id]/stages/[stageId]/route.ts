@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, audit, authGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
@@ -31,6 +32,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
       ? await adminGuard(req)
       : await authGuard(req, "action_stage_advance");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
 
   const { id: idStr, stageId: stageIdStr } = await params;
   const contractId = Number(idStr);

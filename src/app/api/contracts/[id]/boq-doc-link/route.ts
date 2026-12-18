@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 // GET /api/contracts/[id]/boq-doc-link — «BOQ المرتبط» + مقارنة الفروق مع الأصل
 // (docs/boq-doc-design.md §9-ج): قراءة حصراً — الربط مشتق من بنود العقد الحاملة
 // للأصل (G9 مشتق لا مخزن)، والمقارنة نواة نقية فوق الأصل الحالي (فروق لاحقية —
@@ -18,6 +19,8 @@ type P = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) return entitlement;
   const { id: idStr } = await params;
   const contractId = Number(idStr);
   if (!Number.isFinite(contractId)) return jsonError("معرف غير صالح");

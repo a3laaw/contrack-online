@@ -1,3 +1,5 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
+import { hasPermission } from "@/lib/auth";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -27,6 +29,20 @@ export async function GET(req: NextRequest) {
   const customerId = Number(req.nextUrl.searchParams.get("customerId") || 0);
 
   const where: Prisma.ContractWhereInput = {};
+  const entitlement = await contractingOperationGuard(guard.user, "history");
+  if (entitlement) {
+    // Existing receipt/maintenance pickers share this list. An inactive Contracting
+    // company gets only its Maintenance-owned types, and only with Maintenance access.
+    if (!guard.user.modules?.includes("maintenance")
+      || !(await hasPermission(guard.user.id, guard.user.role, "screen_maintenance"))) return entitlement;
+    const types = await db.contractType.findMany({ where: { isMaintenance: true }, select: { name: true } });
+    where.contractType = { in: types.map((type) => type.name) };
+  }
+  if (req.nextUrl.searchParams.get("archive") === "1") {
+    if (entitlement) return entitlement;
+    const types = await db.contractType.findMany({ where: { isMaintenance: true }, select: { name: true } });
+    where.contractType = { notIn: types.map((type) => type.name) };
+  }
   if (status) where.status = status;
   if (Number.isFinite(customerId) && customerId > 0) where.customerId = customerId;
 
@@ -123,6 +139,21 @@ export async function POST(req: NextRequest) {
   if ("response" in guard) return guard.response;
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  // Maintenance has always used this shared create handler. When Contracting is
+  // off, admit only the existing simple Maintenance form and a stored Maintenance type.
+  const maintenanceOnly = entitlement != null;
+  if (maintenanceOnly) {
+    if (!guard.user.modules?.includes("maintenance")
+      || !(await hasPermission(guard.user.id, guard.user.role, "screen_maintenance"))) return entitlement;
+    const fields = new Set(["customerId", "contractType", "contractName", "amount", "contractDate", "startDate", "endDate", "description", "notes"]);
+    if (Object.keys(body).some((key) => !fields.has(key))) return entitlement;
+    const maintenanceType = await db.contractType.findFirst({
+      where: { name: String(body.contractType || ""), isMaintenance: true, isSupervision: false },
+      select: { id: true },
+    });
+    if (!maintenanceType) return entitlement;
+  }
 
   const customerId = numOr(body.customerId, 0);
   if (!customerId) return jsonError("العميل مطلوب");
@@ -262,7 +293,7 @@ export async function POST(req: NextRequest) {
   // والاستحقاق = تاريخ العقد + أيام القالب، وربط المرحلة بالاسم (V4.48) بترتيب القالب.
   // قرار المالك 2026-11: شرط الاستحقاق من قالب القوائم المرجعية يتوارث مع كل عقد يُنشأ من النوع.
   let tplRows: { title: string; amount: number; dueDate: string; triggerStageId: number | null; triggerKind: string }[] = [];
-  if (planIn.length === 0) {
+  if (!maintenanceOnly && planIn.length === 0) {
     const type = await db.contractType.findFirst({
       where: { name: contractType },
       include: { paymentTemplates: { orderBy: { payNo: "asc" as const } } },

@@ -1,3 +1,4 @@
+import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { audit, authGuard, jsonError, ok, parseDay } from "@/lib/api-utils";
@@ -9,6 +10,8 @@ type P = { params: Promise<{ id: string; lineId: string }> };
 export async function PATCH(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_payment");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr, lineId: lineIdStr } = await params;
   const subContractId = Number(idStr);
   const lineId = Number(lineIdStr);
@@ -99,6 +102,8 @@ export async function PATCH(req: NextRequest, { params }: P) {
 export async function DELETE(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "action_edit_payment");
   if ("response" in guard) return guard.response;
+  const entitlement = await contractingOperationGuard(guard.user, "write");
+  if (entitlement) return entitlement;
   const { id: idStr, lineId: lineIdStr } = await params;
   const subContractId = Number(idStr);
   const lineId = Number(lineIdStr);
