@@ -73,6 +73,8 @@ interface InvoicesViewProps {
   onAuthError: () => void;
   /** فتح القيد المرتبط في شاشة القيود اليومية (نمط Task 106) */
   onOpenJournal?: (entryNo: string) => void;
+  presetInvoiceId?: number | null;
+  onConsumeInvoicePreset?: () => void;
 }
 
 const STATUS_LABEL: Record<InvoiceStatus, string> = {
@@ -202,7 +204,7 @@ function RetentionBadge({ amount, released }: { amount: number; released?: boole
   );
 }
 
-export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: InvoicesViewProps) {
+export function InvoicesView({ user, onAuthError, perms, onOpenJournal, presetInvoiceId, onConsumeInvoicePreset }: InvoicesViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
@@ -284,6 +286,11 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
 
   // ===== تفاصيل =====
   const [detailId, setDetailId] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (presetInvoiceId == null) return;
+    setDetailId(presetInvoiceId);
+    onConsumeInvoicePreset?.();
+  }, [presetInvoiceId, onConsumeInvoicePreset]);
   const detailQuery = useQuery<InvoiceDetailResponse>({
     queryKey: ["invoice-detail", detailId],
     queryFn: () => apiGet<InvoiceDetailResponse>(`/api/invoices/${detailId}`),

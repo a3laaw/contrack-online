@@ -25,6 +25,14 @@ export async function GET(req: NextRequest, { params }: P) {
   const contract = await db.contract.findFirst({ where: { id: contractId } });
   if (!contract) return jsonError("العقد غير موجود", 404);
 
+  const sp = req.nextUrl.searchParams;
+  const archiveLog = sp.get("archiveLog") === "1";
+  const executionId = archiveLog ? Number(sp.get("executionId") || 0) : 0;
+  const beforeId = archiveLog ? Number(sp.get("beforeId") || 0) : 0;
+  if (![executionId, beforeId].every((n) => Number.isSafeInteger(n) && n >= 0) || (executionId && beforeId)) {
+    return jsonError("معرف سجل التنفيذ غير صالح");
+  }
+
   const [items, addParts, execAgg, docAgg, invoicedAgg, invoices, executions] = await Promise.all([
     db.boqItem.findMany({
       where: { contractId, deleted: false },
@@ -52,9 +60,9 @@ export async function GET(req: NextRequest, { params }: P) {
       select: { total: true, paidAmount: true },
     }),
     db.fieldExecution.findMany({
-      where: { contractId },
-      orderBy: [{ executionDate: "desc" }, { id: "desc" }],
-      take: 15,
+      where: { contractId, ...(executionId ? { id: executionId } : beforeId ? { id: { lt: beforeId } } : {}) },
+      orderBy: archiveLog ? [{ id: "desc" }] : [{ executionDate: "desc" }, { id: "desc" }],
+      take: executionId ? 1 : archiveLog ? 51 : 15,
       include: {
         boqItem: { select: { description: true, unit: true } },
         attachment: { select: { fileName: true } },
@@ -117,7 +125,8 @@ export async function GET(req: NextRequest, { params }: P) {
     items: rows,
     totals: summarizeTakeoff(rows, invoicedAmount, collectedAmount),
     stageQuantum,
-    executions: executions.map((e) => ({
+    ...(archiveLog ? { nextExecutionBeforeId: executions.length > 50 ? executions[49].id : null } : {}),
+    executions: (archiveLog ? executions.slice(0, 50) : executions).map((e) => ({
       id: e.id,
       boqItemId: e.boqItemId,
       description: e.boqItem.description,

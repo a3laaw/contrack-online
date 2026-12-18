@@ -4039,6 +4039,7 @@ function FieldExecutionSection({
     },
     onSuccess: (res: { execution?: ExecutionLogDTO; stageQuantum?: StageQuantumDTO; becameComplete?: boolean }) => {
       qc.invalidateQueries({ queryKey: ["contract", contractId, "takeoff"] });
+      qc.invalidateQueries({ queryKey: ["contract", contractId, "forecast"] });
       // بند NOVA 6: إن كان هذا السجل هو الذي أكمّل مرحلته كمّيًا ⇒ إشعار مميز يربط التنفيذ بالاستحقاق
       if (res.becameComplete) {
         toast({
@@ -4059,6 +4060,7 @@ function FieldExecutionSection({
     mutationFn: (id: number) => apiDelete(`/api/contracts/${contractId}/executions?executionId=${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contract", contractId, "takeoff"] });
+      qc.invalidateQueries({ queryKey: ["contract", contractId, "forecast"] });
       toast({ title: "تم الحذف", description: "أُعيد احتساب عدادات المقايسة من الصفوف" });
       setDeleteRow(null);
     },
@@ -4088,7 +4090,7 @@ function FieldExecutionSection({
                 <Badge variant="outline" className="bg-status-done-bg tabular-nums text-status-done">
                   المنفذ {formatKWD(t.executedAmount)} ({t.progressPct}%)
                 </Badge>
-                <Badge variant="outline" className="tabular-nums">الموثق {formatKWD(t.documentedAmount)}</Badge>
+                <Badge variant="outline" className="tabular-nums" title="التنفيذ الذي وثّقه مهندس الموقع، وليس المستخلصات">الموثق ميدانيًا {formatKWD(t.documentedAmount)}</Badge>
                 <Badge variant="outline" className="tabular-nums">المفوتر {formatKWD(t.invoicedAmount)}</Badge>
               </div>
             )}

@@ -59,6 +59,7 @@ import { CustomerStatementPanel } from "./CustomerStatementPanel";
 import { CustomerPortalLinks } from "./CustomerPortalLinks";
 import { ContractDetailView } from "./ContractDetailView";
 import type {
+  ArchiveSearchTarget,
   CustomerAttachment,
   CustomerFileResponse,
   StatementTarget,
@@ -117,6 +118,8 @@ const EVENT_ICONS: Record<string, string> = {
 
 export interface CustomerFilePageProps {
   customerId: number;
+  archivePreset?: ArchiveSearchTarget | null;
+  onConsumeArchivePreset?: () => void;
   user: User;
   perms?: PermsMap;
   onBack: () => void;
@@ -133,6 +136,8 @@ type PageKey = "overview" | "contracts" | "statement" | "followup";
 
 export function CustomerFilePage({
   customerId,
+  archivePreset,
+  onConsumeArchivePreset,
   user,
   perms,
   onBack,
@@ -160,6 +165,7 @@ export function CustomerFilePage({
   });
 
   const [page, setPage] = React.useState<PageKey>("overview");
+  const [archiveTarget, setArchiveTarget] = React.useState<ArchiveSearchTarget | null>(null);
   // العقد المختار في Master-Detail — مرفوع للصفحة ليعمل النقر من «أهم العقود» (كالمصدر show_contract_detail)
   const [selectedContractId, setSelectedContractId] = React.useState<number | null>(null);
   // ===== تعديل البيانات (صفحة كاملة مكان الملف — بدل نافذة CustomerFormDialog) =====
@@ -175,10 +181,20 @@ export function CustomerFilePage({
   const openContractInFile = React.useCallback(
     (id: number) => {
       setSelectedContractId(id);
+      setArchiveTarget(null);
       switchPage("contracts");
     },
     [switchPage]
   );
+
+  React.useEffect(() => {
+    if (!archivePreset || archivePreset.customerId !== customerId) return;
+    setEditPage(false);
+    setSelectedContractId(archivePreset.contractId);
+    setArchiveTarget(archivePreset);
+    switchPage("contracts");
+    onConsumeArchivePreset?.();
+  }, [archivePreset, customerId, onConsumeArchivePreset, switchPage]);
 
   // ===== Esc = رجوع (كالمصدر keyPressEvent — مستمع عند فتح الصفحة) =====
   // داخل حوار/قائمة منسدلة يخصّها Esc هي فقط ولا يُرجع للخلف (كالمصدر:
@@ -315,13 +331,15 @@ export function CustomerFilePage({
             <Button variant="outline" className="h-9 gap-1.5" onClick={() => window.open(`/api/customer-file/${customerId}/print`, "_blank")} title="طباعة كل المستندات">
               🖨 طباعة
             </Button>
-            <Button variant="outline" className="h-9 gap-1.5" onClick={() => setEditPage(true)} title="تعديل البيانات">
-              <Pencil className="size-4" />
-              تعديل
-            </Button>
-            <Button variant="outline" className="h-9 gap-1.5" onClick={openWhatsapp} disabled={!(customer.phone || "").trim()} title="إرسال ملخص الحساب واتساب">
-              💬 واتساب
-            </Button>
+            {!(canOpenArchive && page === "contracts") && <>
+              <Button variant="outline" className="h-9 gap-1.5" onClick={() => setEditPage(true)} title="تعديل البيانات">
+                <Pencil className="size-4" />
+                تعديل
+              </Button>
+              <Button variant="outline" className="h-9 gap-1.5" onClick={openWhatsapp} disabled={!(customer.phone || "").trim()} title="إرسال ملخص الحساب واتساب">
+                💬 واتساب
+              </Button>
+            </>}
             <Dropdown
               align="end"
               triggerLabel="المزيد من إجراءات العميل"
@@ -606,7 +624,7 @@ export function CustomerFilePage({
         )}
 
         {canOpenArchive && <TabsContent value="contracts" className="mt-3">
-          <ContractingArchive customerId={customerId} contracts={contracts} selected={selectedContractId} onSelect={setSelectedContractId}
+          <ContractingArchive customerId={customerId} contracts={contracts} selected={selectedContractId} target={archiveTarget} onSelect={(id) => { setSelectedContractId(id); setArchiveTarget(null); }}
             canSub={permAllows(perms, "screen_subcontractors", manager)} canStatement={permAllows(perms, "screen_statement", manager)}
             onOpenStatement={onOpenStatement} />
         </TabsContent>}

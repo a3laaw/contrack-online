@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, apiGet } from "./api";
-import type { SearchGroup, SearchItem } from "./contrack-types";
+import type { ArchiveSearchTarget, SearchGroup, SearchItem } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { contractingEnabledPerms } from "./nav-perms";
 import type { User } from "./contrack-types";
@@ -28,6 +28,8 @@ interface SearchDialogProps {
   onOpenChange: (open: boolean) => void;
   onNavigate: (view: "dashboard" | "customers" | "contracts" | "vouchers" | "subcontractors" | "reports" | "statement" | "followup") => void;
   onOpenContract: (contractId: number) => void;
+  onOpenInvoice: (invoiceId: number) => void;
+  onOpenArchive: (target: ArchiveSearchTarget) => void;
   /** عميل ⇒ فتح تفاصيله داخل شاشة العملاء */
   onOpenCustomerDetail: (customerId: number) => void;
   /** سند ⇒ شاشة السندات مع فلتر البحث */
@@ -47,8 +49,12 @@ function itemTarget(
   type: string,
   item: SearchItem,
   q: string,
-  act: Pick<SearchDialogProps, "onNavigate" | "onOpenContract" | "onOpenCustomerDetail" | "onOpenVouchersWithQ">
+  act: Pick<SearchDialogProps, "onNavigate" | "onOpenContract" | "onOpenInvoice" | "onOpenArchive" | "onOpenCustomerDetail" | "onOpenVouchersWithQ">
 ): void {
+  if (item.archiveTarget) {
+    act.onOpenArchive(item.archiveTarget);
+    return;
+  }
   switch (type) {
     case "customer":
       act.onOpenCustomerDetail(item.id);
@@ -63,8 +69,7 @@ function itemTarget(
       act.onNavigate("subcontractors");
       break;
     case "invoice":
-      if (item.contractId != null) act.onOpenContract(item.contractId);
-      else act.onOpenVouchersWithQ(item.title);
+      act.onOpenInvoice(item.id);
       break;
     case "claim":
       if (item.contractId != null) act.onOpenContract(item.contractId);
@@ -77,6 +82,7 @@ function itemTarget(
 export function SearchDialog(props: SearchDialogProps) {
   // بند الدفعة 2 — وصف نطاق البحث على الموديولات (الخادم يبحث كل البيانات القائمة لا قرارًا بإخفائها)
   const contractingOn = contractingEnabledPerms(props.user?.modules);
+  const archiveOn = props.user?.contractingArchive === true;
   const { open, onOpenChange } = props;
 
   const [q, setQ] = React.useState("");
@@ -109,7 +115,7 @@ export function SearchDialog(props: SearchDialogProps) {
   }, [onOpenChange]);
 
   const searchQuery = useQuery<{ groups: SearchGroup[] }>({
-    queryKey: ["search", props.user?.companyId ?? null, contractingOn, dq],
+    queryKey: ["search", props.user?.companyId ?? null, props.user?.id ?? null, contractingOn, archiveOn, dq],
     queryFn: () => apiGet<{ groups: SearchGroup[] }>(`/api/search?q=${encodeURIComponent(dq)}&limit=8`),
     enabled: open && dq.length >= 2,
     staleTime: 10_000,
@@ -123,13 +129,16 @@ export function SearchDialog(props: SearchDialogProps) {
   }, [searchQuery.error]);
 
   const groups: SearchGroup[] = (searchQuery.data?.groups ?? []).filter((group) =>
-    contractingOn || !["contract", "subcontractor", "claim"].includes(group.type),
+    group.type.startsWith("archive-") ? archiveOn && !contractingOn :
+      contractingOn || !["contract", "subcontractor", "claim"].includes(group.type),
   );
   const firstItem = groups.find((g) => g.items.length > 0);
   const total = groups.reduce((s, g) => s + g.items.length, 0);
 
   const onInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && firstItem) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && dq === q.trim() && firstItem) {
+      e.preventDefault();
+      e.stopPropagation();
       itemTarget(firstItem.type, firstItem.items[0], dq, props);
       onOpenChange(false);
     }
@@ -144,7 +153,7 @@ export function SearchDialog(props: SearchDialogProps) {
             بحث شامل
           </DialogTitle>
           <DialogDescription className="text-xs">
-            {contractingOn ? "عملاء، عقود، سندات، مقاولون، فواتير، مطالبات — حرفان على الأقل" : "عملاء، سندات، فواتير — حرفان على الأقل"}
+            {contractingOn ? "عملاء، عقود، سندات، مقاولون، فواتير، مطالبات — حرفان على الأقل" : archiveOn ? "عملاء، سندات، فواتير وسجل المقاولات حسب الصلاحية — حرفان على الأقل" : "عملاء، سندات، فواتير — حرفان على الأقل"}
           </DialogDescription>
         </DialogHeader>
 

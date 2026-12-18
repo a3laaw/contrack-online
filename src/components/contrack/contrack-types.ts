@@ -1555,6 +1555,7 @@ export interface TakeoffResponse {
   totals: TakeoffTotalsDTO;
   stageQuantum?: StageQuantumDTO[];
   executions: ExecutionLogDTO[];
+  nextExecutionBeforeId?: number | null;
 }
 
 // ==================== الأحداث ====================
@@ -1950,11 +1951,17 @@ export interface FollowupResponse {
 
 // ==================== البحث الشامل ====================
 
+export type ArchiveSearchTarget = { customerId: number; contractId: number } & (
+  { kind: "contract" } | { kind: "boq" | "execution" | "claim"; id: number }
+  | { kind: "certificate"; id: number; subContractId: number }
+);
+
 export interface SearchItem {
   id: number;
   title: string;
   subtitle?: string;
   contractId?: number;
+  archiveTarget?: ArchiveSearchTarget;
 }
 
 export interface SearchGroup {

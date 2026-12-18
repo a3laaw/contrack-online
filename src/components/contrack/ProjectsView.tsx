@@ -558,6 +558,7 @@ function DailyRow({
       toast.success("حُذف سجل التنفيذ — العدادات تحدثت لحظيًا");
       qc.invalidateQueries({ queryKey: ["projects-daily", contractId, date] });
       qc.invalidateQueries({ queryKey: ["contract", contractId, "takeoff"] });
+      qc.invalidateQueries({ queryKey: ["contract", contractId, "forecast"] });
       qc.invalidateQueries({ queryKey: ["projects-hub"] });
     },
     onError: (e) => {
@@ -694,6 +695,7 @@ function QuickEntry({
       reset();
       qc.invalidateQueries({ queryKey: ["projects-daily", contractId, date] });
       qc.invalidateQueries({ queryKey: ["contract", contractId, "takeoff"] });
+      qc.invalidateQueries({ queryKey: ["contract", contractId, "forecast"] });
       qc.invalidateQueries({ queryKey: ["projects-hub"] });
     },
     onError: (e) => {

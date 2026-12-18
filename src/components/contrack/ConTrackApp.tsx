@@ -16,12 +16,12 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { apiGet, apiPost, setStoredToken, clearStoredToken, ApiError, SUBSCRIPTION_EXPIRED_EVENT } from "./api";
-import type { StatementTarget, User, ViewName, ProjectsSection } from "./contrack-types";
+import type { ArchiveSearchTarget, StatementTarget, User, ViewName, ProjectsSection } from "./contrack-types";
 import { isManagerRole } from "./contrack-types";
 import type { NavChild } from "./nav-structure";
 import { NAV_MODULES } from "./nav-structure";
 import { LEGACY_SECTION_TO_DOMAIN, type SettingsDomainId } from "./settings/settings-catalog";
-import { NAVIGATE_DENIED_MSG, canOpenView, isChildVisible, permAllows, type PermsMap } from "./nav-perms";
+import { NAVIGATE_DENIED_MSG, canOpenView, contractingEnabledPerms, isChildVisible, permAllows, type PermsMap } from "./nav-perms";
 import { useToast } from "@/hooks/use-toast";
 import { DueItemsView } from "./DueItemsView";
 import { FeatureFlagsProvider } from "./FeatureFlagsProvider";
@@ -140,6 +140,10 @@ function AppRoot() {
   // ===== حالات الشاشات الجديدة (المهمة 10-b) =====
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [statementTarget, setStatementTarget] = React.useState<StatementTarget | null>(null);
+  const [archivePreset, setArchivePreset] = React.useState<ArchiveSearchTarget | null>(null);
+  const clearArchivePreset = React.useCallback(() => setArchivePreset(null), []);
+  const [invoicePresetId, setInvoicePresetId] = React.useState<number | null>(null);
+  const clearInvoicePreset = React.useCallback(() => setInvoicePresetId(null), []);
   const [vouchersPresetQ, setVouchersPresetQ] = React.useState<string | null>(null);
   // (جولة 9 — R9-b) فتح سندات الصرف بلا عقد (5xxx) من رابط تقرير الربحية
   const [vouchersPresetUnlinked, setVouchersPresetUnlinked] = React.useState(false);
@@ -359,13 +363,18 @@ function AppRoot() {
     (v: ViewName) => {
       if (!canOpenView(v, { isAdmin: manager, isDeveloper: user?.role === "developer", permOn })) {
         toast({ title: NAVIGATE_DENIED_MSG });
-        return;
+        return false;
       }
       setView(v);
       if (v !== "contract") setContractId(null);
-      if (v !== "customer-file") setCustomerFileId(null);
+      if (v !== "customer-file") {
+        setCustomerFileId(null);
+        clearArchivePreset();
+      }
+      if (v !== "invoices") clearInvoicePreset();
+      return true;
     },
-    [manager, permOn, toast, user?.role]
+    [clearArchivePreset, clearInvoicePreset, manager, permOn, toast, user?.role]
   );
 
   const openContract = React.useCallback(
@@ -428,6 +437,23 @@ function AppRoot() {
     },
     [navigate]
   );
+
+  const openInvoice = React.useCallback((id: number) => {
+    if (navigate("invoices")) setInvoicePresetId(id);
+  }, [navigate]);
+
+  const openArchive = React.useCallback((target: ArchiveSearchTarget) => {
+    const archiveOn = user?.contractingArchive === true && !contractingEnabledPerms(user.modules);
+    if (!archiveOn || (!manager && (!permOn("screen_contracts") ||
+      (target.kind === "certificate" && !permOn("screen_subcontractors"))))) {
+      toast({ title: NAVIGATE_DENIED_MSG });
+      return;
+    }
+    if (navigate("customer-file")) {
+      setCustomerFileId(target.customerId);
+      setArchivePreset(target);
+    }
+  }, [navigate, user, manager, permOn, toast]);
 
   // Task 106 — فتح قيد مرتبط بسند في القيود اليومية بالبحث برقمه
   const openJournalWithQ = React.useCallback(
@@ -562,7 +588,10 @@ function AppRoot() {
       )}
       {view === "customer-file" && customerFileId !== null && (
         <CustomerFilePage
+          key={customerFileId}
           customerId={customerFileId}
+          archivePreset={archivePreset}
+          onConsumeArchivePreset={clearArchivePreset}
           user={user}
           perms={perms}
           onBack={() => navigate("customers")}
@@ -632,7 +661,7 @@ function AppRoot() {
       )}
       {view === "custody" && <CustodyView user={user} onAuthError={onAuthError} />}
       {view === "advances" && <AdvancesView user={user} onAuthError={onAuthError} />}
-      {view === "invoices" && <InvoicesView user={user} onAuthError={onAuthError} perms={perms} onOpenJournal={openJournalWithQ} />}
+      {view === "invoices" && <InvoicesView user={user} onAuthError={onAuthError} perms={perms} onOpenJournal={openJournalWithQ} presetInvoiceId={invoicePresetId} onConsumeInvoicePreset={clearInvoicePreset} />}
       {view === "gateway" && <GatewayView user={user} onAuthError={onAuthError} />}
       {view === "other-company" && <OtherCompanyView user={user} onAuthError={onAuthError} />}
       {view === "chart-of-accounts" && <ChartOfAccountsView user={user} onAuthError={onAuthError} perms={perms} />}
@@ -778,6 +807,8 @@ function AppRoot() {
         onOpenChange={setSearchOpen}
         onNavigate={navigate}
         onOpenContract={openContract}
+        onOpenArchive={openArchive}
+        onOpenInvoice={openInvoice}
         onOpenCustomerDetail={openCustomerDetail}
         user={user}
         onOpenVouchersWithQ={openVouchersWithQ}

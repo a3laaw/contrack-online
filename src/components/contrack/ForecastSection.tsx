@@ -294,6 +294,7 @@ export function ForecastSection({ contractId }: { contractId: number }) {
             </div>
 
             {/* ④ جدول البنود — الرؤيتان لكل بند (سطح المكتب) */}
+            <p className="text-[11px] text-muted-foreground">الميداني من سجلات التنفيذ، والموثق ميدانيًا منها ما وثّقه مهندس الموقع. الرسمي من المستخلصات المعتمدة المرتبطة ببند الكميات.</p>
             <div className="hidden md:block">
               <p className="mb-1.5 text-xs font-bold">الرؤيتان لكل بند</p>
               <div className="max-h-96 overflow-y-auto rounded-lg border">
@@ -303,7 +304,7 @@ export function ForecastSection({ contractId }: { contractId: number }) {
                       <TableHead className="sticky top-0 bg-card">البند</TableHead>
                       <TableHead className="sticky top-0 bg-card text-center">التعاقدي</TableHead>
                       <TableHead className="sticky top-0 bg-card text-center">الميداني</TableHead>
-                      <TableHead className="sticky top-0 bg-card text-center">الموثق</TableHead>
+                      <TableHead className="sticky top-0 bg-card text-center">موثق ميدانيًا</TableHead>
                       <TableHead className="sticky top-0 bg-card text-center">الرسمي</TableHead>
                       <TableHead className="sticky top-0 bg-card text-center">الفجوة</TableHead>
                       <TableHead className="sticky top-0 bg-card text-end">قيمة الفجوة</TableHead>
@@ -364,7 +365,7 @@ export function ForecastSection({ contractId }: { contractId: number }) {
                       <div className="font-bold tabular-nums" dir="ltr">{r.fieldQty}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-muted-foreground">موثق</div>
+                      <div className="text-[10px] text-muted-foreground">موثق ميدانيًا</div>
                       <div className="tabular-nums" dir="ltr">{r.documentedQty}</div>
                     </div>
                     <div>
