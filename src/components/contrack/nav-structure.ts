@@ -444,6 +444,7 @@ export const NAV_MODULES: NavModule[] = [
         icon: r.icon,
         view: "reports" as ViewName,
         report: r.key,
+        contractingOnly: r.contractingOnly,
         // المرحلة 3/ب: مفتاح الميزة rep_* لكل تقرير (كالشجرة المكتبية)، والأساس «reports»
         flag: r.flag ?? "reports",
         perm: REPORT_PERM[r.key],

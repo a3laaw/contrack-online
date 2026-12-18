@@ -42,6 +42,7 @@ interface ReportsHomeViewProps {
 
 export function ReportsHomeView({ user, perms, onOpenReport, onOpenView }: ReportsHomeViewProps) {
   const manager = isManagerRole(user.role);
+  const contractingOn = user.modules == null || user.modules.includes("contracting");
   const permOn = React.useCallback((k: string) => permAllows(perms, k, manager), [perms, manager]);
   const { enabled: flagOn } = useFeatureFlags();
 
@@ -59,12 +60,17 @@ export function ReportsHomeView({ user, perms, onOpenReport, onOpenView }: Repor
       REPORT_CATEGORIES.map((cat) => {
         // باب الصلاحية نفسه الذي يبني به nav-structure بنود القائمة الجانبية (REPORT_PERM)
         const reports = reportsByCategory(cat.id, flagOn).filter(
-          (r) => !REPORT_PERM[r.key] || permOn(REPORT_PERM[r.key])
+          (r) => (!REPORT_PERM[r.key] || permOn(REPORT_PERM[r.key]))
+            && (!r.contractingOnly || contractingOn || user.contractingArchive === true)
         );
-        const links = screenLinksByCategory(cat.id, permOn);
+        const links = screenLinksByCategory(cat.id, permOn).map((link) =>
+          !contractingOn && link.view === "statement"
+            ? { ...link, desc: "كشف حركة العميل بالطباعة والتصدير" }
+            : link,
+        );
         return { cat, reports, links, total: reports.length + links.length };
       }).filter((s) => s.total > 0),
-    [flagOn, permOn]
+    [flagOn, permOn, contractingOn, user.contractingArchive]
   );
 
   const filtered = React.useMemo(
@@ -161,7 +167,7 @@ export function ReportsHomeView({ user, perms, onOpenReport, onOpenView }: Repor
                       </span>
                       {/* عمود العنوان والوصف — العنوان يسمح بسطرين بدل القص بـ«…» (قرار المالك) */}
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="line-clamp-2 text-sm font-bold">{r.label}</span>
+                        <span className="line-clamp-2 text-sm font-bold">{r.label}{r.contractingOnly && !contractingOn ? " · سجل سابق" : ""}</span>
                         <span className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
                           {r.desc}
                         </span>

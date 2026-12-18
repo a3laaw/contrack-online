@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, apiPost } from "./api";
 import { errMessage, isManagerRole } from "./contrack-types";
+import { contractingEnabledPerms } from "./nav-perms";
 import { SearchableSelect } from "./SearchableSelect";
 import { round3 } from "@/lib/format";
 import type {
@@ -105,6 +106,10 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  // Preserve the existing entitled Maintenance / explicit contract receipt workflows.
+  const showReceiptContract = contractingEnabledPerms(user.modules)
+    || user.modules?.includes("maintenance") === true
+    || user.contractingArchive === true || Boolean(preset?.contractId);
 
   const [vtype, setVtype] = React.useState<VoucherType>(preset?.vtype ?? mode ?? "receipt");
   const [payKind, setPayKind] = React.useState<PayKind>(preset?.subMode ? "subcontract" : "expense");
@@ -178,13 +183,13 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   const contractsQuery = useQuery<ContractsResponse>({
     queryKey: ["contracts", "", ""],
     queryFn: () => apiGet<ContractsResponse>("/api/contracts"),
-    enabled: vtype === "receipt" || (vtype === "payment" && payKind === "subcontract") || (vtype === "payment" && payKind === "expense"),
+    enabled: (vtype === "receipt" && showReceiptContract) || (vtype === "payment" && payKind === "subcontract") || (vtype === "payment" && payKind === "expense"),
   });
 
   const custContractsQuery = useQuery<CustomerDetailResponse>({
     queryKey: ["customer", customerId],
     queryFn: () => apiGet<CustomerDetailResponse>(`/api/customers/${customerId}`),
-    enabled: vtype === "receipt" && customerId !== "none",
+    enabled: vtype === "receipt" && showReceiptContract && customerId !== "none",
   });
 
   // عقود العميل لسند الصرف ← باطن (تصفية «عقد العميل» حسب العميل المختار)
@@ -277,7 +282,7 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
   const payLinkQuery = useQuery<PaymentLinkResponse>({
     queryKey: ["payment-link", "receipt", contractIdNum],
     queryFn: () => apiGet<PaymentLinkResponse>(`/api/payment-link?contractId=${contractIdNum}&kind=receipt`),
-    enabled: vtype === "receipt" && contractIdNum !== null,
+    enabled: vtype === "receipt" && showReceiptContract && contractIdNum !== null,
     retry: false,
   });
   const payLines: PayLinkLine[] = payLinkQuery.data?.lines ?? [];
@@ -367,8 +372,8 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
       if (customerId !== "none") base.partyId = Number(customerId);
       base.partyType = customerId !== "none" ? "customer" : null;
       base.party = customerId !== "none" ? customersQuery.data?.customers.find((c) => String(c.id) === customerId)?.name : "";
-      if (contractIdNum) base.contractId = contractIdNum;
-      base.links = links
+      if (showReceiptContract && contractIdNum) base.contractId = contractIdNum;
+      base.links = (showReceiptContract ? links : [])
         .map((l) => {
           const line = eligibleLines.find((x) => x.id === l.lineId);
           const a = Number(l.amount || 0) > 0 ? Number(l.amount) : Math.min(Number(amount || 0), line?.room ?? line?.remaining ?? 0);
@@ -563,7 +568,7 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                       loading={customersQuery.isLoading}
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  {showReceiptContract && <div className="space-y-1.5">
                     <Label>العقد</Label>
                     <SearchableSelect
                       value={contractId}
@@ -577,15 +582,15 @@ export function VoucherPage({ user, onAuthError, mode, editing, preset, onSaved,
                       searchPlaceholder="ابحث برقم/اسم العقد…"
                       emptyText="لا نتائج مطابقة"
                     />
-                  </div>
+                  </div>}
                 </div>
-                {customerId !== "none" && custContractsQuery.isLoading && (
+                {showReceiptContract && customerId !== "none" && custContractsQuery.isLoading && (
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Loader2 className="size-3 animate-spin" /> جارٍ تحميل عقود العميل…
                   </p>
                 )}
 
-                {contractIdNum !== null && (
+                {showReceiptContract && contractIdNum !== null && (
                   <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold">الربط بالدفعات</span>

@@ -425,6 +425,7 @@ export interface User {
   homeCompanyId?: number | null;
   /** خطة الأنشطة — أكواد الموديولات الفعّالة للشركة: null/غياب = الكل (مطور أو جلسة قديمة) */
   modules?: string[] | null;
+  contractingArchive?: boolean;
 }
 
 // ==================== العملاء ====================

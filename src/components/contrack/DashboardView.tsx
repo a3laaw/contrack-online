@@ -361,7 +361,7 @@ export function DashboardView({
                     <ActivityRowItem
                       key={`v-${it.row.kind}-${it.row.when}-${idx}`}
                       row={it.row}
-                      onOpenContract={onOpenContract}
+                      onOpenContract={contractingOn ? onOpenContract : undefined}
                       onOpenCustomerFile={onOpenCustomerFile}
                     />
                   )
@@ -504,20 +504,20 @@ function ActivityRowItem({
   onOpenCustomerFile,
 }: {
   row: DashboardActivityRow;
-  onOpenContract: (id: number) => void;
+  onOpenContract?: (id: number) => void;
   onOpenCustomerFile: (id: number) => void;
 }) {
   const color = row.sign > 0 ? ACTIVITY_HEX.in : row.sign < 0 ? ACTIVITY_HEX.out : ACTIVITY_HEX.neutral;
   const open = () => {
-    if (row.contractId) onOpenContract(row.contractId);
+    if (row.contractId && onOpenContract) onOpenContract(row.contractId);
     else if (row.customerId) onOpenCustomerFile(row.customerId);
   };
   return (
     <li
       className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 transition-colors hover:bg-muted/60"
       onClick={open}
-      role="button"
-      tabIndex={0}
+      role={(row.contractId && onOpenContract) || row.customerId ? "button" : undefined}
+      tabIndex={(row.contractId && onOpenContract) || row.customerId ? 0 : undefined}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") open();
       }}

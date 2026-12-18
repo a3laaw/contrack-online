@@ -109,7 +109,7 @@ export function SearchDialog(props: SearchDialogProps) {
   }, [onOpenChange]);
 
   const searchQuery = useQuery<{ groups: SearchGroup[] }>({
-    queryKey: ["search", dq],
+    queryKey: ["search", props.user?.companyId ?? null, contractingOn, dq],
     queryFn: () => apiGet<{ groups: SearchGroup[] }>(`/api/search?q=${encodeURIComponent(dq)}&limit=8`),
     enabled: open && dq.length >= 2,
     staleTime: 10_000,
@@ -122,7 +122,9 @@ export function SearchDialog(props: SearchDialogProps) {
     }
   }, [searchQuery.error]);
 
-  const groups: SearchGroup[] = searchQuery.data?.groups ?? [];
+  const groups: SearchGroup[] = (searchQuery.data?.groups ?? []).filter((group) =>
+    contractingOn || !["contract", "subcontractor", "claim"].includes(group.type),
+  );
   const firstItem = groups.find((g) => g.items.length > 0);
   const total = groups.reduce((s, g) => s + g.items.length, 0);
 
@@ -142,7 +144,7 @@ export function SearchDialog(props: SearchDialogProps) {
             بحث شامل
           </DialogTitle>
           <DialogDescription className="text-xs">
-            {contractingOn ? "عملاء، عقود، سندات، مقاولون، فواتير، مطالبات — حرفان على الأقل" : "عملاء، سندات، فواتير، مطالبات، حسابات — حرفان على الأقل"}
+            {contractingOn ? "عملاء، عقود، سندات، مقاولون، فواتير، مطالبات — حرفان على الأقل" : "عملاء، سندات، فواتير — حرفان على الأقل"}
           </DialogDescription>
         </DialogHeader>
 
@@ -150,7 +152,7 @@ export function SearchDialog(props: SearchDialogProps) {
           <Input
             autoFocus
             className="h-10"
-            placeholder="ابحث… (مثال: CON-0001 أو اسم عميل أو RV-0012)"
+            placeholder={contractingOn ? "ابحث… (مثال: CON-0001 أو اسم عميل أو RV-0012)" : "ابحث باسم عميل أو رقم فاتورة أو سند…"}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onInputKeyDown}

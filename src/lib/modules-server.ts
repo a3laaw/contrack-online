@@ -32,6 +32,16 @@ export async function enabledModuleCodes(
   return [CORE_MODULE_CODE, ...codes];
 }
 
+/** Used by report entry points only. A disabled row distinguishes an archive from a never-enabled company. */
+export async function hasContractingArchive(companyId: number, enabled: string[] | null | undefined): Promise<boolean> {
+  if (companyId <= 0 || enabled == null || enabled.includes("contracting")) return false;
+  const row = await sysDb.companyModule.findUnique({
+    where: { companyId_code: { companyId, code: "contracting" } },
+    select: { status: true },
+  });
+  return row?.status === "disabled";
+}
+
 /** ضمان قسم افتراضي لموديول شركة (idempotent) — «قسم <اسم النشاط>» */
 export async function ensureModuleDivision(companyId: number, code: string): Promise<void> {
   const def = moduleByCode(code);

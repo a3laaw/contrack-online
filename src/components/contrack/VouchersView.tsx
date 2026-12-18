@@ -583,7 +583,7 @@ export function VoucherDetailBody({
     { label: "الطرف", value: v.partyName || v.party || (v.partyType === "partner" ? "شريك" : "—") },
     { label: "الطريقة", value: v.method || "—" },
     { label: "الحساب", value: v.account || v.accountSnapshot || "—" },
-    { label: "العقد", value: v.contractNumber || "—" },
+    ...(v.vtype !== "receipt" || v.contractNumber ? [{ label: "العقد", value: v.contractNumber || "—" }] : []),
     { label: "البيان", value: v.description || "—" },
     ...(v.advanceAmount ? [{ label: "دفعة مقدمة (فائض)", value: formatKWD(v.advanceAmount) }] : []),
     ...(v.receiptGroupRef ? [{ label: "مرجع المجموعة", value: v.receiptGroupRef }] : []),

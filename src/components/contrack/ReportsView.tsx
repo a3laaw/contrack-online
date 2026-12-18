@@ -37,6 +37,9 @@ import { ApiError, apiGet, getStoredToken } from "./api";
 import type { ReportCellValue, ReportResponse, User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import { fetchBlobDownload } from "@/lib/download-blob";
+import { REPORT_PERM } from "./nav-structure";
+import { permAllows, type PermsMap } from "./nav-perms";
+import { isManagerRole } from "./contrack-types";
 import { REPORTS, reportCategory, visibleReports } from "./reports-list";
 import { useFeatureFlags } from "./FeatureFlagsProvider";
 import { formatKWD } from "@/lib/format";
@@ -45,6 +48,7 @@ import { CashflowChart } from "./CashflowChart";
 
 interface ReportsViewProps {
   user: User;
+  perms?: PermsMap;
   onAuthError: () => void;
   /** التقرير المحدد — محكوم من الأعلى ليشاركه بند القائمة الجانبية الرسمية */
   selected: string;
@@ -106,18 +110,24 @@ async function downloadCsv(report: string, params: Record<string, string>, title
   URL.revokeObjectURL(url);
 }
 
-export function ReportsView({ user: _user, onAuthError, selected, onOpenUnlinkedVouchers }: ReportsViewProps) {
+export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinkedVouchers }: ReportsViewProps) {
   const { toast } = useToast();
   // المرحلة 3/ب: التقارير المرئية حسب مزاياها rep_* (المنسدلة والافتراضي — والقائمة الرسمية تخفي من nav)
   const { enabled: flagOn } = useFeatureFlags();
-  const visReports = React.useMemo(() => visibleReports(flagOn), [flagOn]);
+  const contractingOn = user.modules == null || user.modules.includes("contracting");
+  const manager = isManagerRole(user.role);
+  const visReports = React.useMemo(() => visibleReports(flagOn).filter((r) =>
+    (!r.contractingOnly || contractingOn || user.contractingArchive === true)
+    && (!REPORT_PERM[r.key] || permAllows(perms, REPORT_PERM[r.key], manager)),
+  ), [flagOn, contractingOn, user.contractingArchive, perms, manager]);
 
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [option, setOption] = React.useState("");
   const [exporting, setExporting] = React.useState(false);
 
-  const def = REPORTS.find((r) => r.key === selected) ?? visReports[0] ?? REPORTS[0];
+  const allowed = visReports.find((r) => r.key === selected) ?? visReports.find((r) => !r.contractingOnly);
+  const def = allowed ?? REPORTS[0];
 
   // إعادة ضبط الفلاتر عند تبديل التقرير
   React.useEffect(() => {
@@ -143,6 +153,7 @@ export function ReportsView({ user: _user, onAuthError, selected, onOpenUnlinked
   const reportQuery = useQuery<ReportResponse>({
     queryKey: ["report", def.key, qs],
     queryFn: () => apiGet<ReportResponse>(`/api/reports/${def.key}${qs ? `?${qs}` : ""}`),
+    enabled: Boolean(allowed),
   });
 
   React.useEffect(() => {
@@ -191,6 +202,7 @@ export function ReportsView({ user: _user, onAuthError, selected, onOpenUnlinked
     }
   };
 
+  if (!allowed) return <p className="p-4 text-sm text-muted-foreground">لا توجد تقارير متاحة لهذا الحساب.</p>;
   return (
     <div className="space-y-4">
       {/* الترويسة */}
@@ -215,7 +227,7 @@ export function ReportsView({ user: _user, onAuthError, selected, onOpenUnlinked
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <def.icon className="size-4 shrink-0 text-primary-ink" />
-                  <h2 className="text-sm font-bold">{data?.title || def.label}</h2>
+                  <h2 className="text-sm font-bold">{data?.title || def.label}{def.contractingOnly && !contractingOn ? " · سجل سابق" : ""}</h2>
                   <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal text-muted-foreground">
                     {reportCategory(def.category).label}
                   </Badge>

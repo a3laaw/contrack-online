@@ -98,6 +98,7 @@ export interface ReportDef {
   desc: string;
   /** تصنيف المركز — يجمع التقارير المتشابهة في مجموعة واحدة */
   category: ReportCategoryId;
+  contractingOnly?: boolean;
   period?: boolean; // from/to
   selectParam?: string; // اسم باراميتر القائمة المنسدلة
   selectLabel?: string;
@@ -131,6 +132,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     key: "stage-dues",
+    contractingOnly: true,
     label: "مستحقات المراحل",
     icon: Layers,
     desc: "المستحق لكل مرحلة بحالاتها الصارمة",
@@ -155,6 +157,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     key: "contracts",
+    contractingOnly: true,
     label: "تقارير العقود",
     icon: FileText,
     desc: "نظرة شاملة وربحية وانتهاء",
@@ -173,6 +176,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     key: "execution",
+    contractingOnly: true,
     label: "مراحل التنفيذ",
     icon: Gauge,
     desc: "الإشغال الزمني للمراحل الجارية",
@@ -191,6 +195,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     key: "supervision-delays",
+    contractingOnly: true,
     label: "تأخير الإشراف",
     icon: Timer,
     desc: "شهور وأيام وأموال التأخير الإشرافي",
@@ -205,6 +210,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     key: "subcontractors",
+    contractingOnly: true,
     label: "المقاولون",
     icon: HardHat,
     desc: "تقرير مقاولي الباطن الشامل بالدفعات",

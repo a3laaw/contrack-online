@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { authGuard, normalizeArabic, ok } from "@/lib/api-utils";
+import { authGuard, contractingInactiveForCompany, normalizeArabic, ok } from "@/lib/api-utils";
+import { hasPermission } from "@/lib/auth";
 import { VOUCHER_TYPE_LABELS } from "@/lib/voucher-server";
 import { r3 } from "@/lib/contrack-core";
 
@@ -27,6 +28,12 @@ export async function GET(req: NextRequest) {
   const nq = normalizeArabic(q);
   // البحث يعمل للاستعلام ≥ حرفين (كالمصدر search_service)
   if (nq.length < 2) return ok({ groups: [], query: q });
+  const { user } = guard;
+  const contracting = !contractingInactiveForCompany(user);
+  const [showContracts, showSubcontractors] = contracting ? await Promise.all([
+    hasPermission(user.id, user.role, "screen_contracts"),
+    hasPermission(user.id, user.role, "screen_subcontractors"),
+  ]) : [false, false];
 
   const hit = (...fields: (string | null | undefined)[]): boolean =>
     fields.some((f) => f && normalizeArabic(f).includes(nq));
@@ -47,7 +54,7 @@ export async function GET(req: NextRequest) {
     }));
 
   // 2) العقود: number/name/description + اسم/هاتف/كود العميل (المبلغ = القيمة الأصلية + ملاحق معتمدة)
-  const contracts = (
+  const contracts = !showContracts ? [] : (
     await db.contract.findMany({
       select: {
         id: true, contractNumber: true, contractName: true, description: true, amount: true,
@@ -92,7 +99,7 @@ export async function GET(req: NextRequest) {
     }));
 
   // 4) المقاولون: name/code/phone/activity
-  const subs = (await db.subcontractor.findMany({
+  const subs = !showSubcontractors ? [] : (await db.subcontractor.findMany({
     select: { id: true, name: true, subCode: true, phone: true, activity: true },
     orderBy: { id: "asc" },
     take: 5000,
@@ -127,7 +134,7 @@ export async function GET(req: NextRequest) {
     }));
 
   // 6) المطالبات: number/title (+ رقم العقد)
-  const claims = (
+  const claims = !showContracts ? [] : (
     await db.claim.findMany({
       select: {
         id: true, claimNumber: true, title: true, amount: true, status: true,

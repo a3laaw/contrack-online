@@ -698,7 +698,7 @@ function AppRoot() {
         />
       )}
       {view === "reports" && (
-        <ReportsView user={user} onAuthError={onAuthError} selected={reportsKey} onSelect={setReportsKey} onOpenUnlinkedVouchers={openVouchersUnlinked} />
+        <ReportsView user={user} perms={perms} onAuthError={onAuthError} selected={reportsKey} onSelect={setReportsKey} onOpenUnlinkedVouchers={openVouchersUnlinked} />
       )}
       {view === "statement" && (
         <StatementView

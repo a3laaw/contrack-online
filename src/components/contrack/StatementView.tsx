@@ -404,9 +404,9 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-10 text-center">
             <ScrollText className="size-8 text-muted-foreground/40" />
-            <p className="text-sm font-medium">اختر عميلًا أو مقاولًا لعرض كشف الحساب</p>
+            <p className="text-sm font-medium">{contractingOn ? "اختر عميلًا أو مقاولًا لعرض كشف الحساب" : "اختر عميلًا لعرض كشف الحساب"}</p>
             <p className="text-xs text-muted-foreground">
-              كشف العقد يعمل دائمًا، وكشف العميل الشامل يجمع كل عقوده بأقسام مع مجموع لكل عقد.
+              {contractingOn ? "كشف العميل الشامل يجمع الحركات مع مجموع لكل عقد." : "يعرض كشف العميل حركاته وأرصدته في الفترة المختارة."}
             </p>
           </CardContent>
         </Card>
@@ -495,15 +495,15 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
             />
             {selectedCustomerName && (
               <p className="text-xs text-muted-foreground">
-                الكشف الشامل للعميل: <span className="font-medium text-foreground">{selectedCustomerName}</span> —{" "}
-                {customerStatementQuery.data?.contractsCount ?? 0} عقد
+                الكشف الشامل للعميل: <span className="font-medium text-foreground">{selectedCustomerName}</span>
+                {(contractingOn || (customerStatementQuery.data?.contractsCount ?? 0) > 0) && <> · {customerStatementQuery.data?.contractsCount ?? 0} عقد</>}
               </p>
             )}
             <StatementTable
               rows={customerRows}
               totals={customerStatementQuery.data?.totals ?? null}
               loading={customerStatementQuery.isLoading}
-              emptyMessage="لا عقود أو حركات لهذا العميل في هذه الفترة"
+              emptyMessage="لا حركات لهذا العميل في هذه الفترة"
             />
           </div>
         )
