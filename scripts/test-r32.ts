@@ -174,8 +174,8 @@ async function main() {
   check("ب8أ", "«كشف حساب عميل — شامل» تُنسخ وتُبحث كما هي حرفيًا (مسافات طبيعية)", full1, `found=${full1}`);
   const revRaw = pdfTxt.match(/عكس سند قبض[^\n]{0,40}/)?.[0] ?? "";
   check("ب8ب", "«عكس سند قبض + رقم السند الأصلي» كما هي حرفيًا في نص PDF", !!revRaw && /\d/.test(revRaw), `match=${revRaw.slice(0, 60)}`);
-  const scopeRaw = pdfTxt.includes("كل العقود");
-  check("ب8ج", "«كل العقود» كما هي حرفيًا في PDF", scopeRaw, `found=${scopeRaw}`);
+  const scopeRaw = pdfTxt.includes("حركات العميل الخدمية");
+  check("ب8ج", "«حركات العميل الخدمية» كما هي حرفيًا في PDF", scopeRaw, `found=${scopeRaw}`);
 
   const saveName = await req("PUT", "/api/settings", { token: hdr.token, body: { companyName: "اسم معروض محفوظ للاختبار" } });
   info("بند3-حفظ", `حفظ اسم معروض: status=${saveName.status}`);

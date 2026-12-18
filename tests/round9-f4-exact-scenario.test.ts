@@ -134,6 +134,8 @@ const RECEIPT_ADVANCE = { id: 920, contractId: 70, voucherNumber: "RV-920", vdat
 
 function makeRound9Db() {
   return {
+    companySetting: { findMany: async () => [] },
+    account: { findMany: async () => [] },
     customer: {
       findUnique: async () => ({ id: 5, customerCode: "C-005", name: "عميل الجولة 9", phone: "", email: "", governorate: "", area: "", block: "", plot: "", address: "", notes: "", folderPath: "" }),
     },
