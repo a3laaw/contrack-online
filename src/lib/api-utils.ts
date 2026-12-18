@@ -75,6 +75,18 @@ export async function moduleGuard(
   return jsonError(`نشاط «${label || code}» غير مفعّل لهذه الشركة — التفعيل من لوحة المطور`, 403);
 }
 
+/** حالة المقاولات من جلسة الخادم التي تقرأ موديولات الشركة في كل طلب. */
+export function contractingInactiveForCompany(user: SessionUser): boolean {
+  return user.companyId > 0 && user.modules?.includes("contracting") !== true;
+}
+
+/** لا تغيّر مستندًا مرتبطًا بعقد بعد إيقاف النشاط. ضوابط القراءة تبقى مستقلة. */
+export function contractHistoryWriteGuard(user: SessionUser, contractId: number | null): NextResponse | null {
+  return contractId != null && contractingInactiveForCompany(user)
+    ? forbidden("المقاولات غير مفعّلة لهذه الشركة. المستندات السابقة متاحة للقراءة فقط حسب الصلاحية.")
+    : null;
+}
+
 /**
  * حارس المزايا (المرحلة 3/أ) — مطابقة المكتبي feature_service.enabled:
  * يعيد 403 برسالة عربية إن كانت الميزة معطّلة فعليًا (مع اعتمادياتها requires)

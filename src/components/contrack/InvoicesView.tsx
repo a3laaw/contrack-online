@@ -369,8 +369,10 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
   const detail = detailQuery.data;
   const dInv = detail?.invoice;
 
+  const isReadOnlyContractInvoice = (inv: { contractId?: number | null }) => !contractingOn && inv.contractId != null;
   const renderRowActions = (inv: InvoiceRow) => (
     <div className="flex flex-wrap items-center justify-end gap-1">
+      {isReadOnlyContractInvoice(inv) && <span className="text-xs text-muted-foreground">للقراءة فقط</span>}
       <Button
         variant="ghost"
         size="sm"
@@ -391,7 +393,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
         <Printer className="size-3.5" />
         طباعة
       </Button>
-      {inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
+      {!isReadOnlyContractInvoice(inv) && inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
         <Button
           variant="outline"
           size="sm"
@@ -403,7 +405,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           تعديل
         </Button>
       )}
-      {inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
+      {!isReadOnlyContractInvoice(inv) && inv.status !== "void" && inv.state === INV_STATE_DRAFT && (
         <Button
           variant="outline"
           size="sm"
@@ -416,7 +418,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           تقديم
         </Button>
       )}
-      {inv.status !== "void" && inv.state === "مقدم" && (
+      {!isReadOnlyContractInvoice(inv) && inv.status !== "void" && inv.state === "مقدم" && (
         <Button
           variant="outline"
           size="sm"
@@ -429,7 +431,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal }: Invoic
           اعتماد
         </Button>
       )}
-      {canCancel && inv.status !== "void" && (
+      {canCancel && !isReadOnlyContractInvoice(inv) && inv.status !== "void" && (
         <Button
           variant="outline"
           size="sm"

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { adminGuard, audit, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
+import { adminGuard, audit, contractHistoryWriteGuard, jsonError, ok, parseDay, todayStr } from "@/lib/api-utils";
 import { r3 } from "@/lib/contrack-core";
 import { canReleaseRetention } from "@/lib/phase-a-core";
 import { canInvoiceReleaseRetention } from "@/lib/invoice-state-core";
@@ -52,6 +52,8 @@ export async function POST(req: NextRequest, { params }: P) {
           },
         });
         if (!inv) throw new Error("الفاتورة غير موجودة");
+        const historical = contractHistoryWriteGuard(guard.user, inv.contractId);
+        if (historical) return { historical };
 
         // ز2 — الإفراج عن المحتجزات على المعتمد حصرًا (docs/boq-state-timeline-design.md §3:
         // «لا إفراج محتجزات إلا على state=معتمد») — المحتجز لقطة اعتماد لا لقطة إعداد
@@ -145,6 +147,7 @@ export async function POST(req: NextRequest, { params }: P) {
       },
       { timeout: 30_000, maxWait: 10_000 }
     );
+    if (result.historical) return result.historical;
     return ok({ released: true, ...result });
   } catch (e) {
     const split = splitWriteError("retention-release", e);

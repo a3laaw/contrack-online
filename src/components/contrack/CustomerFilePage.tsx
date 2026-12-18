@@ -545,6 +545,7 @@ export function CustomerFilePage({
                 customer={customer}
                 contracts={contracts}
                 manager={manager}
+                readOnly={!contractingOn}
                 attachmentsQuery={attachmentsQuery}
                 onAuthError={onAuthError}
                 onSaved={() => {
@@ -654,6 +655,7 @@ function DocsCard({
   customer,
   contracts,
   manager,
+  readOnly,
   attachmentsQuery,
   onAuthError,
   onSaved,
@@ -663,6 +665,7 @@ function DocsCard({
   customer: CustomerFileResponse["customer"];
   contracts: { id: number; contractNumber: string; name: string }[];
   manager: boolean;
+  readOnly: boolean;
   attachmentsQuery: { data?: { attachments: CustomerAttachment[] }; isLoading: boolean };
   onAuthError: () => void;
   onSaved: () => void;
@@ -687,10 +690,10 @@ function DocsCard({
     <Card id="customer-docs-card">
       <CardContent className="p-4">
         <h3 className="text-sm font-bold">نماذج ومرفقات العميل</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">اختيار نموذج وإرفاق ملفات على عقود العميل.</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{readOnly ? "مرفقات العقود السابقة للقراءة والتنزيل فقط." : "اختيار نموذج وإرفاق ملفات على عقود العميل."}</p>
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Button
+          {!readOnly && <Button
             size="sm"
             className="h-9 gap-1.5"
             disabled={contracts.length === 0}
@@ -699,7 +702,7 @@ function DocsCard({
           >
             <Plus className="size-4" />
             إضافة مرفق
-          </Button>
+          </Button>}
           <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => setListOpen((v) => !v)} aria-expanded={listOpen}>
             <FolderOpen className="size-4" />
             {listOpen ? "إخفاء المرفقات" : "فتح مجلد المرفقات"}
@@ -739,7 +742,7 @@ function DocsCard({
                       >
                         <Download className="size-4" />
                       </Button>
-                      {manager && (
+                      {manager && !readOnly && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -759,14 +762,14 @@ function DocsCard({
           </div>
         )}
 
-        <AddAttachmentDialog
+        {!readOnly && <AddAttachmentDialog
           open={addOpen}
           onOpenChange={setAddOpen}
           customerId={customerId}
           contracts={contracts}
           onAuthError={onAuthError}
           onSaved={onSaved}
-        />
+        />}
       </CardContent>
     </Card>
   );

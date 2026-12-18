@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { db } from "@/lib/db";
-import { audit, authGuard, jsonError, ok } from "@/lib/api-utils";
+import { audit, authGuard, contractHistoryWriteGuard, contractingInactiveForCompany, forbidden, jsonError, ok } from "@/lib/api-utils";
+import { hasPermission } from "@/lib/auth";
 import { nowStamp } from "@/lib/visits-server";
 
 /** مجلد التخزين الفعلي للمرفقات (كالمصدر: data/attachments/C<contract>_<stamp>_<name>) */
@@ -41,6 +42,15 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const id = Number(sp.get("id")) || 0;
   const contractId = Number(sp.get("contractId")) || 0;
+  const customerId = Number(sp.get("customerId")) || 0;
+  if (contractingInactiveForCompany(guard.user)) {
+    const { id: userId, role } = guard.user;
+    const canReadCustomer = await hasPermission(userId, role, "screen_customers");
+    const canRead = id || !customerId
+      ? canReadCustomer || await hasPermission(userId, role, "screen_contracts")
+      : canReadCustomer;
+    if (!canRead) return forbidden();
+  }
 
   // ===== تنزيل ملف بالمعرف =====
   if (id) {
@@ -65,7 +75,6 @@ export async function GET(req: NextRequest) {
   }
 
   // ===== قائمة مرفقات كل عقود عميل (ملف العميل) — customerId =====
-  const customerId = Number(sp.get("customerId")) || 0;
   if (customerId) {
     const customer = await db.customer.findUnique({ where: { id: customerId } });
     if (!customer) return jsonError("العميل غير موجود", 404);
@@ -140,6 +149,8 @@ export async function POST(req: NextRequest) {
 
   const contractId = Number(body.contractId) || 0;
   if (!contractId) return jsonError("العقد مطلوب للمرفق");
+  const historical = contractHistoryWriteGuard(guard.user, contractId);
+  if (historical) return historical;
   const contract = await db.contract.findUnique({ where: { id: contractId } });
   if (!contract) return jsonError("العقد غير موجود", 404);
 
@@ -209,9 +220,10 @@ export async function DELETE(req: NextRequest) {
 
   const id = Number(req.nextUrl.searchParams.get("id")) || 0;
   if (!id) return jsonError("معرف المرفق مطلوب");
-
   const row = await db.contractAttachment.findUnique({ where: { id } });
   if (!row) return jsonError("المرفق غير موجود", 404);
+  const historical = contractHistoryWriteGuard(guard.user, row.contractId);
+  if (historical) return historical;
 
   // حذف الملف الفعلي (كالمصدر extras_service.py:198–211)
   try {
