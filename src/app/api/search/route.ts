@@ -30,16 +30,21 @@ export async function GET(req: NextRequest) {
   if (nq.length < 2) return ok({ groups: [], query: q });
   const { user } = guard;
   const contracting = !contractingInactiveForCompany(user);
-  const [showContracts, showSubcontractors] = contracting ? await Promise.all([
-    hasPermission(user.id, user.role, "screen_contracts"),
-    hasPermission(user.id, user.role, "screen_subcontractors"),
-  ]) : [false, false];
+  const mayOpen = (permission: string) => hasPermission(user.id, user.role, permission);
+  // Authorization for summaries follows the selected destination, before any data query.
+  const [showCustomers, showVouchers, showInvoices, showContracts, showSubcontractors] = await Promise.all([
+    mayOpen("screen_customers"),
+    mayOpen("screen_vouchers"),
+    mayOpen("screen_invoices"),
+    contracting && mayOpen("screen_contracts"),
+    contracting && mayOpen("screen_subcontractors"),
+  ]);
 
   const hit = (...fields: (string | null | undefined)[]): boolean =>
     fields.some((f) => f && normalizeArabic(f).includes(nq));
 
   // 1) العملاء: name/phone/code (+ بريد/عنوان كالمصدر)
-  const customers = (await db.customer.findMany({
+  const customers = !showCustomers ? [] : (await db.customer.findMany({
     select: { id: true, name: true, customerCode: true, phone: true, email: true, address: true },
     orderBy: { id: "asc" },
     take: 5000,
@@ -78,7 +83,7 @@ export async function GET(req: NextRequest) {
     });
 
   // 3) السندات: number/party/description (+ حسابات وأرقام العقود)
-  const vouchers = (
+  const vouchers = !showVouchers ? [] : (
     await db.voucher.findMany({
       select: {
         id: true, voucherNumber: true, vtype: true, party: true, description: true, amount: true, account: true,
@@ -114,7 +119,7 @@ export async function GET(req: NextRequest) {
     }));
 
   // 5) الفواتير: number/description + بيانات العميل
-  const invoices = (
+  const invoices = !showInvoices ? [] : (
     await db.invoice.findMany({
       select: {
         id: true, invoiceNumber: true, description: true, total: true, status: true,
