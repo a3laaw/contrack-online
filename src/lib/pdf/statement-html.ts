@@ -35,6 +35,7 @@ export interface StatementPdfRow {
   balance: number;
   kind: string; // opening | move | invoice_info | subtotal | total
   contractNumber?: string;
+  contractId?: number | null;
 }
 
 export interface StatementPdfCustomer {
@@ -294,16 +295,19 @@ export function buildCustomerStatementHtml(data: CustomerStatementHtmlData, opts
   const cur = opts.currency;
   const title = "كشف حساب عميل — شامل";
 
-  const scope = data.contractNumber
-    ? `العقد: ${data.contractNumber}`
-    : `كل العقود (${data.contractsCount})`;
+  const hasContract = Boolean(data.contractNumber) || data.contractsCount > 0
+    || data.rows.some((row) => (row.contractId ?? 0) > 0);
+  const scope = !hasContract
+    ? "حركات العميل الخدمية"
+    : data.contractNumber ? `العقد: ${data.contractNumber}` : `كل العقود (${data.contractsCount})`;
   const period = data.dateFrom || data.dateTo
     ? `الفترة: ${data.dateFrom || "…"} ← ${data.dateTo || "…"}`
     : "الفترة: الكل";
 
   const scopeLine = `<p class="card-line3">النطاق: ${esc(scope)}  |  ${esc(period)}</p>`;
 
-  const cols = [20, 24, 38, 24, 24, 24, 22]; // mm — التاريخ | العقد | البيان | المرجع | مدين | دائن | الرصيد
+  // In a service-only statement, move the contract column's width to the description.
+  const cols = hasContract ? [20, 24, 38, 24, 24, 24, 22] : [20, 62, 24, 24, 24, 22];
   const colgroup = cols.map((w) => `<col style="width:${w}mm">`).join("");
 
   const bodyRows = data.rows
@@ -315,7 +319,7 @@ export function buildCustomerStatementHtml(data: CustomerStatementHtmlData, opts
       return (
         `<tr${cls}>` +
         `<td>${esc(r.date)}</td>` +
-        `<td>${esc(contractCell)}</td>` +
+        (hasContract ? `<td>${esc(contractCell)}</td>` : "") +
         `<td class="desc${shade ? " bold" : ""}">${esc(r.desc)}</td>` +
         `<td>${esc(r.ref)}</td>` +
         moneyCell(r.debit, "money") +
@@ -342,7 +346,7 @@ ${customerCard(data, [scopeLine])}
 <table>
   <colgroup>${colgroup}</colgroup>
   <thead>
-    <tr><th>التاريخ</th><th>العقد</th><th>البيان</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
+    <tr><th>التاريخ</th>${hasContract ? "<th>العقد</th>" : ""}<th>البيان</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
   </thead>
   <tbody>
       ${bodyRows}

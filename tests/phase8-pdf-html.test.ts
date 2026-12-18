@@ -183,6 +183,24 @@ describe("buildCustomerStatementHtml — الكشف الشامل", () => {
     expect(half).toContain("الفترة: 2026-01-01 ← …");
   });
 
+  test("كشف الخدمة بلا عقود: النطاق خدمي ولا عمود عقد، مع بقاء الأرقام والمرجع", () => {
+    const data = {
+      ...CUSTOMER_DATA,
+      contractsCount: 0,
+      rows: [{ date: "2026-12-18", ref: "RV-0001", desc: "قبض خدمة", debit: 0, credit: 40, balance: 60, kind: "move", contractId: 0, contractNumber: "خدمات" }],
+      totals: { debit: 100, credit: 40, remaining: 60, opening: 0 },
+    };
+    const service = buildCustomerStatementHtml(data, OPTS);
+    expect(service).toContain("النطاق: حركات العميل الخدمية");
+    expect(service).not.toContain("<th>العقد</th>");
+    expect(service).not.toContain("كل العقود (0)");
+    expect(service).toContain("RV-0001");
+    expect(service).toContain("60.000 د.ك");
+    const history = buildCustomerStatementHtml({ ...data, rows: [{ ...data.rows[0], contractId: 9, contractNumber: "CON-0009" }] }, OPTS);
+    expect(history).toContain("<th>العقد</th>");
+    expect(history).toContain("CON-0009");
+  });
+
   test("النطاق بعقد محدد: «العقد: CON-0012»", () => {
     const scoped = buildCustomerStatementHtml({ ...CUSTOMER_DATA, contractNumber: "CON-0012" }, OPTS);
     expect(scoped).toContain("النطاق: العقد: CON-0012");
