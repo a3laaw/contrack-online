@@ -6,6 +6,7 @@ import { getSettingsRow, intOr } from "@/lib/contrack-server";
 import { INVOICE_STATUS_LABELS } from "@/lib/invoice-server";
 import { buildInvoiceHtml, type InvoiceHtmlOpts, type InvoicePdfData } from "@/lib/pdf/invoice-html";
 import { selectInvoiceTrial } from "@/lib/pdf/invoice-trial";
+import { getInvoiceTrialScope } from "@/lib/pdf/invoice-trial-server";
 import { buildInvoiceTrialDocument, R3A_PAGE_FOOTER } from "@/lib/pdf/invoice-trial-document";
 import { renderHtmlToPdf } from "@/lib/pdf/render-pdf";
 
@@ -94,13 +95,7 @@ export async function GET(req: NextRequest, { params }: P) {
     primary: hexColor(s.invoice_primary ?? s.invoicePrimary),
     accent: hexColor(s.invoice_accent ?? s.invoiceAccent),
   };
-  const trial = selectInvoiceTrial(req.nextUrl.searchParams, inv, guard.user.companyId, {
-    nodeEnv: process.env.NODE_ENV,
-    vercel: process.env.VERCEL,
-    vercelEnv: process.env.VERCEL_ENV,
-    companyId: process.env.R3A_TRIAL_COMPANY_ID,
-    databaseUrl: process.env.DATABASE_URL,
-  });
+  const trial = selectInvoiceTrial(req.nextUrl.searchParams, inv, getInvoiceTrialScope(guard.user.companyId));
   // No stored images, request-provided images, or fallback to another company's branding.
   const html = trial ? buildInvoiceTrialDocument(inv.id, data, opts, trial) : buildInvoiceHtml(data, opts);
   if (trial?.mode === "preview") {

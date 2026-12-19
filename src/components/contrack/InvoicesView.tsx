@@ -395,7 +395,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal, presetIn
         variant="ghost"
         size="sm"
         className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-        onClick={() => window.open(invoicePrintHref(inv.id, inv.invoiceNumber), "_blank", "noopener")}
+        onClick={() => window.open(invoicePrintHref(inv.id, inv.r3aTrialPreview), "_blank", "noopener")}
         aria-label={`طباعة الفاتورة ${inv.invoiceNumber}`}
       >
         <Printer className="size-3.5" />

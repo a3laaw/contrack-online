@@ -2,35 +2,43 @@ import { describe, expect, test } from "bun:test";
 import sharp from "sharp";
 import { validateBrandingImage } from "@/lib/pdf/branding-assets";
 import { buildInvoiceTrialDocument } from "@/lib/pdf/invoice-trial-document";
-import { invoicePrintHref, selectInvoiceTrial } from "@/lib/pdf/invoice-trial";
+import { invoicePrintHref, isInvoiceTrialEligible, resolveInvoiceTrialScope, selectInvoiceTrial } from "@/lib/pdf/invoice-trial";
 
-const fixture = { companyId: 5, invoiceNumber: "EX-001", legacy: false };
-const env = { nodeEnv: "development", companyId: "5", databaseUrl: "postgresql://demo@127.0.0.1:54573/contrack_r3a_trial" };
+const fixture = { id: 15, companyId: 5, invoiceNumber: "EX-001", legacy: false };
+const env = { nodeEnv: "development", companyId: "5", invoiceId: "15", databaseUrl: "postgresql://demo@127.0.0.1:54573/contrack_r3a_trial" };
+const scope = resolveInvoiceTrialScope(5, env);
 const query = (url: string) => new URL(url, "http://127.0.0.1").searchParams;
-const optIn = query(invoicePrintHref(15, fixture.invoiceNumber));
+const optIn = query(invoicePrintHref(fixture.id, isInvoiceTrialEligible(fixture, scope)));
 
 describe("isolated R3A print wiring", () => {
-  test("the invoice-list print link opts in one trial invoice, defaults to Arabic and allows English PDF", () => {
-    expect(invoicePrintHref(15, fixture.invoiceNumber)).toBe("/api/invoices/15/pdf?r3a=preview");
-    expect(selectInvoiceTrial(optIn, fixture, 5, env)).toEqual({ mode: "preview", lang: "ar" });
-    expect(selectInvoiceTrial(new URLSearchParams("r3a=pdf&lang=en"), fixture, 5, env)).toEqual({ mode: "pdf", lang: "en" });
+  test("the invoice-list flag selects only the seeded invoice, defaults to Arabic and allows English PDF", () => {
+    expect(isInvoiceTrialEligible(fixture, scope)).toBe(true);
+    expect(invoicePrintHref(fixture.id, true)).toBe("/api/invoices/15/pdf?r3a=preview");
+    expect(selectInvoiceTrial(optIn, fixture, scope)).toEqual({ mode: "preview", lang: "ar" });
+    expect(selectInvoiceTrial(new URLSearchParams("r3a=pdf&lang=en"), fixture, scope)).toEqual({ mode: "pdf", lang: "en" });
+  });
+  test("same number with a different invoice ID never receives the preview, including an explicit preview request", () => {
+    const otherId = { ...fixture, id: 19 };
+    expect(isInvoiceTrialEligible(otherId, scope)).toBe(false);
+    expect(invoicePrintHref(otherId.id, isInvoiceTrialEligible(otherId, scope))).toBe("/api/invoices/19/pdf");
+    expect(selectInvoiceTrial(optIn, otherId, scope)).toBeNull();
   });
   test("ordinary invoice, archived copy, and direct/POS printing use legacy", () => {
-    const older = { ...fixture, invoiceNumber: "INV-0001" };
-    expect(invoicePrintHref(14, older.invoiceNumber)).toBe("/api/invoices/14/pdf");
-    expect(selectInvoiceTrial(optIn, older, 5, env)).toBeNull();
-    expect(selectInvoiceTrial(optIn, { ...fixture, legacy: true }, 5, env)).toBeNull();
-    expect(selectInvoiceTrial(query("/api/invoices/15/pdf"), fixture, 5, env)).toBeNull();
+    expect(invoicePrintHref(14)).toBe("/api/invoices/14/pdf");
+    expect(selectInvoiceTrial(optIn, { ...fixture, invoiceNumber: "INV-0001" }, scope)).toBeNull();
+    expect(selectInvoiceTrial(optIn, { ...fixture, legacy: true }, scope)).toBeNull();
+    expect(selectInvoiceTrial(query("/api/invoices/15/pdf"), fixture, scope)).toBeNull();
   });
-  test("the trial stays off in hosted environments, other databases, and other companies", () => {
+  test("trial stays off outside development, other databases, other companies and without a configured invoice ID", () => {
     for (const override of [
       { nodeEnv: "production" }, { vercel: "1" }, { vercelEnv: "preview" }, { companyId: undefined },
+      { invoiceId: undefined }, { invoiceId: "0" }, { invoiceId: "15.2" },
       { databaseUrl: "postgres://demo@db.example/contrack_r3a_trial" },
       { databaseUrl: "postgres://demo@127.0.0.1/other_db" },
       { databaseUrl: "postgres://demo@127.0.0.1/contrack_r3a_trial?host=db.example" },
-    ]) expect(selectInvoiceTrial(optIn, fixture, 5, { ...env, ...override })).toBeNull();
-    expect(selectInvoiceTrial(optIn, fixture, 6, env)).toBeNull();
-    expect(selectInvoiceTrial(optIn, { ...fixture, companyId: 6 }, 5, env)).toBeNull();
+    ]) expect(resolveInvoiceTrialScope(5, { ...env, ...override })).toBeNull();
+    expect(resolveInvoiceTrialScope(6, env)).toBeNull();
+    expect(isInvoiceTrialEligible({ ...fixture, companyId: 6 }, scope)).toBe(false);
   });
 });
 

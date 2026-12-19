@@ -2214,6 +2214,8 @@ export interface InvoiceRow {
   id: number;
   invoiceNo: number;
   invoiceNumber: string;
+  /** Authenticated invoice-list response: eligible for the isolated local R3A trial. */
+  r3aTrialPreview?: boolean;
   customerId: number;
   customerName: string;
   contractId: number | null;

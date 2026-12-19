@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { audit, authGuard, contractHistoryReadOnly, jsonError, moduleGuard, nextNumber, ok, parseDay } from "@/lib/api-utils";
 import { needsMaintenanceInvoiceOwner } from "@/lib/invoice-module-server";
 import { isReadOnlyUser } from "@/lib/auth";
+import { isInvoiceTrialEligible } from "@/lib/pdf/invoice-trial";
+import { getInvoiceTrialScope } from "@/lib/pdf/invoice-trial-server";
 import { EPS, r3 } from "@/lib/contrack-core";
 import { intOr, loadContractCore } from "@/lib/contrack-server";
 import { computeNetDue, computeRemainingNow, validateRetentionRate } from "@/lib/phase-a-core";
@@ -39,8 +41,8 @@ export async function GET(req: NextRequest) {
   const contractId = intOr(sp.get("contractId"), 0);
   if (sp.get("view") === "contract-capacity") {
     if (contractId <= 0) return jsonError("معرف العقد غير صالح");
-    const module = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
-    if (module) return module;
+    const moduleResponse = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
+    if (moduleResponse) return moduleResponse;
     const core = await loadContractCore(contractId);
     if (!core) return jsonError("العقد غير موجود", 404);
     const current = r3(core.current);
@@ -83,6 +85,7 @@ export async function GET(req: NextRequest) {
   });
 
   const nq = q.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  const trialScope = getInvoiceTrialScope(guard.user.companyId);
   const invoices = rows
     .filter((r) => {
       if (!nq) return true;
@@ -102,6 +105,7 @@ export async function GET(req: NextRequest) {
         id: r.id,
         invoiceNo: r.invoiceNo,
         invoiceNumber: r.invoiceNumber,
+        ...(isInvoiceTrialEligible(r, trialScope) ? { r3aTrialPreview: true } : {}),
         customerId: r.customerId,
         customerName: r.customer.name,
         contractId: r.contractId,
@@ -165,8 +169,8 @@ export async function POST(req: NextRequest) {
   const customerId = intOr(body.customerId, 0);
   const contractId = intOr(body.contractId, 0) || null;
   if (contractId) {
-    const module = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
-    if (module) return module;
+    const moduleResponse = await moduleGuard(guard.user.companyId, "contracting", "المقاولات");
+    if (moduleResponse) return moduleResponse;
   }
   // جسر الإنجاز إلى الفوترة (docs/revisions-ipc-design.md §2.4) — ربط اختياري بدفعة خطة السداد
   const paymentId = intOr(body.paymentId, 0) || null;
