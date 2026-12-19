@@ -46,6 +46,10 @@ async function inspect(tx: Prisma.TransactionClient, actor: SessionUser, draft: 
     where: { companyId_id: { companyId: company.id, id: draft.roleId } },
   }) : null;
   if (draft.roleId && !current) throw new PilotError(404, "الدور التجريبي غير موجود في شركتك");
+  if (current && draft.expectedRevision !== current.revision) throw new PilotError(409, "تغيّر إصدار الدور منذ فتح المسودة. لم تتغير مسودتك. قارنها بالإصدار الأحدث قبل بدء تعديل جديد.");
+  if (current && await tx.permissionPilotCrmAccount.count({ where: { companyId: company.id, roleId: current.id } })) {
+    throw new PilotError(409, "الدور مرتبط بحساب الاختبار. لا يُعدل قبل مراجعة أثر التعيين.");
+  }
   const collision = await tx.permissionPilotRole.findUnique({ where: { companyId_nameKey: { companyId: company.id, nameKey } }, select: { id: true } });
   if (collision && collision.id !== current?.id) throw new PilotError(409, "اسم الدور مستخدم في هذه الشركة");
   const old = current ? await tx.permissionPilotVersion.findUniqueOrThrow({ where: { companyId_roleId_revision: { companyId: company.id, roleId: current.id, revision: current.revision } } }) : null;

@@ -7,9 +7,10 @@ import type { Grant } from "./permissions-v4-policy";
 const grantSchema = z.strictObject({ entity: z.string().max(60), operation: z.enum(OPERATIONS), scope: z.enum(SCOPES), field: z.string().max(60).optional() });
 export const roleDraftSchema = z.strictObject({
   roleId: z.string().uuid().optional(),
+  expectedRevision: z.number().int().min(1).max(2147483647).optional(),
   name: z.string().trim().min(1).max(80).refine(value => !/[\p{Cc}\p{Cf}]/u.test(value)),
   grants: z.array(grantSchema).max(300),
-});
+}).refine(draft => Boolean(draft.roleId) === (draft.expectedRevision !== undefined), { message: "يلزم إصدار البداية عند تعديل دور موجود" });
 export type RoleDraft = z.infer<typeof roleDraftSchema>;
 
 export function normalizeRoleName(value: string): string {

@@ -156,7 +156,7 @@ function ComparisonBody({ data, filter, refresh, updating }: { data: ComparisonD
             {result.delta.length > 0 ? <ul className="mt-2 space-y-2 text-xs">{result.delta.map(item => <li key={`${item.entity}:${item.operation}`}>
               <span className="font-semibold">{OPERATION_LABELS[item.operation]} {V4_CATALOG[item.entity].label}</span> · {DELTA_LABELS[item.outcome]}<br />
               <span className="text-muted-foreground">الحالي: {item.outcome === "unresolved" && !item.before.length ? "غير محسوم" : item.before.map(scope => SCOPE_LABELS[scope]).join("، ") || "بلا وصول"}. المقترح: {item.after.map(scope => SCOPE_LABELS[scope]).join("، ") || "بلا منحة"}.</span><br />
-              <span className="text-muted-foreground">{item.detail}{item.explicitDeny ? " · منع صريح قائم" : item.source === "override" ? " · تخصيص صريح" : item.source === "default" ? " · افتراضي الدور" : ""}</span>
+              <span className="text-muted-foreground"><bdi>{item.detail}</bdi>{item.explicitDeny ? " · منع صريح قائم، لا يُستبدل تلقائياً" : item.source === "override" ? " · تخصيص صريح" : item.source === "default" ? " · افتراضي الدور" : ""}{item.reviewGeneration === null ? " · جيل مراجعة منح الكتابة غير معلوم" : item.reviewGeneration !== undefined ? ` · جيل مراجعة المنحة: ${item.reviewGeneration}` : ""}</span>
             </li>)}</ul> : <p className="text-xs text-muted-foreground">لم يُثبت أثر على مسار محدد.</p>}
           </div>
           <div><h4 className="font-medium">تخصيص قائم أو غير محسوم</h4><LegacyList grants={result.unverified} /></div>

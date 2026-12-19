@@ -16,7 +16,7 @@ export type PolicyCatalog = Readonly<Record<string, EntityDefinition>>;
 export type CompanyPolicy = { companyId: number; active: boolean; modules: Readonly<Record<BundleModule, ModuleState>>; contractingReview?: number };
 export type Member = { id: number; companyId: number; active: boolean; branchIds?: readonly number[]; projectIds?: readonly number[] };
 export type RecordContext = { companyId: number; ownerId?: number; assignedUserIds?: readonly number[]; branchId?: number; projectId?: number };
-export type Decision = { allowed: boolean; reason: "company" | "inactive" | "archive" | "contracting-review" | "unsupported" | "ungranted" | "scope" | "field" | "allowed"; sources: Omit<Source, "grants">[] };
+export type Decision = { allowed: boolean; reason: "company" | "inactive" | "archive" | "contracting-review" | "unsupported" | "legacy-deny" | "ungranted" | "scope" | "field" | "allowed"; sources: Omit<Source, "grants">[] };
 
 const reading = new Set<Operation>(["read", "print", "export"]);
 
@@ -41,8 +41,10 @@ function withinScope(scope: Scope, member: Member, record: RecordContext): boole
 export function authorizeOperation(input: {
   catalog: PolicyCatalog; policy: CompanyPolicy; member: Member; record: RecordContext;
   entity: string; operation: Operation; fields?: readonly string[]; sources: readonly Source[];
+  /** Compatibility only: restrictions mapped from verified legacy denials, never new role entries. */
+  compatibilityDenials?: readonly Pick<Grant, "entity" | "operation" | "field">[];
 }): Decision {
-  const { catalog, policy, member, record, entity, operation, fields = [], sources } = input;
+  const { catalog, policy, member, record, entity, operation, fields = [], sources, compatibilityDenials = [] } = input;
   const deny = (reason: Decision["reason"]): Decision => ({ allowed: false, reason, sources: [] });
   if (!member.active || !policy.active || policy.companyId <= 0 || member.companyId !== policy.companyId || record.companyId !== policy.companyId) return deny("company");
   const definition = Object.hasOwn(catalog, entity) ? catalog[entity] : undefined;
@@ -51,6 +53,7 @@ export function authorizeOperation(input: {
   if (state === "archive" && definition.module === "contracting" && !reading.has(operation)) return deny("archive");
   if (state !== "core" && state !== "active" && !(state === "archive" && definition.module === "contracting")) return deny("inactive");
   if (fields.some(field => !definition.fields || !Object.hasOwn(definition.fields, field))) return deny("unsupported");
+  if (compatibilityDenials.some(denial => denial.entity === entity && denial.operation === operation && (denial.field === undefined || fields.includes(denial.field)))) return deny("legacy-deny");
   const forOperation = sources.flatMap(source => source.grants.filter(grant => grant.entity === entity && grant.operation === operation && validPolicyGrant(catalog, grant)).map(grant => ({ source, grant })));
   const unscopedOperation = forOperation.filter(({ grant }) => grant.field === undefined);
   if (!unscopedOperation.length) return deny("ungranted");

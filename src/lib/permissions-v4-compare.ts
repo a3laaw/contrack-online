@@ -17,7 +17,7 @@ const reviewed: readonly Mapping[] = [
 ];
 
 export type DeltaOutcome = "same" | "expanded" | "reduced" | "unresolved";
-export type RightsDelta = { entity: string; operation: Operation; before: Scope[]; after: Scope[]; outcome: DeltaOutcome; key?: string; source?: LegacyGrant["source"]; explicitDeny?: boolean; detail: string };
+export type RightsDelta = { entity: string; operation: Operation; before: Scope[]; after: Scope[]; outcome: DeltaOutcome; key?: string; source?: LegacyGrant["source"]; explicitDeny?: boolean; reviewGeneration?: number | null; detail: string };
 const overlaps = (left: readonly Scope[], right: readonly Scope[]) => left.every(scope => right.includes(scope) || right.includes("company"));
 function classify(before: Scope[], after: Scope[], unresolved: boolean): DeltaOutcome {
   if (unresolved) return "unresolved";
@@ -47,12 +47,16 @@ export function computePermissionsComparison(input: {
       const match = mapping.find(entry => pair(entry.entity, entry.operation) === id);
       const current = match ? byKey.get(match.key) : undefined;
       const before: Scope[] = input.active && current?.allowed && (state === "active" || state === "core") && match ? [match.currentScope] : [];
-      const after = candidate.filter(grant => pair(grant.entity, grant.operation) === id && proposed(grant)).map(grant => grant.scope);
+      const requested = candidate.filter(grant => pair(grant.entity, grant.operation) === id);
+      const after = requested.filter(proposed).map(grant => grant.scope);
+      const needsGeneration = code === "contracting" && !["read", "print", "export"].includes(item.operation);
+      const generations = [...new Set(requested.map(grant => grant.archiveReview).filter(value => value !== undefined))];
+      const reviewGeneration = needsGeneration ? generations.length === 1 ? generations[0] : null : undefined;
       const scopePending = valid && level !== "none" && Boolean(PLANNER_LIMITATIONS[code]);
-      const unresolved = !valid || !match || !current || state === "archive" || scopePending;
+      const unresolved = !valid || !match || !current || state === "archive" || scopePending || (needsGeneration && reviewGeneration == null);
       const outcome = classify(before, after, unresolved);
       return { entity: item.entity, operation: item.operation, before, after, outcome, key: match?.key, source: current?.source,
-        explicitDeny: current?.explicit === false, detail: match?.reach ?? "لا توجد مطابقة موثقة لمسار الخادم", };
+        explicitDeny: current?.explicit === false, reviewGeneration, detail: match?.reach ?? "لا توجد مطابقة موثقة لمسار الخادم", };
     });
     const explicitlyDenied = legacyContext.filter(item => item.explicit === false);
     const unverified = legacyContext.filter(item => !mapping.some(entry => entry.key === item.key) || item.explicit === false);

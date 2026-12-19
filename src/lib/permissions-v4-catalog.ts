@@ -37,7 +37,7 @@ export const V4_CATALOG: PolicyCatalog = {
   maintenanceContracts: entity("maintenance", "عقود الصيانة", ["read", "create", "update"], { cost: "التكلفة" }),
   workOrders: entity("maintenance", "أوامر العمل", ["read", "create", "update", "cancel"], { cost: "التكلفة" }),
   preventivePlans: entity("maintenance", "خطط الصيانة الوقائية", ["read", "create", "update"]),
-  opportunities: entity("crm", "فرص البيع", ["read", "create", "update", "delete"], undefined, { read: owned, update: owned }),
+  opportunities: entity("crm", "فرص البيع", ["read", "create", "update", "delete"], { expectedAmount: "المبلغ المتوقع" }, { read: owned, update: owned }),
   suppliers: entity("purchase", "الموردون", ["read", "create", "update"], { bankAccount: "الحساب البنكي" }),
   purchaseRequests: entity("purchase", "طلبات الشراء والمفاضلة", ["read", "create", "update", "approve", "cancel"]),
   purchaseOrders: entity("purchase", "أوامر الشراء", ["read", "create", "update", "approve", "cancel", "print"], { cost: "التكلفة" }),

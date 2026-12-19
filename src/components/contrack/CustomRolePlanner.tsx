@@ -13,7 +13,7 @@ import type { BundleModule, ModuleState } from "@/lib/permissions-v4-bundles";
 import { bundleGrants, PLANNER_LIMITATIONS, V4_CATALOG } from "@/lib/permissions-v4-catalog";
 import { diffGrants, grantId, operationEditImpact, OPERATIONS, OPERATION_LABELS, SCOPE_LABELS } from "@/lib/permissions-v4-policy";
 import type { Grant, Operation, Scope } from "@/lib/permissions-v4-policy";
-import { apiGet, apiPost, apiPut } from "./api";
+import { apiGet, apiPost, apiPut, ApiError } from "./api";
 import { errMessage } from "./contrack-types";
 
 type PilotRole = { id: string; name: string; revision: number; grants: Grant[] };
@@ -43,7 +43,7 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
   const queryClient = useQueryClient();
   const pilotKey = ["permissions-v4-local-roles", companyId];
   const pilots = useQuery({ queryKey: pilotKey, queryFn: () => apiGet<{ roles: PilotRole[] }>("/api/permissions-v4/role-pilot"), enabled: pilot, retry: false });
-  const payload = { ...(editingRole ? { roleId: editingRole.id } : {}), name: name.trim(), grants };
+  const payload = { ...(editingRole ? { roleId: editingRole.id, expectedRevision: editingRole.revision } : {}), name: name.trim(), grants };
   const signature = JSON.stringify(payload);
   const server = useMutation({ mutationFn: async (draft: typeof payload) => ({
     draft, signature: JSON.stringify(draft), preview: await apiPost<ServerPreview>("/api/permissions-v4/role-pilot", draft),
@@ -95,6 +95,7 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
     setReview(false);
   }
   const delta = diffGrants(mode === "copy" ? accountant() : editingRole?.grants ?? [], grants);
+  const staleDraft = server.error instanceof ApiError && server.error.status === 409 && editingRole && pilots.data?.roles.find(role => role.id === editingRole.id && role.revision > editingRole.revision);
   const shownPreview = review && (!pilot || Boolean(checked));
   return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 pb-8" aria-label="محرر الدور المخصص">
     <Button variant="ghost" size="sm" onClick={onBack}><ArrowRight className="size-4" /> مراجعة الصلاحيات</Button>
@@ -162,7 +163,7 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
         if (shownPreview) { setReview(false); server.reset(); return; }
         if (pilot) { publish.reset(); server.mutate(payload); } else setReview(true);
       }}>{shownPreview ? "رجوع للتعديل" : server.isPending ? "جارٍ إعداد المعاينة…" : "معاينة قبل النشر"}</Button></div></div>
-      {server.isError && <p role="alert" className="rounded-md border p-3 text-sm">{errMessage(server.error)}</p>}
+      {server.isError && <div className="space-y-2 rounded-md border p-3 text-sm"><p role="alert">{errMessage(server.error)}</p>{editingRole && <Button variant="outline" size="sm" onClick={() => { void pilots.refetch(); }}>جلب أحدث إصدار للمقارنة</Button>}{staleDraft && <><p>مسودتك محفوظة على هذه الشاشة ولم تُدمج تلقائياً.</p><RoleChanges title={`منح الإصدار الأحدث (${staleDraft.revision})`} grants={staleDraft.grants} /></>}</div>}
       {publish.isError && <p role="alert" className="rounded-md border p-3 text-sm">{errMessage(publish.error)}</p>}
       {shownPreview && <Card className="gap-2 p-4" aria-label="معاينة الدور"><Badge variant="secondary" className="w-fit">لم يُعيّن لأحد</Badge><h2 className="text-lg font-bold">معاينة: {name.trim()}</h2>
         <div className="grid gap-3 sm:grid-cols-2"><RoleChanges title="سيُضاف" grants={checked?.preview.change.added ?? delta.added} /><RoleChanges title="سيُزال" grants={checked?.preview.change.removed ?? delta.removed} /></div>
@@ -192,5 +193,5 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
 }
 
 function RoleChanges({ title, grants }: { title: string; grants: Grant[] }) {
-  return <div className="rounded-md border p-3 text-sm"><h3 className="font-semibold">{title}</h3>{grants.length ? <ul className="mt-2 space-y-1">{grants.map(grant => <li key={grantId(grant)}>{OPERATION_LABELS[grant.operation]} · {V4_CATALOG[grant.entity].label} · {SCOPE_LABELS[grant.scope]}{grant.field ? ` · ${V4_CATALOG[grant.entity].fields?.[grant.field]}` : ""}</li>)}</ul> : <p className="mt-1 text-muted-foreground">لا شيء</p>}</div>;
+  return <div className="rounded-md border p-3 text-sm"><h3 className="font-semibold">{title}</h3>{grants.length ? <ul className="mt-2 space-y-1">{grants.map(grant => <li key={grantId(grant)}>{OPERATION_LABELS[grant.operation]} · {V4_CATALOG[grant.entity].label} · {SCOPE_LABELS[grant.scope]}{grant.field ? ` · ${V4_CATALOG[grant.entity].fields?.[grant.field]}` : ""}{V4_CATALOG[grant.entity].module === "contracting" && !archiveOperations.has(grant.operation) ? grant.archiveReview === undefined ? " · لم تُربط بجيل تشغيل" : ` · جيل المنحة ${grant.archiveReview}` : ""}</li>)}</ul> : <p className="mt-1 text-muted-foreground">لا شيء</p>}</div>;
 }

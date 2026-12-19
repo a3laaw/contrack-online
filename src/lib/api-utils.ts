@@ -14,6 +14,7 @@ import { currentCompanyId } from "@/lib/db";
 import { enabledModuleCodes } from "@/lib/modules-server";
 import { isEffectivelyEnabled } from "@/lib/feature-flags";
 import { subscriptionGate } from "@/lib/saas-guard";
+import { loadLocalCrmPilot, type CrmPilot } from "@/lib/permissions-v4-crm-pilot";
 
 export { unauthorized, forbidden } from "@/lib/auth";
 
@@ -29,7 +30,7 @@ export function ok<T>(data: T, status = 200) {
 export async function authGuard(
   req: NextRequest,
   permKey?: string
-): Promise<{ user: SessionUser } | { response: NextResponse }> {
+): Promise<{ user: SessionUser; localCrmPilot?: CrmPilot } | { response: NextResponse }> {
   const user = await getSessionUser(req);
   if (!user) return { response: unauthorized() };
   // (إصلاح عطل M7) بوابة انتهاء الاشتراك: شركة منتهية/مجمّدة/ملغاة ترفض كل المسارات
@@ -49,7 +50,14 @@ export async function authGuard(
     const allowed = await hasPermission(user.id, user.role, permKey);
     if (!allowed) return { response: forbidden() };
   }
-  return { user };
+  // The isolated allowlist admits session introspection and the CRM list only.
+  // Old explicit denials are checked above and are never overridden by a pilot role.
+  const localCrmPilot = await loadLocalCrmPilot(user);
+  const sessionMetadata = req.method === "GET" && req.nextUrl.pathname === "/api/auth/me";
+  if (localCrmPilot && !sessionMetadata && (!localCrmPilot.allowed || req.method !== "GET" || req.nextUrl.pathname !== "/api/opportunities")) {
+    return { response: forbidden("هذا المسار غير متاح لحساب تجربة فرص البيع") };
+  }
+  return { user, localCrmPilot };
 }
 
 export async function adminGuard(req: NextRequest): Promise<{ user: SessionUser } | { response: NextResponse }> {

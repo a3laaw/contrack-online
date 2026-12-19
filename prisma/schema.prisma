@@ -33,6 +33,7 @@ model Company {
   modules      CompanyModule[] @relation("CompanyModules")
   divisions    Division[]      @relation("CompanyDivisions")
   permissionPilotRoles PermissionPilotRole[]
+  permissionCrmPilotAccounts PermissionPilotCrmAccount[]
 
   @@map("companies")
 }
@@ -55,6 +56,7 @@ model User {
   jobTitle          String                   @default("") @map("job_title")
   active            Boolean                  @default(true)
   permissions       UserPermission[]
+  permissionCrmPilotAccounts PermissionPilotCrmAccount[]
   dismissedAlerts   DismissedAlert[]
   notifications     AppNotification[]
   participations    TransactionParticipant[]
@@ -132,6 +134,7 @@ model PermissionPilotRole {
   revision  Int                     @default(1)
   company   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
   versions  PermissionPilotVersion[]
+  crmAccounts PermissionPilotCrmAccount[]
 
   @@id([companyId, id])
   @@unique([companyId, nameKey])
@@ -150,9 +153,26 @@ model PermissionPilotVersion {
   actorName  String              @map("actor_name")
   createdAt  DateTime            @default(now()) @map("created_at")
   role       PermissionPilotRole @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Cascade)
+  crmAccounts PermissionPilotCrmAccount[]
 
   @@id([companyId, roleId, revision])
   @@map("permission_pilot_versions")
+}
+
+// Explicit fixture-only enrollment. The bound role revision is immutable for the duration of the pilot.
+model PermissionPilotCrmAccount {
+  companyId  Int                   @map("company_id")
+  userId     Int                   @map("user_id")
+  roleId     String                @map("role_id") @db.Uuid
+  revision   Int
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       PermissionPilotRole   @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Cascade)
+  version    PermissionPilotVersion @relation(fields: [companyId, roleId, revision], references: [companyId, roleId, revision], onDelete: Cascade, map: "permission_crm_pilot_version_fk")
+
+  @@id([companyId, userId])
+  @@index([companyId, roleId, revision])
+  @@map("permission_crm_pilot_accounts")
 }
 
 model FeatureFlag {

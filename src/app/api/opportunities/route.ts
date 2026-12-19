@@ -1,6 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, forCompany } from "@/lib/db";
 import { audit, authGuard, jsonError, moduleGuard, ok } from "@/lib/api-utils";
 import { nextNumberByKey } from "@/lib/contrack-server";
 import { isOpportunityStage, OPPORTUNITY_SOURCES } from "@/lib/opportunities-constants";
@@ -30,12 +30,12 @@ export async function GET(req: NextRequest) {
   const to = sp.get("to") || "";
   const q = (sp.get("q") || "").trim();
 
-  const where: Record<string, unknown> = {};
+  const where: Prisma.OpportunityWhereInput = {};
   if (stage && stage !== "الكل") {
     if (!isOpportunityStage(stage)) return jsonError("مرحلة الفرصة غير صحيحة.", 400);
     where.stage = stage;
   }
-  if (Number.isFinite(customerId) && customerId > 0) where.customerId = customerId;
+  if (!guard.localCrmPilot && Number.isFinite(customerId) && customerId > 0) where.customerId = customerId;
   if (from || to) {
     const range: Record<string, string> = {};
     if (/^\d{4}-\d{2}-\d{2}$/.test(from)) range.gte = from;
@@ -43,7 +43,20 @@ export async function GET(req: NextRequest) {
     if (Object.keys(range).length > 0) where.expectedCloseDate = range;
   }
   if (q) {
-    where.OR = [{ name: { contains: q } }, { notes: { contains: q } }, { customer: { name: { contains: q } } }];
+    where.OR = [{ name: { contains: q } }, { notes: { contains: q } }, ...(guard.localCrmPilot ? [] : [{ customer: { name: { contains: q } } }])];
+  }
+
+  if (guard.localCrmPilot) {
+    const scope = guard.localCrmPilot;
+    const opportunities = await forCompany(scope.where.companyId).opportunity.findMany({
+      where: { AND: [where, scope.where] },
+      select: {
+        id: true, opportunityNumber: true, name: true, stage: true, expectedCloseDate: true, source: true,
+        lostReason: true, notes: true, createdAt: true, expectedAmount: scope.amount,
+      },
+      orderBy: { createdAt: "desc" }, take: 200,
+    });
+    return NextResponse.json({ opportunities, pilot: { readOnly: true, amountVisible: scope.amount, scope: scope.where.createdBy === undefined ? "company" : "own" } }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   const opportunities = await db.opportunity.findMany({

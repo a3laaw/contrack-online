@@ -129,6 +129,13 @@ describe("v4 deny-by-default policy", () => {
     expect(check({ policy: { ...policy, contractingReview: 3 }, entity: "contracts", operation: "update", sources }).reason).toBe("contracting-review");
     expect(check({ policy, entity: "contracts", operation: "update", sources }).allowed).toBe(true);
   });
+  test("legacy explicit compatibility denials cannot be overridden by a union source", () => {
+    const denyRead = { entity: read.entity, operation: read.operation };
+    expect(check({ sources: [role([read]), role([read], "second")], compatibilityDenials: [denyRead] }).reason).toBe("legacy-deny");
+    const denyCost = { ...denyRead, field: "cost" };
+    expect(check({ sources: [role([read, readCost])], compatibilityDenials: [denyCost], fields: ["cost"] }).reason).toBe("legacy-deny");
+    expect(check({ sources: [role([read])], compatibilityDenials: [denyCost] }).allowed).toBe(true);
+  });
   test("archive write generations remain distinct in unions and diffs", () => {
     const first: Grant = { entity: "contracts", operation: "update", scope: "company", archiveReview: 2 };
     const second = { ...first, archiveReview: 3 };
