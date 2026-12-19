@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { reportForPresentation } from "@/lib/report-presentation";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiGet, getStoredToken } from "./api";
 import type { ReportCellValue, ReportResponse, User } from "./contrack-types";
@@ -71,7 +72,6 @@ function monthStart(): string {
 
 /** صف الإجماليات: يدعم مصفوفة أو كائنًا مرسلًا من الخلفي */
 function normalizeTotals(data: ReportResponse): ReportCellValue[] | null {
-  if (data.totalsRow) return data.totalsRow.length > 0 ? data.totalsRow : null;
   if (!data.totals) return null;
   if (Array.isArray(data.totals)) {
     return data.totals.length > 0 ? data.totals : null;
@@ -162,10 +162,10 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
     if (e instanceof ApiError && e.status === 401) onAuthError();
   }, [reportQuery.error, onAuthError]);
 
-  const data = reportQuery.data ?? null;
+  const data = React.useMemo(() => reportQuery.data ? reportForPresentation(reportQuery.data) : null, [reportQuery.data]);
   const totalsRow = data ? normalizeTotals(data) : null;
   // Keep the shared index where the report supplies it; other reports retain the UI index.
-  const showUiRowNumber = !data?.hasNativeRowNumber;
+  const showUiRowNumber = !data?.hasOutputIndex;
   const numberCols = React.useMemo(() => new Set(data?.numberCols ?? []), [data]);
   const accents = React.useMemo(() => new Set(data?.accentRows ?? []), [data]);
 

@@ -1,3 +1,4 @@
+import type { ReportPresentation } from "@/lib/report-presentation";
 import type { SubcontractorRetentionDisplay } from "@/lib/subcontractor-statement-core";
 
 /**
@@ -1858,8 +1859,7 @@ export interface ReportResponse {
   rows: ReportCellValue[][];
   numberCols: number[];
   accentRows?: number[];
-  hasNativeRowNumber?: boolean;
-  totalsRow?: ReportCellValue[];
+  presentation?: ReportPresentation;
   totals?: ReportCellValue[] | Record<string, ReportCellValue>;
   note?: string;
   /** (جولة 9 — R9-b) رابط عرضي أسفل التقرير — يفتح شاشة مقصودة */

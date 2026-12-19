@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { authGuard, featureGuard, jsonError, parseDay, todayStr } from "@/lib/api-utils";
 import { REPORT_FEATURE } from "@/lib/report-features";
 import { reportLeads } from "@/lib/report-leads";
+import { reportForPresentation } from "@/lib/report-presentation";
 import { buildXlsxBuffer, reportTableToSheet, XLSX_MIME } from "@/lib/xlsx-core";
 import {
   ReportTable,
@@ -194,7 +195,7 @@ export async function POST(req: NextRequest) {
   if (params.from) params.from = parseDay(params.from);
   if (params.to) params.to = parseDay(params.to);
 
-  const table = await entry.build(params);
+  const table = reportForPresentation(await entry.build(params));
   const format = (req.nextUrl.searchParams.get("format") || "csv").trim().toLowerCase();
 
   // المرحلة 8: xlsx حقيقي (RTL وترويسة ملوّنة وأرقام بأرقام) — الافتراضي يبقى csv

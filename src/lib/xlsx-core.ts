@@ -95,19 +95,16 @@ export async function buildXlsxBuffer(def: XlsxWorkbookDef): Promise<Buffer> {
 export interface TableLike {
   title: string;
   heads: string[];
-  widths?: number[];
+  outputWidths?: number[];
   rows: (string | number)[][];
   numberCols?: number[];
   totals?: Record<string, number | string> | (string | number)[];
-  totalsRow?: (string | number)[];
 }
 
 /** ورقة واحدة من نموذج التقرير: الأعمدة = الرؤوس، وإجماليات الكائن تُصف بمطابقة الرؤوس */
 export function reportTableToSheet(table: TableLike): XlsxSheet {
   let totalsRow: (string | number | null)[] | null = null;
-  if (table.totalsRow) {
-    totalsRow = table.totalsRow.length > 0 ? [...table.totalsRow] : null;
-  } else if (Array.isArray(table.totals)) {
+  if (Array.isArray(table.totals)) {
     totalsRow = table.totals.length > 0 ? [...table.totals] : null;
   } else if (table.totals && Object.keys(table.totals).length > 0) {
     const rec = table.totals as Record<string, number | string>;
@@ -116,7 +113,7 @@ export function reportTableToSheet(table: TableLike): XlsxSheet {
   }
   return {
     name: table.title || "تقرير",
-    columns: table.heads.map((h, i) => ({ header: h, ...(table.widths?.[i] === undefined ? {} : { width: table.widths[i] }) })),
+    columns: table.heads.map((h, i) => ({ header: h, ...(table.outputWidths?.[i] === undefined ? {} : { width: table.outputWidths[i] }) })),
     rows: table.rows,
     numberCols: table.numberCols ?? [],
     totalsRow,

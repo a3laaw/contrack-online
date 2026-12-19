@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { reportForPresentation } from "@/lib/report-presentation";
 import { reportTableToSheet } from "@/lib/xlsx-core";
 
 mock.module("server-only", () => ({}));
@@ -244,9 +245,11 @@ describe("F-4 — لوحة المستحقات (reportStageDues): أعمدة ال
     const dueCol = table.heads.indexOf("المستحق الآن");
     const due = table.rows.reduce((sum, row) => sum + Number(row[dueCol]), 0);
     const footer = ["", "", "الإجمالي العام", "", "", "", 0, 3000, due, 7000, ""];
-    expect(table.totalsRow).toEqual(footer);
-    expect(reportTableToSheet(table).totalsRow).toEqual(footer);
+    expect(table.heads[0]).toBe("العميل");
+    const output = reportForPresentation(table);
+    expect(output.totals).toEqual(footer);
+    expect(reportTableToSheet(output).totalsRow).toEqual(footer);
     const csv = footer.map((cell) => typeof cell === "number" ? Number(cell).toFixed(3) : cell).join(",");
-    expect(rs.reportTableToCsv(table).split("\r\n")).toContain(csv);
+    expect(rs.reportTableToCsv(output).split("\r\n")).toContain(csv);
   });
 });

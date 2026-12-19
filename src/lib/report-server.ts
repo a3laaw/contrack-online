@@ -1,3 +1,4 @@
+import type { ReportPresentation } from "@/lib/report-presentation";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -79,14 +80,9 @@ export interface ReportTable {
   rows: (string | number)[][];
   numberCols: number[];
   accentRows: number[];
-  /** تقارير تختار عرض ٣ خانات عشرية في CSV لأعمدة المبالغ. */
-  csvFixedMoney?: boolean;
-  /** رقم تفصيل موحّد في نموذج التقرير؛ لا تضف عمود ترقيم في الواجهة. */
-  hasNativeRowNumber?: boolean;
   /** مصفوفة = صف إجماليات مطابق للمكتبي (أنماط *_only) · كائن = مفاتيح مسماة (الأنماط القديمة) */
   totals?: Record<string, number | string> | (string | number)[];
-  /** صف عرض اختياري يسبق الإجماليات القديمة؛ [] لإخفائه مع بقاء الإجماليات المسماة. */
-  totalsRow?: (string | number)[];
+  presentation?: ReportPresentation;
   note?: string;
   /** (جولة 9 — R9-b) رابط عرضي أسفل التقرير — يفتح شاشة مقصودة (قائمة السندات المعنية) */
   link?: { action: string; label: string };
@@ -1096,14 +1092,16 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
     title: "تقرير العملاء والأرصدة",
     heads,
     rows,
-    widths: [10, 30, 35, 18, 23, 16, 16, 16, 16],
-    numberCols: [4, 5, 6, 7],
+    numberCols: [3, 4, 5, 6, 7],
     accentRows,
-    hasNativeRowNumber: true,
-    csvFixedMoney: true,
-    totals: rows.length > 0
-      ? ["", "", `الإجمالي العام (عدد العملاء: ${rows.length})`, "", tValue, tCollected, tDue, tRemaining, ""]
-      : undefined,
+    totals: { count: rows.length, value: tValue, collected: tCollected, due: tDue, remaining: tRemaining },
+    presentation: {
+      widths: [10, 30, 35, 18, 23, 16, 16, 16, 16],
+      moneyCols: [4, 5, 6, 7],
+      totalsRow: rows.length > 0
+        ? ["", "", `الإجمالي العام (عدد العملاء: ${rows.length})`, "", tValue, tCollected, tDue, tRemaining, ""]
+        : [],
+    },
     // بند الدفعة 1 — النطاق الحقيقي للتقرير: رصيد تراكمي بلا فترة، مع التمييز عن الكشف والأعمار
     note:
       option === "due_only"
@@ -1120,7 +1118,7 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
 
   // (جولة 8 — F-4) أعمدة التطبيق الصريحة: المحصل عليه (روابط) والمقدّم المطبّق (توزيع آلي
   // على أقدم قسط غير مسدد بالترتيب) — لا يُخفى الرقم الإجمالي للقسط.
-  const heads = ["#", "العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المحصل عليه", "المقدّم المطبّق", "المستحق الآن", "المتبقي", "الحالة"];
+  const heads = ["العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المحصل عليه", "المقدّم المطبّق", "المستحق الآن", "المتبقي", "الحالة"];
   const rows: (string | number)[][] = [];
   const accentRows: number[] = [];
   interface Grp { customer: string; contract: string; stage: string; stageEnd: string; amount: number; collected: number; advanceApplied: number; due: number; overdue: number; rem: number; status: string; sortKey: number }
@@ -1188,7 +1186,7 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
   let tAdvance = 0;
   for (const g of filtered) {
     if (g.overdue > EPS) accentRows.push(rows.length);
-    rows.push([rows.length + 1, g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.collected, g.advanceApplied, g.due, g.rem, g.status]);
+    rows.push([g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.collected, g.advanceApplied, g.due, g.rem, g.status]);
     tDue = r3(tDue + g.due);
     tRem = r3(tRem + g.rem);
     tCollected = r3(tCollected + g.collected);
@@ -1198,15 +1196,16 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
     title: "مستحقات العملاء بالمراحل",
     heads,
     rows,
-    widths: [10, 28, 34, 23, 16, 16, 17, 18, 16, 16, 20],
-    numberCols: [5, 6, 7, 8, 9],
+    numberCols: [4, 5, 6, 7, 8],
     accentRows,
-    hasNativeRowNumber: true,
-    csvFixedMoney: true,
     totals: { due: tDue, remaining: tRem, collected: tCollected, advanceApplied: tAdvance },
-    totalsRow: rows.length > 0
-      ? ["", "", "الإجمالي العام", "", "", "", tCollected, tAdvance, tDue, tRem, ""]
-      : [],
+    presentation: {
+      index: "prepend",
+      widths: [10, 28, 34, 23, 16, 16, 17, 18, 16, 16, 20],
+      totalsRow: rows.length > 0
+        ? ["", "", "الإجمالي العام", "", "", "", tCollected, tAdvance, tDue, tRem, ""]
+        : [],
+    },
     note: option === "overdue"
       ? "المستحق الصارم المتأخر فقط (استحقاق بتاريخ سابق لليوم)"
       : "المقدّم المطبّق = توزيع آلي لبركة المقدّم غير الموزّع على أقدم قسط غير مسدد بالترتيب (جولة 8 — F-4، عرضي بلا مساس بالسندات) · المستحق الآن صارم: متأخر أو مستحق اليوم بلا مرحلة معلقة",
@@ -1285,7 +1284,7 @@ export async function reportSubcontractors(): Promise<ReportTable> {
   let tAmount = 0;
   let tPaid = 0;
   let tRem = 0;
-  let detailNumber = 0;
+  const subtotalLabels: NonNullable<ReportPresentation["subtotalLabels"]> = {};
   for (const sub of subs) {
     let sumAmount = 0;
     for (const sc of sub.subContracts) {
@@ -1293,7 +1292,7 @@ export async function reportSubcontractors(): Promise<ReportTable> {
       const paid = r3(payRows.filter((p) => p.subContractId === sc.id).reduce((s, p) => s + Number(p.amount), 0));
       const remaining = r3(amount - paid);
       rows.push([
-        ++detailNumber, sub.name, sc.contract ? sc.contract.contractNumber : "", sc.description || "",
+        rows.length + 1, sub.name, sc.contract ? sc.contract.contractNumber : "", sc.description || "",
         r3(amount), paid, remaining, sc.status,
       ]);
       sumAmount = r3(sumAmount + amount);
@@ -1303,10 +1302,11 @@ export async function reportSubcontractors(): Promise<ReportTable> {
     const paidTotal = r3(payRows.filter((p) => p.partyId === sub.id).reduce((s, p) => s + Number(p.amount), 0));
     const remainingTotal = r3(sumAmount - paidTotal);
     accentRows.push(rows.length);
-    const subtotalLabel = orphanPaid > EPS
-      ? "إجمالي المقاول (منه صرف بلا عقد باطن مرتبط)"
-      : "إجمالي المقاول";
-    rows.push(["", sub.name, "", subtotalLabel, sumAmount, paidTotal, remainingTotal, ""]);
+    subtotalLabels[rows.length] = {
+      column: 3,
+      text: orphanPaid > EPS ? "إجمالي المقاول (منه صرف بلا عقد باطن مرتبط)" : "إجمالي المقاول",
+    };
+    rows.push(["", sub.name, "", orphanPaid > EPS ? "منها صرف بلا عقد باطن مرتبط" : "الإجمالي", sumAmount, paidTotal, remainingTotal, ""]);
     tAmount = r3(tAmount + sumAmount);
     tPaid = r3(tPaid + paidTotal);
     tRem = r3(tRem + remainingTotal);
@@ -1314,13 +1314,16 @@ export async function reportSubcontractors(): Promise<ReportTable> {
   return {
     title: "تقرير مقاولي الباطن الشامل",
     heads,
-    widths: [10, 30, 16, 55, 16, 16, 16, 14],
     rows,
     numberCols: [4, 5, 6],
     accentRows,
-    hasNativeRowNumber: true,
-    csvFixedMoney: true,
-    totals: subs.length > 0 ? ["", "", "", "الإجمالي العام", tAmount, tPaid, tRem, ""] : undefined,
+    totals: { amount: tAmount, paid: tPaid, remaining: tRem },
+    presentation: {
+      index: "renumber-details",
+      widths: [10, 30, 16, 55, 16, 16, 16, 14],
+      subtotalLabels,
+      totalsRow: subs.length > 0 ? ["", "", "", "الإجمالي العام", tAmount, tPaid, tRem, ""] : [],
+    },
     note: subs.length === 0 ? "لا يوجد مقاولون مسجلون" : undefined,
   };
 }
@@ -2140,15 +2143,14 @@ export function reportTableToCsv(table: ReportTable): string {
   lines.push(csvField(table.title));
   lines.push("");
   lines.push(table.heads.map(csvField).join(","));
-  const moneyCols = table.csvFixedMoney ? new Set(table.numberCols) : undefined;
+  const moneyCols = table.presentation ? new Set(table.numberCols) : undefined;
   const rowToCsv = (row: (string | number)[]) => row.map((cell, i) => (
     moneyCols?.has(i) && typeof cell === "number" && Number.isFinite(cell)
       ? cell.toFixed(3) : csvField(cell)
   )).join(",");
   for (const row of table.rows) lines.push(rowToCsv(row));
-  const alignedTotals = table.totalsRow ?? (Array.isArray(table.totals) ? table.totals : undefined);
-  if (alignedTotals) {
-    if (alignedTotals.length > 0) lines.push(rowToCsv(alignedTotals));
+  if (Array.isArray(table.totals)) {
+    if (table.totals.length > 0) lines.push(rowToCsv(table.totals));
   } else if (table.totals && Object.keys(table.totals).length > 0) {
     lines.push("");
     lines.push(table.heads.map(() => "").join(","));
