@@ -5,7 +5,7 @@ import { buildReversalLabels } from "@/lib/reversal-server";
 import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
 import { cancelledVariantsMutable } from "@/lib/status-constants";
-import { formatKWD as fmt3, kwTodayStr } from "@/lib/format";
+import { formatKWD as fmt3 } from "@/lib/format";
 import {
   EPS,
   r3,
@@ -655,16 +655,13 @@ export interface SubcontractorStatementResult {
 /** كشف مقاول الباطن (statement_service.build_subcontractor_statement — A.3) */
 export async function buildSubcontractorStatement(
   subId: number,
-  opts: { from?: string; to?: string } = {}
+  { from, to, asOf }: { from: string; to: string; asOf: string }
 ): Promise<SubcontractorStatementResult | null> {
   const sub = await db.subcontractor.findUnique({
     where: { id: subId },
     select: { id: true, subCode: true, name: true, phone: true, companyId: true },
   });
   if (!sub) return null;
-  const from = opts.from || "";
-  const to = opts.to || "";
-  const asOf = to || kwTodayStr();
 
   const [subContracts, pays] = await Promise.all([
     db.subContract.findMany({

@@ -88,3 +88,17 @@ test("typed 2122 fixture includes dated posted reversals but excludes drafts, un
   expect(displayAt("2020-02-02")).toEqual({ currentRetention: 0, netAfterRetention: 20 });
   expect(displayAt("2020-02-03")).toEqual({ currentRetention: 0.625, netAfterRetention: 19.375 });
 });
+
+test("a credit opening is applied once at the same cutoff with and without a start date", () => {
+  const row = (date: string, debit: number, credit: number): StatementRow =>
+    ({ date, debit, credit, ref: "", desc: "", balance: 0, kind: "move" });
+  const moves = [row("2020-01-01", 0, 5), row("2020-01-12", 20, 0), row("2020-02-01", 0, 1)];
+  const full = closeSubcontractorStatement(moves, "", "2020-01-31");
+  const period = closeSubcontractorStatement(moves, "2020-01-10", "2020-01-31");
+  expect(period.totals.opening).toBe(-5);
+  expect(period.rows[0]).toMatchObject({ kind: "opening", debit: 0, credit: 5, balance: -5 });
+  expect(period.rows.map((r) => r.balance)).toEqual([-5, 15]);
+  expect(full.totals.remaining).toBe(15);
+  expect(period.totals.remaining).toBe(full.totals.remaining);
+  expect(subcontractorRetentionDisplay(period.totals.remaining, 1, 0)).toEqual({ currentRetention: 1, netAfterRetention: 14 });
+});
