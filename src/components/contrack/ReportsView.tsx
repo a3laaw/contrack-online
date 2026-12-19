@@ -71,6 +71,7 @@ function monthStart(): string {
 
 /** صف الإجماليات: يدعم مصفوفة أو كائنًا مرسلًا من الخلفي */
 function normalizeTotals(data: ReportResponse): ReportCellValue[] | null {
+  if (data.totalsRow) return data.totalsRow.length > 0 ? data.totalsRow : null;
   if (!data.totals) return null;
   if (Array.isArray(data.totals)) {
     return data.totals.length > 0 ? data.totals : null;

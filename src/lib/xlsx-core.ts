@@ -99,12 +99,15 @@ export interface TableLike {
   rows: (string | number)[][];
   numberCols?: number[];
   totals?: Record<string, number | string> | (string | number)[];
+  totalsRow?: (string | number)[];
 }
 
 /** ورقة واحدة من نموذج التقرير: الأعمدة = الرؤوس، وإجماليات الكائن تُصف بمطابقة الرؤوس */
 export function reportTableToSheet(table: TableLike): XlsxSheet {
   let totalsRow: (string | number | null)[] | null = null;
-  if (Array.isArray(table.totals)) {
+  if (table.totalsRow) {
+    totalsRow = table.totalsRow.length > 0 ? [...table.totalsRow] : null;
+  } else if (Array.isArray(table.totals)) {
     totalsRow = table.totals.length > 0 ? [...table.totals] : null;
   } else if (table.totals && Object.keys(table.totals).length > 0) {
     const rec = table.totals as Record<string, number | string>;

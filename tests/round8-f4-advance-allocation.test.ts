@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { reportTableToSheet } from "@/lib/xlsx-core";
 
 mock.module("server-only", () => ({}));
 
@@ -226,7 +227,7 @@ const rs = await import("@/lib/report-server");
 
 describe("F-4 — لوحة المستحقات (reportStageDues): أعمدة المحصل عليه والمقدّم المطبّق", () => {
   test("القسط 1: مقدّم مطبّق 3000 ومتبقٍ 1000 — لا يُخفى الرقم الإجمالي 4000", async () => {
-    const table = await (rs as { reportStageDues: (o: { option?: string }) => Promise<{ heads: string[]; rows: (string | number)[][]; totals: Record<string, number>; note?: string }> }).reportStageDues({ option: "all" });
+    const table = await rs.reportStageDues({ option: "all" });
     expect(table.heads).toContain("المقدّم المطبّق");
     expect(table.heads).toContain("المحصل عليه");
     // مجموع الدفعات لا يُخفى: القسطان 4000 + 6000 = 10000
@@ -239,6 +240,13 @@ describe("F-4 — لوحة المستحقات (reportStageDues): أعمدة ال
     expect(totalAmount).toBe(10000);
     expect(totalAdvance).toBe(3000); // وُزع كله على القسط 1 (أقدم قسط غير مسدد)
     expect(totalRem).toBe(7000); // 1000 + 6000 = متبقي العقد بالضبط
-    expect(table.totals.advanceApplied).toBe(3000);
+    expect(table.totals).toMatchObject({ advanceApplied: 3000, remaining: 7000 });
+    const dueCol = table.heads.indexOf("المستحق الآن");
+    const due = table.rows.reduce((sum, row) => sum + Number(row[dueCol]), 0);
+    const footer = ["", "", "الإجمالي العام", "", "", "", 0, 3000, due, 7000, ""];
+    expect(table.totalsRow).toEqual(footer);
+    expect(reportTableToSheet(table).totalsRow).toEqual(footer);
+    const csv = footer.map((cell) => typeof cell === "number" ? Number(cell).toFixed(3) : cell).join(",");
+    expect(rs.reportTableToCsv(table).split("\r\n")).toContain(csv);
   });
 });

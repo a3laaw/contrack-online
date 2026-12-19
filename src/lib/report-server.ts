@@ -85,6 +85,8 @@ export interface ReportTable {
   hasNativeRowNumber?: boolean;
   /** مصفوفة = صف إجماليات مطابق للمكتبي (أنماط *_only) · كائن = مفاتيح مسماة (الأنماط القديمة) */
   totals?: Record<string, number | string> | (string | number)[];
+  /** صف عرض اختياري يسبق الإجماليات القديمة؛ [] لإخفائه مع بقاء الإجماليات المسماة. */
+  totalsRow?: (string | number)[];
   note?: string;
   /** (جولة 9 — R9-b) رابط عرضي أسفل التقرير — يفتح شاشة مقصودة (قائمة السندات المعنية) */
   link?: { action: string; label: string };
@@ -1118,7 +1120,7 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
 
   // (جولة 8 — F-4) أعمدة التطبيق الصريحة: المحصل عليه (روابط) والمقدّم المطبّق (توزيع آلي
   // على أقدم قسط غير مسدد بالترتيب) — لا يُخفى الرقم الإجمالي للقسط.
-  const heads = ["العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المحصل عليه", "المقدّم المطبّق", "المستحق الآن", "المتبقي", "الحالة"];
+  const heads = ["#", "العميل", "العقد", "المرحلة", "انتهت بتاريخ", "الدفعات", "المحصل عليه", "المقدّم المطبّق", "المستحق الآن", "المتبقي", "الحالة"];
   const rows: (string | number)[][] = [];
   const accentRows: number[] = [];
   interface Grp { customer: string; contract: string; stage: string; stageEnd: string; amount: number; collected: number; advanceApplied: number; due: number; overdue: number; rem: number; status: string; sortKey: number }
@@ -1186,7 +1188,7 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
   let tAdvance = 0;
   for (const g of filtered) {
     if (g.overdue > EPS) accentRows.push(rows.length);
-    rows.push([g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.collected, g.advanceApplied, g.due, g.rem, g.status]);
+    rows.push([rows.length + 1, g.customer, g.contract, g.stage, g.stageEnd, g.amount, g.collected, g.advanceApplied, g.due, g.rem, g.status]);
     tDue = r3(tDue + g.due);
     tRem = r3(tRem + g.rem);
     tCollected = r3(tCollected + g.collected);
@@ -1196,9 +1198,15 @@ export async function reportStageDues(opts: { option?: string }): Promise<Report
     title: "مستحقات العملاء بالمراحل",
     heads,
     rows,
-    numberCols: [4, 5, 6, 7, 8],
+    widths: [10, 28, 34, 23, 16, 16, 17, 18, 16, 16, 20],
+    numberCols: [5, 6, 7, 8, 9],
     accentRows,
+    hasNativeRowNumber: true,
+    csvFixedMoney: true,
     totals: { due: tDue, remaining: tRem, collected: tCollected, advanceApplied: tAdvance },
+    totalsRow: rows.length > 0
+      ? ["", "", "الإجمالي العام", "", "", "", tCollected, tAdvance, tDue, tRem, ""]
+      : [],
     note: option === "overdue"
       ? "المستحق الصارم المتأخر فقط (استحقاق بتاريخ سابق لليوم)"
       : "المقدّم المطبّق = توزيع آلي لبركة المقدّم غير الموزّع على أقدم قسط غير مسدد بالترتيب (جولة 8 — F-4، عرضي بلا مساس بالسندات) · المستحق الآن صارم: متأخر أو مستحق اليوم بلا مرحلة معلقة",
@@ -2138,9 +2146,9 @@ export function reportTableToCsv(table: ReportTable): string {
       ? cell.toFixed(3) : csvField(cell)
   )).join(",");
   for (const row of table.rows) lines.push(rowToCsv(row));
-  if (Array.isArray(table.totals)) {
-    // صف الإجماليات المصفوفي (أنماط *_only) — صف واحد كالمكتبي حرفيًا
-    if (table.totals.length > 0) lines.push(rowToCsv(table.totals));
+  const alignedTotals = table.totalsRow ?? (Array.isArray(table.totals) ? table.totals : undefined);
+  if (alignedTotals) {
+    if (alignedTotals.length > 0) lines.push(rowToCsv(alignedTotals));
   } else if (table.totals && Object.keys(table.totals).length > 0) {
     lines.push("");
     lines.push(table.heads.map(() => "").join(","));
