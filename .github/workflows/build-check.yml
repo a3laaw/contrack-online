@@ -34,7 +34,10 @@ jobs:
           tree=62c0e9a14ed7bb4be9922affe4ad355a4eace947
           log="$RUNNER_TEMP/contrack-build.log"
           exec > >(tee "$log") 2>&1
-          test "$(git rev-parse HEAD^)" = "$candidate"
+          git merge-base --is-ancestor "$candidate" HEAD
+          expected=$(printf '%s\n' '.github/workflows/build-check.yml' 'vercel.json')
+          test "$(git diff --name-only "$candidate" HEAD)" = "$expected"
+          node -e 'if (require("./vercel.json").git.deploymentEnabled["build-check/c5fd1cf"] !== false) process.exit(1)'
           test "$(git rev-parse "$candidate^")" = "$base"
           test "$(git rev-parse "$candidate^{tree}")" = "$tree"
           test "$(node --version)" = v22.14.0
@@ -44,8 +47,20 @@ jobs:
           git worktree add --detach "$work" "$candidate"
           cd "$work"
           test -z "$(git status --porcelain)"
+          printf '\n=== runner-only node-gyp toolchain ===\n'
+          gyp_dir="$RUNNER_TEMP/contrack-node-gyp"
+          npm install --prefix "$gyp_dir" --ignore-scripts --no-audit --no-fund node-gyp@11.5.0
+          export PATH="$gyp_dir/node_modules/.bin:$PATH"
+          export npm_config_node_gyp="$gyp_dir/node_modules/node-gyp/bin/node-gyp.js"
+          test "$(node-gyp --version)" = v11.5.0
+          printf 'NODE_GYP=%s\n' "$(node-gyp --version)"
           printf '\n=== bun install --frozen-lockfile ===\n'
-          bun install --frozen-lockfile
+          install_rc=0
+          bun install --frozen-lockfile || install_rc=$?
+          printf 'INSTALL_EXIT:%s\n' "$install_rc"
+          test "$install_rc" -eq 0
+          node -e 'const sqlite = require("better-sqlite3"); const db = new sqlite(":memory:"); if (db.prepare("SELECT 1 AS n").get().n !== 1) process.exit(1); db.close()'
+          printf 'BETTER_SQLITE3_SMOKE:PASS\n'
           export NODE_ENV=production
           export DATABASE_URL='postgresql://ci_mock:ci_mock@127.0.0.1:1/ci_mock'
           export DIRECT_URL="$DATABASE_URL"
