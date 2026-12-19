@@ -72,8 +72,21 @@ async function resolveChromium(): Promise<{ path: string; args: string[] }> {
   );
 }
 
+/**
+ * خيارات صفحة PDF اختيارية (جولة R3A) — للمعاينة المحلية فقط.
+ * عدم تمريرها (كما في كل المسارات المنشورة) يبقي السلوك الحالي حرفيًا.
+ * footerTemplate يرسم رقم الصفحة داخل شريط هامش الطباعة فلا يغطي المحتوى.
+ */
+export interface RenderPdfPageOptions {
+  displayHeaderFooter?: boolean;
+  footerTemplate?: string;
+  headerTemplate?: string;
+  /** هوامش الطباعة عند تفعيل التذييل — الافتراضي أسفل 16مم لشريط رقم الصفحة */
+  margin?: { top?: string; bottom?: string; left?: string; right?: string };
+}
+
 /** يطبع HTML مستقل (بـ@page كامل) إلى PDF A4 — الهوامش تأتي من CSS لا من الخيار */
-export async function renderHtmlToPdf(html: string): Promise<Buffer> {
+export async function renderHtmlToPdf(html: string, pageOptions?: RenderPdfPageOptions): Promise<Buffer> {
   let executablePath: string;
   let args: string[];
   try {
@@ -97,7 +110,23 @@ export async function renderHtmlToPdf(html: string): Promise<Buffer> {
     const buf = await page.pdf({
       format: "A4",
       printBackground: true,
-      margin: { top: "0", bottom: "0", left: "0", right: "0" },
+      // بلا خيارات صفحة: نفس الهوامش الحالية حرفيًا (صفر — الهامش من @page في CSS).
+      // مع footerTemplate اختياري: شريط هامش سفلي يرسم فيه رقم الصفحة دون تغطية المحتوى.
+      margin: pageOptions?.displayHeaderFooter
+        ? {
+            top: pageOptions.margin?.top ?? "0",
+            bottom: pageOptions.margin?.bottom ?? "16mm",
+            left: pageOptions.margin?.left ?? "0",
+            right: pageOptions.margin?.right ?? "0",
+          }
+        : { top: "0", bottom: "0", left: "0", right: "0" },
+      ...(pageOptions?.displayHeaderFooter
+        ? {
+            displayHeaderFooter: true,
+            headerTemplate: pageOptions.headerTemplate ?? "<span></span>",
+            footerTemplate: pageOptions.footerTemplate ?? "<span></span>",
+          }
+        : {}),
     });
     return Buffer.from(buf);
   } finally {
