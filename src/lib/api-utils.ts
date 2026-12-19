@@ -50,11 +50,13 @@ export async function authGuard(
     const allowed = await hasPermission(user.id, user.role, permKey);
     if (!allowed) return { response: forbidden() };
   }
-  // The isolated allowlist admits session introspection and the CRM list only.
-  // Old explicit denials are checked above and are never overridden by a pilot role.
+  // Match exact pilot surfaces. Old explicit denials are checked above and never overridden.
   const localCrmPilot = await loadLocalCrmPilot(user);
-  const sessionMetadata = req.method === "GET" && req.nextUrl.pathname === "/api/auth/me";
-  if (localCrmPilot && !sessionMetadata && (!localCrmPilot.allowed || req.method !== "GET" || req.nextUrl.pathname !== "/api/opportunities")) {
+  const pilotGet = req.method === "GET";
+  const path = req.nextUrl.pathname;
+  const sessionMetadata = pilotGet && path === "/api/auth/me";
+  const crmReadSurface = pilotGet && (path === "/api/opportunities" || path === "/api/opportunities/summary");
+  if (localCrmPilot && !sessionMetadata && (!localCrmPilot.allowed || !crmReadSurface)) {
     return { response: forbidden("هذا المسار غير متاح لحساب تجربة فرص البيع") };
   }
   return { user, localCrmPilot };

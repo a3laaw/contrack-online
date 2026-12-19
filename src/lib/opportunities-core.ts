@@ -7,6 +7,8 @@ import {
   OPPORTUNITY_LOST_REASONS,
   OPPORTUNITY_LOST_REASON_REQUIRED,
   OPPORTUNITY_QUOTED_STAGE,
+  OPPORTUNITY_STAGES,
+  isOpportunityStage,
   opportunityTransitionBlockedMessage,
   opportunityTransitionAllowed,
 } from "./opportunities-constants";
@@ -31,6 +33,17 @@ export interface PipelineKpis {
   lostCount: number;
   /** معدل التحويل = مقبولة ÷ المقفلة (0 إن لم تقفل شيء) */
   conversionRate: number;
+}
+
+export function pipelineStageKpis(rows: ReadonlyArray<{ stage: string; count: number }>): Omit<PipelineKpis, "openExpected"> {
+  const byStage: Record<string, number> = Object.fromEntries(OPPORTUNITY_STAGES.map(stage => [stage, 0]));
+  for (const { stage, count } of rows) {
+    if (isOpportunityStage(stage)) byStage[stage] += count;
+  }
+  const wonCount = byStage["مقبولة"];
+  const lostCount = byStage["مفقودة"];
+  const closedCount = wonCount + lostCount;
+  return { byStage, wonCount, lostCount, closedCount, conversionRate: closedCount > 0 ? r3(wonCount / closedCount) : 0 };
 }
 
 /** حساب اشتقاقي خالص لمؤشرات خط الأنابيب — بلا جداول عدادات (G9) */

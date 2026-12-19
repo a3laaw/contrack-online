@@ -23,7 +23,20 @@ import {
   cleanOpportunityText,
   isOpportunityLostReason,
   pipelineKpis,
+  pipelineStageKpis,
 } from "../src/lib/opportunities-core";
+
+test("counts-only pipeline keeps known stages and does not produce a monetary field", () => {
+  const result = pipelineStageKpis([
+    { stage: "جديدة", count: 2 }, { stage: "مقبولة", count: 1 },
+    { stage: "مفقودة", count: 2 }, { stage: "غير معروف", count: 7 },
+  ]);
+  expect(result).toEqual({
+    byStage: { "جديدة": 2, "مؤهَّلة": 0, "عُرض عليها": 0, "مقبولة": 1, "مفقودة": 2 },
+    wonCount: 1, lostCount: 2, closedCount: 3, conversionRate: 0.333,
+  });
+  expect(pipelineStageKpis([]).conversionRate).toBe(0);
+});
 
 describe("مفردات الفرص المغلقة (G7)", () => {
   test("المراحل الخمس والانتقالات المسموحة فقط", () => {

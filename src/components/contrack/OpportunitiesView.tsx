@@ -74,12 +74,15 @@ interface OpportunityRow {
 
 interface OpportunitySummary {
   byStage: Record<string, number>;
-  openExpected: number;
+  openExpected?: number;
   closedCount: number;
   wonCount: number;
   lostCount: number;
   conversionRate: number;
 }
+
+type OpportunityPilot = { scope: "own" | "company"; amountVisible: boolean; readOnly: true };
+type OpportunitySummaryResponse = { summary: OpportunitySummary; pilot?: OpportunityPilot };
 
 interface OpportunityFormState {
   id?: number;
@@ -141,7 +144,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     [onAuthError, toast]
   );
 
-  const listQuery = useQuery<{ opportunities: OpportunityRow[]; pilot?: { scope: "own" | "company"; amountVisible: boolean; readOnly: true } }>({
+  const listQuery = useQuery<{ opportunities: OpportunityRow[]; pilot?: OpportunityPilot }>({
     queryKey: ["opportunities", user.companyId, user.id, q, stageFilter],
     queryFn: () => apiGet(`/api/opportunities?q=${encodeURIComponent(q)}&stage=${encodeURIComponent(stageFilter)}`),
     placeholderData: (previous, query) => previous?.pilot && query && query.queryKey[1] === user.companyId && query.queryKey[2] === user.id ? previous : undefined,
@@ -152,11 +155,14 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     [listQuery.data]
   );
 
-  const summaryQuery = useQuery<{ summary: OpportunitySummary }>({
-    queryKey: ["opportunities-summary", user.companyId, user.id],
-    queryFn: () => apiGet<{ summary: OpportunitySummary }>("/api/opportunities/summary"),
-    enabled: process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW !== "1" || (listQuery.isSuccess && !pilot),
+  const summaryQuery = useQuery<OpportunitySummaryResponse>({
+    queryKey: ["opportunities-summary", user.companyId, user.id, pilot?.scope, pilot?.amountVisible],
+    queryFn: () => apiGet<OpportunitySummaryResponse>("/api/opportunities/summary"),
+    enabled: process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW !== "1" || listQuery.isSuccess,
   });
+  const matchingPilotSummary = pilot && summaryQuery.isSuccess && summaryQuery.data.pilot?.readOnly === true
+    && summaryQuery.data.pilot.scope === pilot.scope && summaryQuery.data.pilot.amountVisible === pilot.amountVisible;
+  const pilotSummary = matchingPilotSummary ? summaryQuery.data?.summary : undefined;
   const summary = summaryQuery.data?.summary;
 
   const customersQuery = useQuery<{ customers: Array<{ id: number; name: string }> }>({
@@ -282,6 +288,15 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     <header className="space-y-2"><Badge variant="secondary">اختبار محلي · قراءة فقط</Badge><h1 className="text-2xl font-bold">فرص البيع</h1>
       <p className="text-sm text-muted-foreground">{pilot.scope === "own" ? "تظهر الفرص التي أنشأها هذا الحساب فقط." : "تظهر فرص الشركة فقط."} {!pilot.amountVisible && "المبالغ المتوقعة غير ممنوحة."}</p>
     </header>
+    <section aria-label="ملخص الفرص المسموح بها" className="space-y-2 rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-semibold">ملخص الفرص المسموح بها</h2>
+      <p className="text-xs text-muted-foreground">يشمل كل الفرص في النطاق المسموح، ولا يتغيّر بالبحث أدناه.</p>
+      {pilotSummary ? <div className="flex flex-wrap items-center gap-2">
+        {OPPORTUNITY_STAGES.map(stage => <Badge key={stage} variant="outline">{stage}: {pilotSummary.byStage[stage]}</Badge>)}
+        <span className="text-xs text-muted-foreground">معدل التحويل: {Math.round(pilotSummary.conversionRate * 100)}%</span>
+        {pilot.amountVisible && typeof pilotSummary.openExpected === "number" && <span className="text-xs text-muted-foreground">المبلغ المتوقع للفرص المفتوحة: {formatKWD(pilotSummary.openExpected)}</span>}
+      </div> : <p className="text-sm text-muted-foreground" role="status">{summaryQuery.isPending ? "جارٍ تحميل الملخص…" : "الملخص غير متاح الآن."}</p>}
+    </section>
     <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة" /></label>
     <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-muted-foreground" dir="ltr">{row.opportunityNumber}</span><Badge variant="outline">{row.stage}</Badge></div>
