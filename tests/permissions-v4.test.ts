@@ -103,6 +103,30 @@ describe("v4 permission planner", () => {
     expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
     expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
+  test("core Accounting compatibility never equates read, posting, field or file authority", () => {
+    const comparison = computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([]),
+      legacy: legacyConfiguredGrants("secretary", [
+        { permKey: "screen_journal_entries", allowed: true }, { permKey: "screen_bank_recon", allowed: true },
+        { permKey: "screen_fiscal_close", allowed: true }, { permKey: "screen_financial_statements", allowed: true },
+        { permKey: "action_print_statement", allowed: false },
+      ]),
+      draft: { accounting: "manager" }, moduleVersions: {},
+    });
+    const accounting = comparison.modules[0];
+    expect(comparison.activation).toBe("blocked");
+    expect(accounting.state).toBe("core");
+    expect(accounting.unresolvedSurfaces).toHaveLength(6);
+    const row = (entity: string, operation: string) => accounting.delta.find(item => item.entity === entity && item.operation === operation);
+    expect(row("journal", "create")).toMatchObject({ key: "screen_journal_entries", before: ["company"], outcome: "unresolved" });
+    expect(row("journal", "post")).toBeUndefined();
+    expect(row("financialStatements", "read")).toMatchObject({ key: "screen_financial_statements", before: ["company"], outcome: "unresolved" });
+    expect(row("financialStatements", "print")).toBeUndefined();
+    expect(row("bankRecon", "read")).toMatchObject({ key: "screen_bank_recon", before: ["company"], outcome: "unresolved" });
+    expect(row("financialPeriods", "read")).toMatchObject({ key: "screen_fiscal_close", before: ["company"], outcome: "unresolved" });
+    expect(row("financialPeriods", "close")).toBeUndefined();
+    expect(accounting.explicitlyDenied.map(rule => rule.key)).toContain("action_print_statement");
+  });
   test("HR comparison reports coarse legacy gates without equating reports, payroll authority or shared custody", () => {
     const compare = (allowed: boolean) => computePermissionsComparison({
       active: true, role: "secretary", states: moduleStates([{ code: "hr", status: "active" }]),

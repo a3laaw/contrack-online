@@ -89,6 +89,19 @@ try {
   assert.equal(hrView.modules[0].unresolvedSurfaces.length, 5);
   assert(hrView.modules[0].delta.some(row => row.entity === 'payroll' && row.operation === 'read' && row.outcome === 'unresolved' && row.after.length === 0));
   assert.deepEqual({ rows: await db.employee.count({ where: { companyId: companies[0].id } }), batches: await db.payrollBatch.count({ where: { companyId: companies[0].id } }) }, hrFixtureState);
+  await db.userPermission.createMany({ data: [
+    { userId: reviewer.id, permKey: 'screen_fiscal_close', allowed: true },
+    { userId: reviewer.id, permKey: 'action_print_statement', allowed: false },
+  ] });
+  const companyFiscalRows = () => db.fiscalYear.count({ where: { companyId: companies[0].id } });
+  const fiscalBefore = await companyFiscalRows();
+  const accounting = (await expectStatus(call(`/api/permissions-v4/${reviewer.id}?group=accounting:manager`, 'GET', token), 200)).comparison;
+  assert.equal(accounting.activation, 'blocked');
+  assert.equal(accounting.modules[0].state, 'core');
+  assert.equal(accounting.modules[0].unresolvedSurfaces.length, 6);
+  assert(accounting.modules[0].delta.some(row => row.entity === 'financialPeriods' && row.operation === 'read' && row.outcome === 'unresolved'));
+  assert(accounting.modules[0].explicitlyDenied.some(rule => rule.key === 'action_print_statement'));
+  assert.equal(await companyFiscalRows(), fiscalBefore, 'read-only comparison must not initialize the fiscal calendar');
   const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
   assert(maintenanceTypes.includes('صيانة دورية'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);

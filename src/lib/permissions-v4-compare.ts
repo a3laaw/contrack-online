@@ -5,6 +5,14 @@ import type { Grant, Operation, Scope } from "./permissions-v4-policy";
 type Mapping = { entity: string; operation: Operation; key: string; reach: string; currentScope: Scope; mixed?: true; archiveHistory?: true };
 type UnresolvedSurface = { label: string; detail: string };
 const surfaceGaps: Partial<Record<BundleModule, readonly UnresolvedSurface[]>> = {
+  accounting: [
+    { label: "السندات والتسويات المرتبطة", detail: "عرض السند لا يمنح تعديله أو إلغاءه. الوصف والمبلغ والروابط والقيود الناتجة تحتاج مراجعة منفصلة." },
+    { label: "الفواتير والمخرجات المرتبطة", detail: "اعزل فاتورة الخدمة عن تعديل مستند المقاولات. ملف الفاتورة وكشف العميل يتطلبان مراجعة الطباعة وحقول الاتصال والمبالغ." },
+    { label: "الأستاذ والقوائم والتصدير", detail: "افصل العرض والملف المطبوع والتصدير. راجع المجاميع والفلاتر والبيانات المرتبطة بالعقود والعملاء وغيرها." },
+    { label: "المسودة والترحيل والعكس", detail: "إنشاء مسودة يختلف عن الترحيل المباشر واعتماد المسودة أو عكس القيد. لا يُستنتج حق الترحيل من حق عرض الشاشة." },
+    { label: "كشف البنك والتسوية", detail: "قراءة كشف البنك غير الاستيراد أو الربط أو الترحيل أو الإقفال. افصل حقول الحساب والحركة البنكية عن أشكال العرض والطباعة." },
+    { label: "الفترات المحاسبية", detail: "العرض القديم قد ينشئ الفترات الناقصة. راجع القراءة الخالصة مستقلة عن فتح الفترة والإقفال الشهري والسنوي." },
+  ],
   contracting: [
     { label: "الأرشيف لا يفتح التشغيل", detail: "السجل التاريخي قد يبقى متاحاً بعد الإيقاف؛ الإنشاء والتعديل والتشغيل مثل التوقعات لا تتبع حق عرض الأرشيف." },
     { label: "المبالغ والمخرجات المرتبطة", detail: "التكاليف والربحية والمطالبات وروابط العميل تحتاج مراجعة مستقلة. لا يثبت حق الشاشة حق عرض الحقل أو السجل المرتبط." },
@@ -28,7 +36,16 @@ const surfaceGaps: Partial<Record<BundleModule, readonly UnresolvedSurface[]>> =
 // Only verified gates are an equivalence candidate. A mapped entry represents the
 // listed endpoints' operation/row gate, not every output, aggregate or import route.
 const reviewed: readonly Mapping[] = [
-  { entity: "customers", operation: "read", key: "screen_customers", reach: "GET /api/customers (قائمة العملاء)", currentScope: "company" },
+  { entity: "customers", operation: "read", key: "screen_customers", reach: "GET /api/customers (قائمة العملاء؛ لا تشمل كشف الحساب أو طباعته)", currentScope: "company" },
+  { entity: "serviceInvoices", operation: "read", key: "screen_invoices", reach: "GET /api/invoices, /api/invoices/[id] (مسار مشترك؛ روابط المقاولات وملف الطباعة غير محسومة)", currentScope: "company", mixed: true },
+  { entity: "vouchers", operation: "read", key: "screen_vouchers", reach: "GET /api/vouchers, /api/vouchers/[id] (القائمة والتفصيل؛ الروابط والمبالغ غير محسومة)", currentScope: "company", mixed: true },
+  { entity: "vouchers", operation: "create", key: "action_add_voucher", reach: "POST /api/vouchers (إنشاء؛ القيود والروابط والسند المجمّع مستقلة)", currentScope: "company", mixed: true },
+  { entity: "vouchers", operation: "cancel", key: "action_cancel_voucher", reach: "DELETE /api/vouchers/[id] (إلغاء موثق؛ المسارات الأخرى منفصلة)", currentScope: "company", mixed: true },
+  { entity: "journal", operation: "read", key: "screen_journal_entries", reach: "GET /api/journal-entries, /api/journal-entries/[id] (القيد وأطرافه؛ المبالغ والروابط غير محسومة)", currentScope: "company", mixed: true },
+  { entity: "journal", operation: "create", key: "screen_journal_entries", reach: "POST /api/journal-entries (بوابة أولية؛ قد ينشئ مسودة أو يرحّل، حسب ضوابط العملية)", currentScope: "company", mixed: true },
+  { entity: "financialStatements", operation: "read", key: "screen_financial_statements", reach: "GET /api/reports/financial-statements (عرض القوائم فقط؛ الأستاذ والطباعة والتصدير مستقلة)", currentScope: "company", mixed: true },
+  { entity: "bankRecon", operation: "read", key: "screen_bank_recon", reach: "GET /api/reports/bank-reconciliation (التسوية؛ الكشف وحقول البنك والملف غير محسومة)", currentScope: "company", mixed: true },
+  { entity: "financialPeriods", operation: "read", key: "screen_fiscal_close", reach: "GET /api/fiscal-periods (قد ينشئ فترات؛ ليس قارئاً خالصاً)", currentScope: "company", mixed: true },
   { entity: "contracts", operation: "read", key: "screen_contracts", reach: "GET /api/contracts/[id] (تفصيل تاريخي؛ المبالغ والإحالات غير محسومة)", currentScope: "company", mixed: true, archiveHistory: true },
   { entity: "contracts", operation: "update", key: "action_edit_contract", reach: "PATCH /api/contracts/[id] (تعديل تشغيلي؛ لا يعمل في الأرشيف)", currentScope: "company", mixed: true },
   { entity: "contracts", operation: "export", key: "screen_contracts", reach: "GET /api/contracts/[id]/pay-export (تصدير الدفعات القديم؛ يلزمه حق مستقل في v4)", currentScope: "company", mixed: true, archiveHistory: true },
