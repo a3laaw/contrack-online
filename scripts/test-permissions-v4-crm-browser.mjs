@@ -24,6 +24,28 @@ const useHarness = process.env.CONTRACK_PILOT_BROWSER_HARNESS === '1';
 const fixtureDir = new URL('../src/app/v4-crm-browser-check/', import.meta.url);
 const entry = useHarness ? `${base}/v4-crm-browser-check` : `${base}/`;
 let fixtureInstalled = false;
+const legacyUi = 'nav, [aria-label="التطبيقات — كل الوحدات"], [aria-label="بحث شامل (Ctrl+K)"]';
+const checkNoLegacyFlash = async page => assert.equal(await page.evaluate(() => window.crmLegacyShellObserved), false);
+const openPilotPage = async (page, fixture, password) => {
+  await page.evaluateOnNewDocument(selector => {
+    window.crmLegacyShellObserved = false;
+    new MutationObserver(records => {
+      if (document.querySelector(selector) || records.some(record => [...record.addedNodes].some(node => node instanceof Element && (node.matches(selector) || node.querySelector(selector))))) {
+        window.crmLegacyShellObserved = true;
+      }
+    }).observe(document, { attributes: true, subtree: true, childList: true });
+  }, legacyUi);
+  if (useHarness) await page.setCookie({ name: 'ctrk_session', value: fixture.token, domain: '127.0.0.1' });
+  await page.goto(entry, { waitUntil: 'domcontentloaded' });
+  if (!useHarness) {
+    await page.waitForSelector('#username');
+    await page.type('#username', fixture.username);
+    await page.type('#password', password);
+    const login = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/login' && response.status() === 200);
+    await page.click('form button[type="submit"]');
+    await login;
+  }
+};
 const salt = randomBytes(16).toString('hex'), password = randomBytes(15).toString('base64url'), tag = randomBytes(4).toString('hex');
 const passwordHash = pbkdf2Sync(password, Buffer.from(salt, 'hex'), 200000, 32, 'sha256').toString('hex');
 let browser;
@@ -48,22 +70,32 @@ try {
       { companyId: company.id, createdBy: user.id, opportunityNumber: `OPP-${amount ? '101' : '001'}`, name: 'توسعة مستودع الشويخ', expectedAmount: 15500, expectedCloseDate: '2027-01-14', source: 'زيارة', notes: 'PRIVATE-FIXTURE-NOTE' },
       { companyId: company.id, createdBy: user.id, opportunityNumber: `OPP-${amount ? '102' : '002'}`, name: 'عقد صيانة لمبنى إداري', stage: 'مقبولة', expectedAmount: 1300 },
     ] });
-    const response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user.username, password }) });
-    assert.equal(response.status, 200);
-    users.push({ token: (await response.json()).token, mode, amount, userId: user.id, roleId: role.id });
+    let token;
+    if (useHarness) {
+      const response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user.username, password }) });
+      assert.equal(response.status, 200);
+      ({ token } = await response.json());
+    }
+    users.push({ token, username: user.username, mode, amount, userId: user.id, roleId: role.id });
   }
   await db.opportunity.create({ data: { companyId: company.id, createdBy: admin.id, opportunityNumber: 'OPP-103', name: 'فرصة أخرى خارج النطاق', expectedAmount: 87000 } });
   const room = 'main[aria-label="مساحة تجربة فرص البيع"]';
   const root = '[aria-label="تجربة فرص البيع"]';
   const summary = '[aria-label="ملخص الفرص المسموح بها"]';
-  for (const { token, mode, amount } of users) {
+  for (const fixture of users) {
+    const { mode, amount } = fixture;
     browser = await puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
     const page = await browser.newPage();
     await page.setViewport(amount ? { width: 375, height: 820, isMobile: true, hasTouch: true } : { width: 1280, height: 800 });
-    await page.setCookie({ name: 'ctrk_session', value: token, domain: '127.0.0.1' });
-    await page.goto(entry, { waitUntil: 'domcontentloaded' });
+    await openPilotPage(page, fixture, password);
     await page.waitForSelector(`${room} ${root} li`);
-    assert.equal(await page.$('nav'), null);
+    await checkNoLegacyFlash(page);
+    if (!useHarness) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`${room} ${root} li`);
+      assert.equal(await page.$('#username'), null);
+      await checkNoLegacyFlash(page);
+    }
     assert.equal(await page.$eval(`${room} > header button`, button => button.innerText), 'تسجيل الخروج');
     await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('معدل التحويل:'), {}, summary);
     const text = await page.$eval(root, node => node.innerText);
@@ -104,24 +136,29 @@ try {
   browser = await puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
   const page = await browser.newPage();
   await page.setViewport({ width: 375, height: 820, isMobile: true, hasTouch: true });
-  await page.setCookie({ name: 'ctrk_session', value: reader.token, domain: '127.0.0.1' });
-  await page.goto(entry, { waitUntil: 'domcontentloaded' });
+  await openPilotPage(page, reader, password);
   await page.waitForFunction(() => document.body.innerText.includes('فرصة أخرى خارج النطاق') && document.body.innerText.includes('المبلغ المتوقع للفرص المفتوحة:'));
   // Let a company-wide list response finish while holding the overlapping summary
   // request. Narrow the fixture binding before the summary reaches the server.
   await page.setRequestInterception(true);
   let holdFirstSummary = true;
   let failNextSummary = false;
+  let failNextDetail = false;
   let waitHeld;
   const summaryHeld = new Promise(resolve => { waitHeld = resolve; });
   page.on('request', request => {
-    const isSummary = new URL(request.url()).pathname === '/api/opportunities/summary';
+    const path = new URL(request.url()).pathname;
+    const isSummary = path === '/api/opportunities/summary';
+    const isDetail = /^\/api\/opportunities\/[1-9]\d*$/.test(path);
     if (isSummary && holdFirstSummary) {
       holdFirstSummary = false;
       waitHeld(request);
     } else if (isSummary && failNextSummary) {
       failNextSummary = false;
       void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic summary outage' }) });
+    } else if (isDetail && failNextDetail) {
+      failNextDetail = false;
+      void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic detail outage' }) });
     } else void request.continue().catch(() => {});
   });
   const wideListWhileHeld = page.waitForResponse(response => new URL(response.url()).pathname === '/api/opportunities' && response.status() === 200);
@@ -163,6 +200,31 @@ try {
   assert(!(await page.$eval('[aria-label="تفاصيل الفرصة"]', node => node.innerText)).includes('2027-01-14'));
   await page.setOfflineMode(false);
   await page.waitForFunction(() => document.querySelector('[aria-label="تفاصيل الفرصة"]')?.textContent.includes('2027-01-14'));
+
+  const detailPanel = '[aria-label="تفاصيل الفرصة"]';
+  const secondDetail = '[aria-label="عرض تفاصيل عقد صيانة لمبنى إداري"]';
+  await page.setOfflineMode(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  // Start only a new detail query while offline. The already verified list and
+  // summary remain healthy and mounted, so only the detail can become paused.
+  await page.click(secondDetail);
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('جارٍ التحقق من صلاحية عرض التفاصيل'), {}, detailPanel);
+  assert.equal(await page.$$eval(`${root} li`, rows => rows.length), 2);
+  assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
+  assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('2027-01-14'));
+  await page.setOfflineMode(false);
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('عقد صيانة لمبنى إداري'), {}, detailPanel);
+  failNextDetail = true;
+  const detailOutage = page.waitForResponse(response => /^\/api\/opportunities\/[1-9]\d*$/.test(new URL(response.url()).pathname) && response.status() === 503);
+  await page.click('[aria-label="عرض تفاصيل توسعة مستودع الشويخ"]');
+  await detailOutage;
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('التفاصيل غير متاحة الآن.'), {}, detailPanel);
+  assert.equal(await page.$$eval(`${root} li`, rows => rows.length), 2);
+  assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
+  assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('2027-01-14'));
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('2027-01-14'), {}, detailPanel);
+  await checkNoLegacyFlash(page);
   await db.companyModule.update({ where: { companyId_code: { companyId: company.id, code: 'crm' } }, data: { status: 'disabled' } });
   const denialAfterFocus = page.waitForResponse(response => new URL(response.url()).pathname === '/api/opportunities' && response.status() === 403);
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
@@ -172,7 +234,7 @@ try {
   assert.equal(await page.$(summary), null);
   assert(!(await page.$eval('[aria-label="تفاصيل الفرصة"]', node => node.innerText)).includes('2027-01-14'));
   await capture(page, 'shell-denied');
-  console.log(`CRM UI passed (${useHarness ? 'local component harness' : 'full home page'}): pilot landing and sign-out, scoped detail, overlapping policy change, non-auth summary failure, offline pause/reconnect, and module denial.`);
+  console.log(`CRM UI passed (${useHarness ? 'local component harness' : 'full home page'}): pilot landing and sign-out, scoped detail, overlapping policy change, non-auth summary and detail failure, isolated detail pause/reconnect, and module denial.`);
 } finally {
   try { await browser?.close(); }
   finally {
