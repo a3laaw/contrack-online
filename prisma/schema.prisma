@@ -32,6 +32,7 @@ model Company {
   subscription Subscription?   @relation("SubscriptionCompany")
   modules      CompanyModule[] @relation("CompanyModules")
   divisions    Division[]      @relation("CompanyDivisions")
+  permissionPilotRoles PermissionPilotRole[]
 
   @@map("companies")
 }
@@ -120,6 +121,38 @@ model UserPermission {
 
   @@id([userId, permKey])
   @@map("user_permissions")
+}
+
+// Isolated v4 pilot only. Operational routes do not consume these role definitions.
+model PermissionPilotRole {
+  companyId Int                     @map("company_id")
+  id        String                  @default(uuid()) @db.Uuid
+  name      String
+  nameKey   String                  @map("name_key")
+  revision  Int                     @default(1)
+  company   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions  PermissionPilotVersion[]
+
+  @@id([companyId, id])
+  @@unique([companyId, nameKey])
+  @@map("permission_pilot_roles")
+}
+
+// Append-only role revisions double as the tenant-scoped audit trail for the pilot.
+model PermissionPilotVersion {
+  companyId  Int                 @map("company_id")
+  roleId     String              @map("role_id") @db.Uuid
+  revision   Int
+  name       String
+  grants     Json
+  change     Json
+  actorId    Int                 @map("actor_id")
+  actorName  String              @map("actor_name")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  role       PermissionPilotRole @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Cascade)
+
+  @@id([companyId, roleId, revision])
+  @@map("permission_pilot_versions")
 }
 
 model FeatureFlag {

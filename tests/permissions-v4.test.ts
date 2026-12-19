@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { BUNDLE_LEVELS, BUNDLE_MODULES, canOpenPermissionsPreview, legacyConfiguredGrants, moduleStates, permissionsModuleForNav, selectableLevels } from "../src/lib/permissions-v4-bundles";
 import { bundleGrants, V4_CATALOG } from "../src/lib/permissions-v4-catalog";
-import { authorizeOperation, diffGrants, unionGrants, validPolicyGrant } from "../src/lib/permissions-v4-policy";
+import { authorizeOperation, diffGrants, operationEditImpact, unionGrants, validPolicyGrant } from "../src/lib/permissions-v4-policy";
+import { computePermissionsComparison } from "../src/lib/permissions-v4-compare";
+import { roleDraftSchema, rolePilotEnvironment, validateRoleDraft } from "../src/lib/permissions-v4-role-drafts";
 import type { CompanyPolicy, Grant, Member, PolicyCatalog, Source } from "../src/lib/permissions-v4-policy";
 
 const catalog: PolicyCatalog = { ...V4_CATALOG, workOrders: { module: "maintenance", label: "work orders", operations: { read: ["company", "assigned"], update: ["assigned"], export: ["company", "assigned"] }, fields: { cost: "cost" } } };
@@ -50,6 +52,36 @@ describe("v4 permission planner", () => {
     expect(canOpenPermissionsPreview({ role: "developer", companyId: 2, homeCompanyId: 2 })).toBe(false);
     expect(canOpenPermissionsPreview({ role: "secretary", companyId: 2, homeCompanyId: 2 })).toBe(false);
   });
+  test("server comparison distinguishes subset, expansion over an explicit legacy deny, and unknown mappings", () => {
+    const states = moduleStates([{ code: "crm", status: "active" }, { code: "contracting", status: "disabled" }]);
+    const compare = (overrides: { permKey: string; allowed: boolean }[]) => computePermissionsComparison({
+      active: true, role: "secretary", states, legacy: legacyConfiguredGrants("secretary", overrides), draft: { crm: "reader", contracting: "reader" }, moduleVersions: { crm: "2026-12-19T07:12:13.000Z" },
+    });
+    const first = compare([]);
+    expect(first.activation).toBe("blocked");
+    const crm = first.modules.find(row => row.code === "crm");
+    expect(crm?.moduleVersion).toBe("2026-12-19T07:12:13.000Z");
+    expect(crm?.delta.find(item => item.operation === "read")).toMatchObject({ before: ["company"], after: ["own"], outcome: "reduced" });
+    expect(first.modules.find(row => row.code === "contracting")?.delta.every(item => item.outcome === "unresolved")).toBe(true);
+    const denied = compare([{ permKey: "screen_opportunities", allowed: false }]).modules.find(row => row.code === "crm");
+    expect(denied?.delta.find(item => item.operation === "read")).toMatchObject({ before: [], after: ["own"], outcome: "expanded", explicitDeny: true, source: "override" });
+    expect(denied?.explicitlyDenied.map(item => item.key)).toContain("screen_opportunities");
+  });
+  test("local pilot rejects external, production, and development non-pilot databases", () => {
+    const valid = { NODE_ENV: "development", NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW: "1", PERMISSIONS_V4_LOCAL_ROLE_PILOT: "1", DATABASE_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot", DIRECT_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot" };
+    expect(rolePilotEnvironment(valid)).toBe(true);
+    expect(rolePilotEnvironment({ ...valid, NODE_ENV: "production" })).toBe(false);
+    expect(rolePilotEnvironment({ ...valid, DIRECT_URL: "postgresql://contrack@database.example/contrack_permissions_pilot" })).toBe(false);
+    expect(rolePilotEnvironment({ ...valid, DATABASE_URL: "postgresql://contrack@127.0.0.1:5433/contrack" })).toBe(false);
+    expect(rolePilotEnvironment({ ...valid, DATABASE_URL: `${valid.DATABASE_URL}?host=db.example` })).toBe(false);
+  });
+  test("role drafts reject protected permissions, archive writes and unaccompanied field access", () => {
+    const states = moduleStates([{ code: "contracting", status: "disabled" }]);
+    expect(roleDraftSchema.safeParse({ name: "new role", grants: [{ entity: "company", operation: "grantAdmin", scope: "company", denied: true }] }).success).toBe(false);
+    expect(validateRoleDraft({ name: "مدير الصلاحيات", grants: [] }, states)).toBeNull();
+    expect(validateRoleDraft({ name: "new role", grants: [{ entity: "contracts", operation: "update", scope: "company" }] }, states)).toBeNull();
+    expect(validateRoleDraft({ name: "new role", grants: [{ entity: "bankRecon", operation: "read", scope: "company", field: "bankAccount" }] }, states)).toBeNull();
+  });
   test("legacy explicit denials, protected roles and unknown stored overrides remain visible", () => {
     const data = [{ permKey: "screen_contracts", allowed: false }, { permKey: "old_unknown_key", allowed: true }];
     const lookup = (role: string, key: string) => legacyConfiguredGrants(role, data).find(grant => grant.key === key);
@@ -96,6 +128,22 @@ describe("v4 deny-by-default policy", () => {
     expect(check({ policy: { ...policy, modules: moduleStates([]) }, entity: "contracts", sources }).reason).toBe("inactive");
     expect(check({ policy: { ...policy, contractingReview: 3 }, entity: "contracts", operation: "update", sources }).reason).toBe("contracting-review");
     expect(check({ policy, entity: "contracts", operation: "update", sources }).allowed).toBe(true);
+  });
+  test("archive write generations remain distinct in unions and diffs", () => {
+    const first: Grant = { entity: "contracts", operation: "update", scope: "company", archiveReview: 2 };
+    const second = { ...first, archiveReview: 3 };
+    expect(unionGrants([role([first]), role([second], "other")])).toEqual([first, second]);
+    expect(diffGrants([first], [second])).toEqual({ added: [second], removed: [first] });
+  });
+  test("changing an operation never silently expands or transfers a sensitive field scope", () => {
+    const narrow: Grant = { ...read, scope: "assigned", field: "cost" };
+    const wider = operationEditImpact([{ ...read, scope: "assigned" }, narrow], read.entity, read.operation, "company");
+    expect(wider.retained).toEqual([narrow]); expect(wider.removed).toEqual([]);
+    expect(wider.next).toContainEqual(narrow);
+    const incompatible = operationEditImpact([read, readCost], read.entity, read.operation, "assigned");
+    expect(incompatible.retained).toEqual([]); expect(incompatible.removed).toEqual([readCost]);
+    const remove = operationEditImpact([read, readCost], read.entity, read.operation, undefined);
+    expect(remove.removed).toEqual([readCost]); expect(remove.next).toEqual([]);
   });
   test("removing one source keeps the grant while another source still supplies it", () => {
     const before = unionGrants([role([read, update]), role([read], "inherited", true)]);

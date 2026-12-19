@@ -71,10 +71,22 @@ export function authorizeOperation(input: {
   return { allowed: true, reason: "allowed", sources: [...used.values()] };
 }
 
-export function grantId({ entity, operation, scope, field }: Grant): string { return JSON.stringify([entity, operation, scope, field ?? null]); }
+export function grantId({ entity, operation, scope, field, archiveReview }: Grant): string { return JSON.stringify([entity, operation, scope, field ?? null, archiveReview ?? null]); }
 
 export function unionGrants(sources: readonly Source[]): Grant[] {
   return [...new Map(sources.flatMap(({ grants }) => grants.map(grant => [grantId(grant), grant] as const))).values()];
+}
+
+export function operationEditImpact(grants: readonly Grant[], entity: string, operation: Operation, scope: Scope | undefined) {
+  const matches = (grant: Grant) => grant.entity === entity && grant.operation === operation;
+  const touched = grants.filter(grant => matches(grant) && grant.field !== undefined);
+  const retained = touched.filter(grant => scope !== undefined && (scope === "company" || grant.scope === scope));
+  const removed = touched.filter(grant => !retained.includes(grant));
+  return {
+    retained,
+    removed,
+    next: [...grants.filter(grant => !matches(grant)), ...retained, ...(scope === undefined ? [] : [{ entity, operation, scope }])],
+  };
 }
 
 export function diffGrants(before: readonly Grant[], after: readonly Grant[]) {
