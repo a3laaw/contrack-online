@@ -9,6 +9,7 @@ import {
   HandCoins,
   HardHat,
   Loader2,
+  LockKeyhole,
   Printer,
   ScrollText,
   Users as UsersIcon,
@@ -56,7 +57,13 @@ interface StatementViewProps {
   onConsumePreset?: () => void;
 }
 
-type FinCardDef = { label: string; value: number; icon: React.ComponentType<{ className?: string }>; tone?: string };
+type FinCardDef = {
+  label: string;
+  value: number;
+  icon: React.ComponentType<{ className?: string }>;
+  tone?: string;
+  featured?: boolean;
+};
 
 function FinCards({ cards }: { cards: FinCardDef[] }) {
   return (
@@ -64,7 +71,7 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
       {cards.map((c) => {
         const Icon = c.icon;
         return (
-          <Card key={c.label}>
+          <Card key={c.label} className={c.featured ? "col-span-2 border-primary/30 bg-primary/5 lg:col-span-1" : undefined}>
             <CardContent className="flex items-center gap-3 p-3">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-ink">
                 <Icon className="size-4" />
@@ -255,7 +262,9 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
           <div>
             <h1 className="text-lg font-bold leading-tight">كشوف الحساب</h1>
             <p className="text-xs text-muted-foreground">
-              الفواتير «للعلم» فقط ولا تخفض المديونية — المتبقي = القيمة الحالية − المحصّل
+              {kind === "subcontractor"
+                ? "الصافي القابل للصرف = المتبقي للمقاول − المحتجز الحالي"
+                : "الفواتير «للعلم» فقط ولا تخفض المديونية — المتبقي = القيمة الحالية − المحصّل"}
             </p>
           </div>
         </div>
@@ -520,18 +529,23 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
       ) : (
         subData && (
           <div className="space-y-3">
-            <FinCards
-              cards={[
-                { label: "إجمالي المدين (عقود الباطن)", value: subData.totals?.debit ?? 0, icon: Wallet },
-                { label: "إجمالي الدائن (المنصرف)", value: subData.totals?.credit ?? 0, icon: HandCoins },
-                {
-                  label: "المتبقي للمقاول",
-                  value: subData.totals?.remaining ?? 0,
-                  icon: Banknote,
-                  tone: (subData.totals?.remaining ?? 0) > 0.001 ? "text-status-warn" : "text-status-done",
-                },
-              ]}
-            />
+            <div className="space-y-1.5 print:break-inside-avoid">
+              {subData.subcontractor && (
+                <p className="hidden text-sm font-semibold print:block">
+                  مقاول الباطن: {subData.subcontractor.name} (<bdi>{subData.subcontractor.subCode}</bdi>)
+                </p>
+              )}
+              <FinCards
+                cards={[
+                  { label: "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
+                  { label: "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
+                  { label: "المتبقي للمقاول (قبل خصم المحتجز)", value: subData.totals.remaining, icon: Banknote },
+                  { label: "المحتجز الحالي", value: subData.totals.currentRetention, icon: LockKeyhole },
+                  { label: "الصافي القابل للصرف حاليًا", value: subData.totals.netPayable, icon: Banknote, featured: true },
+                ]}
+              />
+              {to && <p className="text-xs text-muted-foreground">المحتجز والصافي حسب تاريخ نهاية الفترة: <bdi>{to}</bdi></p>}
+            </div>
             <StatementTable
               rows={subData.rows ?? []}
               totals={subData.totals ?? null}

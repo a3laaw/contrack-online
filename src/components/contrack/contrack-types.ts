@@ -1,3 +1,5 @@
+import type { SubcontractorRetentionDisplay } from "@/lib/subcontractor-statement-core";
+
 /**
  * أنواع مشتركة لعميل ConTrack — مطابقة لعقد الـAPI الخلفي الفعلي.
  * المبالغ تصل كأرقام (الخلفي يحوّل Decimal إلى number).
@@ -1830,7 +1832,7 @@ export interface CustomerStatementResponse {
 export interface SubcontractorStatementResponse {
   subcontractor?: { id: number; name: string; subCode: string };
   rows: StatementRow[];
-  totals: StatementTotals;
+  totals: StatementTotals & SubcontractorRetentionDisplay;
 }
 
 /** هدف فتح شاشة الكشوفات مسبق التعبئة */

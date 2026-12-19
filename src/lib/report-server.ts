@@ -32,6 +32,7 @@ import {
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
 import { accruedCostByContract, invoicedByContract, laborCostByContract, unlinkedCostTotal } from "@/lib/profit-accrual-server";
 import { classifyStageExecution } from "@/lib/followup-alerts";
+import { subcontractorRetentionDisplay, type SubcontractorRetentionDisplay } from "@/lib/subcontractor-statement-core";
 
 // ===================================================================
 // المكتبة الخلفية المشتركة للتقارير وكشوف الحساب (Task 10-a)
@@ -640,7 +641,7 @@ export async function buildCustomerStatement(
 export interface SubcontractorStatementResult {
   subcontractor: { id: number; subCode: string; name: string; phone: string };
   rows: StatementRow[];
-  totals: { debit: number; credit: number; remaining: number; opening: number };
+  totals: { debit: number; credit: number; remaining: number; opening: number } & SubcontractorRetentionDisplay;
   dateFrom: string;
   dateTo: string;
 }
@@ -652,7 +653,7 @@ export async function buildSubcontractorStatement(
 ): Promise<SubcontractorStatementResult | null> {
   const sub = await db.subcontractor.findUnique({
     where: { id: subId },
-    select: { id: true, subCode: true, name: true, phone: true },
+    select: { id: true, subCode: true, name: true, phone: true, companyId: true },
   });
   if (!sub) return null;
   const from = opts.from || "";
@@ -720,10 +721,25 @@ export async function buildSubcontractorStatement(
     credit = r3(credit + r.credit);
   }
 
+  // The liability ledger, not the original certificate amount: posted releases
+  // and reversals reduce the balance. Match the statement's closing date, not
+  // its start date, so holdbacks carried into the period still count.
+  const retention = subContracts.length ? await db.journalLine.aggregate({
+    where: {
+      subContractId: { in: subContracts.map((sc) => sc.id) },
+      account: { companyId: sub.companyId, code: { startsWith: "2122" } },
+      entry: { companyId: sub.companyId, status: "posted", ...(to ? { entryDate: { lte: to } } : {}) },
+    },
+    _sum: { debit: true, credit: true },
+  }) : null;
+
   return {
-    subcontractor: sub,
+    subcontractor: { id: sub.id, subCode: sub.subCode, name: sub.name, phone: sub.phone },
     rows,
-    totals: { debit, credit, remaining: balance, opening },
+    totals: {
+      debit, credit, remaining: balance, opening,
+      ...subcontractorRetentionDisplay(balance, Number(retention?._sum.credit ?? 0), Number(retention?._sum.debit ?? 0)),
+    },
     dateFrom: from,
     dateTo: to,
   };
