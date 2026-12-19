@@ -155,11 +155,14 @@ try {
       const subscription = await db.subscription.findUniqueOrThrow({ where: { companyId: company.id }, include: { plan: true } });
       assert.equal(subscription.status, 'trial');
       assert.deepEqual(await db.auditLog.findMany({
-        where: { username: actor.username, entityName: company.name }, orderBy: { id: 'asc' },
-        select: { entityType: true, entityId: true, action: true, newStatus: true },
+        where: { OR: [
+          { entityType: 'company', entityId: company.id },
+          { entityType: 'subscription', entityId: subscription.id },
+        ] }, orderBy: { id: 'asc' },
+        select: { entityType: true, entityId: true, entityName: true, action: true, newStatus: true, username: true },
       }), [
-        { entityType: 'company', entityId: company.id, action: 'إنشاء', newStatus: '' },
-        { entityType: 'subscription', entityId: subscription.id, action: 'اشتراك', newStatus: `${subscription.plan.name}/trial` },
+        { entityType: 'company', entityId: company.id, entityName: company.name, action: 'إنشاء', newStatus: '', username: actor.username },
+        { entityType: 'subscription', entityId: subscription.id, entityName: company.name, action: 'اشتراك', newStatus: `${subscription.plan.name}/trial`, username: actor.username },
       ]);
     };
     await assertCompanyAudits(seeded, developer);
@@ -190,15 +193,40 @@ try {
     // Fail only the final audit insert, after the subscription and first audit were written.
     const auditFailDraft = { name: `Late audit rollback ${key}`, modules: ['crm'], adminUsername: `audit_retry_admin_${key}`, adminPassword: password, planCode: 'trial' };
     const auditFailBaseline = await companyArtifactCounts();
-    await db.$executeRaw`ALTER TABLE audit_log ADD CONSTRAINT local_company_subscription_audit_failure_fixture CHECK (entity_type <> 'subscription' OR left(entity_name, 20) <> 'Late audit rollback ') NOT VALID`;
+    await db.$transaction(async tx => {
+      await tx.$executeRaw`CREATE SEQUENCE local_company_subscription_audit_hits`;
+      await tx.$executeRaw`CREATE FUNCTION local_company_subscription_audit_fail() RETURNS trigger LANGUAGE plpgsql AS $fixture$
+        BEGIN
+          -- Mark the branch only if the subscription and the first audit are both visible in this transaction.
+          IF EXISTS (
+            SELECT 1 FROM subscriptions AS s
+            JOIN audit_log AS a ON a.entity_type = 'company' AND a.entity_id = s.company_id
+            WHERE s.id = NEW.entity_id AND a.entity_name = NEW.entity_name AND a.username = NEW.username
+          ) THEN
+            PERFORM nextval('local_company_subscription_audit_hits');
+          END IF;
+          RAISE check_violation USING MESSAGE = 'disposable fixture rejected the final subscription audit';
+        END;
+      $fixture$`;
+      await tx.$executeRaw`CREATE TRIGGER local_company_subscription_audit_failure_fixture BEFORE INSERT ON audit_log
+        FOR EACH ROW WHEN (NEW.entity_type = 'subscription' AND left(NEW.entity_name, 20) = 'Late audit rollback ')
+        EXECUTE FUNCTION local_company_subscription_audit_fail()`;
+    });
     try {
       await expectStatus(call('/api/companies', 'POST', developerToken, auditFailDraft), 500);
+      // Postgres sequence increments survive a transaction rollback. An earlier 500 cannot pass this check.
+      const [hits] = await db.$queryRaw`SELECT last_value::int AS count, is_called AS called FROM local_company_subscription_audit_hits`;
+      assert.deepEqual(hits, { count: 1, called: true });
       assert.deepEqual(await companyArtifactCounts(), auditFailBaseline);
       assert.equal(await db.company.count({ where: { name: auditFailDraft.name } }), 0);
       assert.equal(await db.user.count({ where: { username: auditFailDraft.adminUsername } }), 0);
       assert.equal(await db.auditLog.count({ where: { entityName: auditFailDraft.name } }), 0);
     } finally {
-      await db.$executeRaw`ALTER TABLE audit_log DROP CONSTRAINT local_company_subscription_audit_failure_fixture`;
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`DROP TRIGGER local_company_subscription_audit_failure_fixture ON audit_log`;
+        await tx.$executeRaw`DROP FUNCTION local_company_subscription_audit_fail()`;
+        await tx.$executeRaw`DROP SEQUENCE local_company_subscription_audit_hits`;
+      });
     }
     const auditRetried = (await expectStatus(call('/api/companies', 'POST', developerToken, auditFailDraft), 201)).company;
     await assertCompanyAudits(auditRetried, developer);
