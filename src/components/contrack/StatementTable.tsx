@@ -27,11 +27,15 @@ export function StatementTable({
   rows,
   totals,
   loading,
+  footerLabel = "الإجماليات — مدين / دائن / المتبقي",
+  footerNote,
   emptyMessage = "لا حركات في هذا الكشف",
 }: {
   rows: StatementRow[];
   totals?: StatementTotals | null;
   loading?: boolean;
+  footerLabel?: string;
+  footerNote?: string;
   emptyMessage?: string;
 }) {
   return (
@@ -126,8 +130,9 @@ export function StatementTable({
               {totals && (
                 <TableFooter>
                   <TableRow className="sticky bottom-0 bg-muted font-semibold">
-                    <TableCell colSpan={4} className="text-sm">
-                      الإجماليات — مدين / دائن / المتبقي
+                    <TableCell colSpan={4} className={footerNote ? "whitespace-normal text-sm" : "text-sm"}>
+                      {footerLabel}
+                      {footerNote && <div className="text-xs font-normal text-muted-foreground">{footerNote}</div>}
                     </TableCell>
                     <TableCell className="text-start whitespace-nowrap tabular-nums">
                       {formatKWD(totals.debit)}

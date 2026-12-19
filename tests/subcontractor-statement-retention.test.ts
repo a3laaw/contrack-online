@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   closeSubcontractorStatement,
+  hasUnresolvedRetentionDates,
+  isSubcontractorStatementDay,
   reconcileSubcontractorRetention,
   subcontractorRetentionDisplay,
   subcontractorRetentionWhere,
@@ -140,4 +142,16 @@ test("a cutoff excludes movements without a valid civil date and reports the exc
   const period = closeSubcontractorStatement(moves, "2020-02-01", "2020-03-05");
   expect(period.undatedMovementCount).toBe(2);
   expect(period.totals).toEqual({ opening: 0, debit: 10, credit: 0, remaining: 10 });
+});
+
+test("invalid dates on posted 2122 are excluded before comparison and flagged only when relevant", () => {
+  const dates = ["2020-02-29", "2020-02-31", "", "z-unordered"];
+  const invalid = dates.filter((date) => !isSubcontractorStatementDay(date));
+  expect(invalid).toEqual(["2020-02-31", "", "z-unordered"]);
+  const where = subcontractorRetentionWhere(40, "2020-03-04", invalid);
+  expect(where.entry).toEqual({ companyId: 40, status: "posted", entryDate: { lte: "2020-03-04", notIn: invalid } });
+  expect(hasUnresolvedRetentionDates([{ subContractId: 9 }], new Set([9]))).toBe(false);
+  expect(hasUnresolvedRetentionDates([{ subContractId: 8 }], new Set([9]))).toBe(true);
+  expect(hasUnresolvedRetentionDates([{ subContractId: 999 }], new Set([9]))).toBe(true);
+  expect(hasUnresolvedRetentionDates([{ subContractId: null }], new Set([9]))).toBe(true);
 });

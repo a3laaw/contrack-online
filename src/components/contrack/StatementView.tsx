@@ -542,7 +542,11 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
                 cards={[
                   { label: subData.dateFrom ? "استحقاق الفترة (المدين)" : "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
                   { label: subData.dateFrom ? "المدفوع خلال الفترة (الدائن)" : "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
-                  { label: "المتبقي للمقاول (قبل خصم المحتجز)", value: subData.totals.remaining, icon: Banknote },
+                  {
+                    label: subData.grossIncomplete ? "المتبقي للمقاول قبل المحتجز (غير مكتمل)" : "المتبقي للمقاول (قبل خصم المحتجز)",
+                    value: subData.totals.remaining, icon: Banknote,
+                    tone: subData.grossIncomplete ? "text-status-danger" : undefined,
+                  },
                   {
                     label: "رصيد المحتجز حتى", asOf: subData.asOf, value: subData.totals.currentRetention, icon: LockKeyhole,
                     tone: (subData.totals.currentRetention ?? 0) < 0 ? "text-status-danger" : undefined,
@@ -560,9 +564,14 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
                   توجد قيود محتجزات لعقود ملغاة أو بلا ربط صالح. يلزم تسويتها قبل عرض رصيد المحتجز والصافي.
                 </p>
               )}
-              {subData.undatedMovementCount > 0 && (
+              {subData.invalidRetentionDates && (
                 <p role="alert" className="text-sm font-medium text-status-danger">
-                  استُبعدت حركات بلا تاريخ صالح. يلزم مراجعة تواريخها قبل عرض الصافي.
+                  استُبعدت قيود محتجزات بلا تاريخ صالح. يلزم مراجعة تواريخها قبل عرض رصيد المحتجز والصافي.
+                </p>
+              )}
+              {subData.grossIncomplete && (
+                <p role="alert" className="text-sm font-medium text-status-danger">
+                  استُبعدت حركات بلا تاريخ صالح. المتبقي الإجمالي غير مكتمل، والصافي غير معروض.
                 </p>
               )}
               {(subData.totals.currentRetention ?? 0) < 0 && (
@@ -575,6 +584,10 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               rows={subData.rows ?? []}
               totals={subData.totals ?? null}
               loading={subStatementQuery.isLoading}
+              footerLabel="إجماليات حركة الفترة"
+              footerNote={subData.grossIncomplete
+                ? "الرصيد الختامي غير مكتمل، ويشمل رصيد أول الفترة."
+                : "الرصيد الختامي يشمل رصيد أول الفترة."}
               emptyMessage="لا حركات على هذا المقاول في هذه الفترة"
             />
           </div>

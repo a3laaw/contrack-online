@@ -34,7 +34,10 @@ import { accruedCostByContract, invoicedByContract, laborCostByContract, unlinke
 import { classifyStageExecution } from "@/lib/followup-alerts";
 import {
   closeSubcontractorStatement,
+  hasUnresolvedRetentionDates,
+  isSubcontractorStatementDay,
   reconcileSubcontractorRetention,
+  subcontractorRetentionLineScope,
   subcontractorRetentionDisplay,
   subcontractorRetentionWhere,
   type SubcontractorRetentionDisplay,
@@ -652,6 +655,8 @@ export interface SubcontractorStatementResult {
   dateTo: string;
   asOf: string;
   retentionNeedsReconciliation: boolean;
+  invalidRetentionDates: boolean;
+  grossIncomplete: boolean;
   undatedMovementCount: number;
 }
 
@@ -666,7 +671,8 @@ export async function buildSubcontractorStatement(
   });
   if (!sub) return null;
 
-  const [subContracts, pays, retentionGroups] = await Promise.all([
+  const lineScope = subcontractorRetentionLineScope(sub.companyId);
+  const [subContracts, pays, retentionDates] = await Promise.all([
     db.subContract.findMany({
       where: { subcontractorId: subId },
       select: { id: true, status: true, amount: true, startDate: true, description: true, contract: { select: { contractNumber: true, contractDate: true } } },
@@ -677,10 +683,9 @@ export async function buildSubcontractorStatement(
       select: { voucherNumber: true, vdate: true, amount: true, description: true },
       orderBy: [{ vdate: "asc" }, { id: "asc" }],
     }),
-    db.journalLine.groupBy({
-      by: ["subContractId"],
-      where: subcontractorRetentionWhere(sub.companyId, asOf),
-      _sum: { debit: true, credit: true },
+    db.journalEntry.groupBy({
+      by: ["entryDate"],
+      where: { companyId: sub.companyId, status: "posted", lines: { some: lineScope } },
     }),
   ]);
 
@@ -717,17 +722,39 @@ export async function buildSubcontractorStatement(
   // posts the reversal. An unreversed cancelled contract must not silently
   // lower retention. A deleted or missing dimension cannot be attributed, so
   // flag it generically within the company without exposing other balances.
-  const otherIds = retentionGroups.flatMap(({ subContractId: id }) =>
-    id === null || activeIds.has(id) || cancelledIds.has(id) ? [] : [id]);
+  // A malformed date cannot be placed before or after any cutoff. Exclude it
+  // from the sum and check its dimensions even if it sorts after the cutoff.
+  const invalidDates = retentionDates.map(({ entryDate }) => entryDate).filter((date) => !isSubcontractorStatementDay(date));
+  const [retentionGroups, invalidGroups] = await Promise.all([
+    db.journalLine.groupBy({
+      by: ["subContractId"],
+      where: subcontractorRetentionWhere(sub.companyId, asOf, invalidDates),
+      _sum: { debit: true, credit: true },
+    }),
+    invalidDates.length ? db.journalLine.groupBy({
+      by: ["subContractId"],
+      where: {
+        ...lineScope,
+        entry: { companyId: sub.companyId, status: "posted", entryDate: { in: invalidDates } },
+        OR: [{ debit: { not: 0 } }, { credit: { not: 0 } }],
+      },
+    }) : [],
+  ]);
+  const otherIds = [...new Set([...retentionGroups, ...invalidGroups].flatMap(({ subContractId: id }) =>
+    id === null || activeIds.has(id) || cancelledIds.has(id) ? [] : [id]))];
   const otherContracts = otherIds.length ? await db.subContract.findMany({
     where: { id: { in: otherIds } }, select: { id: true },
   }) : [];
+  const otherContractIds = new Set(otherContracts.map(({ id }) => id));
+  const invalidRetentionDates = hasUnresolvedRetentionDates(invalidGroups, otherContractIds);
+  const grossIncomplete = undatedMovementCount > 0;
   const retention = reconcileSubcontractorRetention(
     retentionGroups.map(({ subContractId, _sum }) => ({
       subContractId, debit: Number(_sum.debit ?? 0), credit: Number(_sum.credit ?? 0),
     })),
-    activeIds, cancelledIds, new Set(otherContracts.map(({ id }) => id)),
+    activeIds, cancelledIds, otherContractIds,
   );
+  const retentionIncomplete = retention.needsReconciliation || invalidRetentionDates;
   const display = subcontractorRetentionDisplay(totals.remaining, retention.credit, retention.debit);
 
   return {
@@ -735,13 +762,15 @@ export async function buildSubcontractorStatement(
     rows,
     totals: {
       ...totals,
-      currentRetention: retention.needsReconciliation ? null : display.currentRetention,
-      netAfterRetention: retention.needsReconciliation || undatedMovementCount > 0 ? null : display.netAfterRetention,
+      currentRetention: retentionIncomplete ? null : display.currentRetention,
+      netAfterRetention: retentionIncomplete || grossIncomplete ? null : display.netAfterRetention,
     },
     dateFrom: from,
     dateTo: to,
     asOf,
     retentionNeedsReconciliation: retention.needsReconciliation,
+    invalidRetentionDates,
+    grossIncomplete,
     undatedMovementCount,
   };
 }

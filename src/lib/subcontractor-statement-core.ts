@@ -24,13 +24,26 @@ export function isSubcontractorStatementDay(day: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
 
-/** All posted 2122 lines at cutoff, including unresolved dimensions for reconciliation. */
-export function subcontractorRetentionWhere(companyId: number, asOf: string): Prisma.JournalLineWhereInput {
+export function subcontractorRetentionLineScope(companyId: number) {
+  return { companyId, account: { companyId, code: { startsWith: "2122" } } };
+}
+
+/** Posted 2122 lines through cutoff, excluding dates that failed civil-date validation. */
+export function subcontractorRetentionWhere(
+  companyId: number, asOf: string, invalidDates: string[] = [],
+): Prisma.JournalLineWhereInput {
   return {
-    companyId,
-    account: { companyId, code: { startsWith: "2122" } },
-    entry: { companyId, status: "posted", entryDate: { lte: asOf } },
+    ...subcontractorRetentionLineScope(companyId),
+    entry: { companyId, status: "posted", entryDate: { lte: asOf, ...(invalidDates.length ? { notIn: invalidDates } : {}) } },
   };
+}
+
+/** Invalid dates matter unless every affected dimension belongs to another known subcontractor. */
+export function hasUnresolvedRetentionDates(
+  groups: { subContractId: number | null }[],
+  otherContractIds: ReadonlySet<number>,
+): boolean {
+  return groups.some(({ subContractId }) => subContractId === null || !otherContractIds.has(subContractId));
 }
 
 export function reconcileSubcontractorRetention(

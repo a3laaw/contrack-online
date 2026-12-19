@@ -1836,6 +1836,8 @@ export interface SubcontractorStatementResponse {
   dateFrom: string;
   asOf: string;
   retentionNeedsReconciliation: boolean;
+  invalidRetentionDates: boolean;
+  grossIncomplete: boolean;
   undatedMovementCount: number;
 }
 
