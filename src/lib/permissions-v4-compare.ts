@@ -2,9 +2,15 @@ import { BUNDLE_MODULES, legacyModuleFor, selectableLevels, type BundleModule, t
 import { bundleGrants, PLANNER_LIMITATIONS, V4_CATALOG } from "./permissions-v4-catalog";
 import type { Grant, Operation, Scope } from "./permissions-v4-policy";
 
-type Mapping = { entity: string; operation: Operation; key: string; reach: string; currentScope: Scope; mixed?: true };
+type Mapping = { entity: string; operation: Operation; key: string; reach: string; currentScope: Scope; mixed?: true; archiveHistory?: true };
 type UnresolvedSurface = { label: string; detail: string };
 const surfaceGaps: Partial<Record<BundleModule, readonly UnresolvedSurface[]>> = {
+  contracting: [
+    { label: "الأرشيف لا يفتح التشغيل", detail: "السجل التاريخي قد يبقى متاحاً بعد الإيقاف؛ الإنشاء والتعديل والتشغيل مثل التوقعات لا تتبع حق عرض الأرشيف." },
+    { label: "المبالغ والمخرجات المرتبطة", detail: "التكاليف والربحية والمطالبات وروابط العميل تحتاج مراجعة مستقلة. لا يثبت حق الشاشة حق عرض الحقل أو السجل المرتبط." },
+    { label: "التصدير والطباعة", detail: "فتح الأرشيف لا يثبت صلاحية التصدير أو الطباعة. يجب فحص الملف أو الرابط مباشرة، بما فيه تقارير الباطن." },
+    { label: "إعادة التفعيل والتسوية", detail: "لا تعود الكتابة السابقة لمجرد إعادة التفعيل. جيل المراجعة غير مثبت هنا، والتسوية المحاسبية تبقى ببوابتها من دون تعديل مستند الأرشيف." },
+  ],
   maintenance: [
     { label: "بيانات الفني والعميل", detail: "فريق الزيارات ليس حسابات دخول. لم يُثبت نطاق الفني أو صلاحية عرض هاتفه أو بيانات العميل المرتبطة." },
     { label: "المبالغ والروابط والملخص", detail: "قيمة العقد والفواتير والمواد والمجاميع والإحالات تحتاج ضوابط مستقلة. عرض أمر العمل لا يمنح عرض هذه البيانات." },
@@ -16,6 +22,11 @@ const surfaceGaps: Partial<Record<BundleModule, readonly UnresolvedSurface[]>> =
 // listed endpoints' operation/row gate, not every output, aggregate or import route.
 const reviewed: readonly Mapping[] = [
   { entity: "customers", operation: "read", key: "screen_customers", reach: "GET /api/customers (قائمة العملاء)", currentScope: "company" },
+  { entity: "contracts", operation: "read", key: "screen_contracts", reach: "GET /api/contracts/[id] (تفصيل تاريخي؛ المبالغ والإحالات غير محسومة)", currentScope: "company", mixed: true, archiveHistory: true },
+  { entity: "contracts", operation: "update", key: "action_edit_contract", reach: "PATCH /api/contracts/[id] (تعديل تشغيلي؛ لا يعمل في الأرشيف)", currentScope: "company", mixed: true },
+  { entity: "contracts", operation: "export", key: "screen_contracts", reach: "GET /api/contracts/[id]/pay-export (تصدير الدفعات القديم؛ يلزمه حق مستقل في v4)", currentScope: "company", mixed: true, archiveHistory: true },
+  { entity: "claims", operation: "read", key: "screen_contracts", reach: "GET /api/claims, /api/claims/[id] (سجل المطالبات؛ المجاميع غير محسومة)", currentScope: "company", mixed: true, archiveHistory: true },
+  { entity: "boq", operation: "read", key: "screen_contracts", reach: "GET /api/contracts/[id]/boq (سجل الكميات؛ التكلفة غير محسومة)", currentScope: "company", mixed: true, archiveHistory: true },
   { entity: "workOrders", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/orders, /api/maintenance/orders/[id] (القائمة والتفصيل؛ المخرجات المختلطة غير محسومة)", currentScope: "company", mixed: true },
   { entity: "workOrders", operation: "create", key: "screen_maintenance", reach: "POST /api/maintenance/orders (إنشاء تحت شروط المستند)", currentScope: "company" },
   { entity: "workOrders", operation: "update", key: "screen_maintenance", reach: "PATCH /api/maintenance/orders/[id] (أمر مفتوح فقط؛ لا يشمل تغيير الحالة)", currentScope: "company" },
@@ -29,7 +40,7 @@ const reviewed: readonly Mapping[] = [
 ];
 
 export type DeltaOutcome = "same" | "expanded" | "reduced" | "unresolved";
-export type RightsDelta = { entity: string; operation: Operation; before: Scope[]; after: Scope[]; outcome: DeltaOutcome; key?: string; source?: LegacyGrant["source"]; explicitDeny?: boolean; grantGenerations?: { scope: Scope; field?: string; generation: number | null }[]; detail: string };
+export type RightsDelta = { entity: string; operation: Operation; before: Scope[]; after: Scope[]; outcome: DeltaOutcome; key?: string; source?: LegacyGrant["source"]; explicitDeny?: boolean; beforeBlock?: "module" | "legacy-deny"; grantGenerations?: { scope: Scope; field?: string; generation: number | null }[]; detail: string };
 const overlaps = (left: readonly Scope[], right: readonly Scope[]) => left.every(scope => right.includes(scope) || right.includes("company"));
 function classify(before: Scope[], after: Scope[], unresolved: boolean): DeltaOutcome {
   if (unresolved) return "unresolved";
@@ -58,16 +69,19 @@ export function computePermissionsComparison(input: {
     const delta: RightsDelta[] = [...relevant].map(([id, item]) => {
       const match = mapping.find(entry => pair(entry.entity, entry.operation) === id);
       const current = match ? byKey.get(match.key) : undefined;
-      const before: Scope[] = input.active && current?.allowed && (state === "active" || state === "core") && match ? [match.currentScope] : [];
+      const legacyStateAllows = state === "active" || state === "core" || (state === "archive" && match?.archiveHistory === true);
+      const before: Scope[] = input.active && current?.allowed && legacyStateAllows && match ? [match.currentScope] : [];
       const requested = candidate.filter(grant => pair(grant.entity, grant.operation) === id);
-      const after = requested.filter(proposed).map(grant => grant.scope);
       const needsGeneration = code === "contracting" && !["read", "print", "export"].includes(item.operation);
+      // Module activation dates aren't evidence of a reviewed write generation.
+      const after = needsGeneration ? [] : requested.filter(proposed).map(grant => grant.scope);
       const grantGenerations = needsGeneration ? requested.map(grant => ({ scope: grant.scope, field: grant.field, generation: grant.archiveReview ?? null })) : undefined;
       const scopePending = valid && level !== "none" && Boolean(PLANNER_LIMITATIONS[code]);
       const unresolved = !valid || !match || !current || match.mixed === true || state === "archive" || scopePending || grantGenerations?.some(grant => grant.generation == null) === true;
       const outcome = classify(before, after, unresolved);
+      const beforeBlock: RightsDelta["beforeBlock"] = current?.explicit === false && !current.allowed ? "legacy-deny" : match && !legacyStateAllows ? "module" : undefined;
       return { entity: item.entity, operation: item.operation, before, after, outcome, key: match?.key, source: current?.source,
-        explicitDeny: current?.explicit === false, grantGenerations, detail: match?.reach ?? "لا توجد مطابقة موثقة لمسار الخادم", };
+        explicitDeny: current?.explicit === false, beforeBlock, grantGenerations, detail: match?.reach ?? "لا توجد مطابقة موثقة لمسار الخادم", };
     });
     const explicitlyDenied = legacyContext.filter(item => item.explicit === false);
     const unverified = legacyContext.filter(item => !mapping.some(entry => entry.key === item.key) || item.explicit === false);

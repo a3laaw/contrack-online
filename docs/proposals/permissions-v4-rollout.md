@@ -61,6 +61,12 @@ The optional plan lookup can seed or update the shared plan catalog before the t
 
 Company-name matching is unchanged: the manual route checks the trimmed name before inserting, but the database does not enforce unique names. If simultaneous requests must not create duplicate names, decide the desired name matching and retry behavior first, including what to do with existing duplicates and other creation paths. A database uniqueness rule can enforce a name policy; an idempotency key can prevent replay of the same request without forbidding unrelated tenants with the same name.
 
+## Contracting comparison: archive, active and never enabled
+
+The comparison now shows the current legacy scope for the specifically reviewed history routes: contract detail, claims list/detail, BOQ read and the old payment export. Those routes use `screen_contracts` plus the Contracting history guard, which admits active and archived activity, not never-enabled activity. That establishes a route gate, not equivalence for record ownership, financial fields, related entities, print or export. The old payment export is marked as a separate unresolved surface; an archive reader bundle does not include a v4 export grant.
+
+Contract update uses a different key and the write guard. Archived activity still denies writes and operational reads such as forecasts. Even in the active comparison, a draft write is shown as pending until a reviewed generation is supplied; the module's activation timestamp is not a grant generation. Neither this comparison nor the tests change route behavior. Keep the reported comprehensive subcontractor archive case separate, and preserve the independent Maintenance and Accounting settlement paths.
+
 ## Maintenance comparison: verified entry points, unresolved outputs
 
 The central comparison recognizes the following legacy entry points. It does not call these business routes, issue rights, or treat the shared `screen_maintenance` key as proof of a complete role. Maintenance remains independent of Contracting status. Shared contract, invoice and stock paths need their own authorization and projection before a pilot can touch them.

@@ -70,6 +70,24 @@ describe("v4 permission planner", () => {
     expect(denied?.delta.find(item => item.operation === "read")).toMatchObject({ before: [], after: ["own"], outcome: "expanded", explicitDeny: true, source: "override" });
     expect(denied?.explicitlyDenied.map(item => item.key)).toContain("screen_opportunities");
   });
+  test("Contracting archive comparison preserves verified legacy history and never treats a draft write as reapproved", () => {
+    const legacy = legacyConfiguredGrants("secretary", [{ permKey: "screen_contracts", allowed: true }, { permKey: "action_edit_contract", allowed: true }]);
+    const make = (state: "active" | "disabled" | "never", configured = legacy) => computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates(state === "never" ? [] : [{ code: "contracting", status: state }]),
+      legacy: configured, draft: { contracting: state === "active" ? "operator" : state === "disabled" ? "reader" : "none" }, moduleVersions: { contracting: "2026-12-19T08:01:00.000Z" },
+    });
+    const operation = (result: ReturnType<typeof make>, op: string) => result.modules[0].delta.find(row => row.entity === "contracts" && row.operation === op);
+    const archived = make("disabled");
+    expect(archived.activation).toBe("blocked");
+    expect(archived.modules[0].unresolvedSurfaces).toHaveLength(4);
+    expect(operation(archived, "read")).toMatchObject({ before: ["company"], after: ["company"], outcome: "unresolved" });
+    expect(operation(archived, "export")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(operation(archived, "update")).toMatchObject({ before: [], after: [], beforeBlock: "module" });
+    expect(operation(make("never"), "read")).toMatchObject({ before: [], after: [], beforeBlock: "module" });
+    expect(operation(make("active"), "update")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved", grantGenerations: [{ scope: "company", generation: null }] });
+    const denied = legacyConfiguredGrants("secretary", [{ permKey: "screen_contracts", allowed: false }]);
+    expect(operation(make("disabled", denied), "read")).toMatchObject({ before: [], beforeBlock: "legacy-deny", outcome: "unresolved" });
+  });
   test("maintenance comparison never counts mixed outputs and linked effects as a verified module grant", () => {
     const states = moduleStates([{ code: "maintenance", status: "active" }, { code: "contracting", status: "disabled" }]);
     const make = (level: "manager" | "none", allowed = true) => computePermissionsComparison({

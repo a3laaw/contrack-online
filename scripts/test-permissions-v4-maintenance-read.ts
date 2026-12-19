@@ -94,9 +94,10 @@ try {
     await tx.$executeRaw`ALTER TABLE work_orders RENAME COLUMN invoice_id TO invoice_id_fixture_hidden`;
     await tx.$executeRaw`ALTER TABLE work_orders RENAME COLUMN materials_doc_id TO materials_doc_id_fixture_hidden`;
     await tx.$executeRaw`ALTER TABLE work_orders RENAME COLUMN contract_id TO contract_id_fixture_hidden`;
-    assert.deepEqual(await readMaintenanceWorkOrders(tx, policy, list), listResult);
-    assert.deepEqual(await readMaintenanceWorkOrders(tx, policy, detail(localOrder.id)), detailResult);
-    assert.deepEqual(await readMaintenanceWorkOrders(tx, policy, counts), countsResult);
+    const withCost = { ...policy, sources: [cost] };
+    assert.deepEqual(await readMaintenanceWorkOrders(tx, withCost, list), listResult);
+    assert.deepEqual(await readMaintenanceWorkOrders(tx, withCost, detail(localOrder.id)), detailResult);
+    assert.deepEqual(await readMaintenanceWorkOrders(tx, withCost, counts), countsResult);
     throw finished;
   }), error => error === finished);
   assert.equal((await sysDb.workOrder.findUniqueOrThrow({ where: { id: localOrder.id } })).notes, "Hidden note fixture");
