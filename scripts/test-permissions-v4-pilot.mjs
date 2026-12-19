@@ -102,6 +102,17 @@ try {
   assert(accounting.modules[0].delta.some(row => row.entity === 'financialPeriods' && row.operation === 'read' && row.outcome === 'unresolved'));
   assert(accounting.modules[0].explicitlyDenied.some(rule => rule.key === 'action_print_statement'));
   assert.equal(await companyFiscalRows(), fiscalBefore, 'read-only comparison must not initialize the fiscal calendar');
+  await db.companyModule.create({ data: { companyId: companies[0].id, code: 'purchase', status: 'active' } });
+  await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_purchase', allowed: true } });
+  const purchaseURL = `/api/permissions-v4/${reviewer.id}?group=purchase:operator`;
+  const purchase = (await expectStatus(call(purchaseURL, 'GET', token), 200)).comparison;
+  assert.equal(purchase.activation, 'blocked');
+  assert.equal(purchase.modules[0].unresolvedSurfaces.length, 4);
+  assert(purchase.modules[0].delta.some(row => row.entity === 'purchaseRequests' && row.operation === 'approve' && row.outcome === 'unresolved' && row.after.length === 0));
+  await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'purchase' } }, data: { status: 'disabled' } });
+  const disabledPurchase = (await expectStatus(call(purchaseURL, 'GET', token), 200)).comparison.modules[0];
+  assert.equal(disabledPurchase.state, 'inactive');
+  assert(disabledPurchase.delta.every(row => row.beforeBlock === 'module' && row.before.length === 0 && row.after.length === 0));
   const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
   assert(maintenanceTypes.includes('صيانة دورية'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);

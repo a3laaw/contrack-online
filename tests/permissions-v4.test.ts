@@ -103,6 +103,24 @@ describe("v4 permission planner", () => {
     expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
     expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
+  test("Purchase comparison separates mixed prices and independent output and receipt operations", () => {
+    const compare = (status: string, allowed: boolean) => computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([{ code: "purchase", status }]),
+      legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_purchase", allowed }, { permKey: "screen_vouchers", allowed: true }]),
+      draft: { purchase: "operator" }, moduleVersions: {},
+    });
+    const active = compare("active", true);
+    const purchase = active.modules[0];
+    expect(active.activation).toBe("blocked");
+    expect(purchase.unresolvedSurfaces).toHaveLength(4);
+    expect(purchase.delta.find(r => r.entity === "purchaseRequests" && r.operation === "approve")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(purchase.delta.find(r => r.entity === "purchaseOrders" && r.operation === "cancel")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(purchase.delta.some(r => r.key === "screen_vouchers" || r.operation === "print" || r.operation === "post" || r.operation === "reverse")).toBe(false);
+    expect(compare("active", false).modules[0].explicitlyDenied.map(r => r.key)).toContain("screen_purchase");
+    const inactive = compare("disabled", true).modules[0];
+    expect(inactive.state).toBe("inactive");
+    expect(inactive.delta.every(r => r.beforeBlock === "module" && r.before.length === 0 && r.after.length === 0)).toBe(true);
+  });
   test("core Accounting compatibility never equates read, posting, field or file authority", () => {
     const comparison = computePermissionsComparison({
       active: true, role: "secretary", states: moduleStates([]),
