@@ -103,6 +103,22 @@ describe("v4 permission planner", () => {
     expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
     expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
+  test("Warehouse comparison leaves membership, transfer counterpart, costs and posting unresolved", () => {
+    const compare = (level: "reader" | "operator" | "manager") => computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([{ code: "warehouses", status: "active" }]),
+      legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_warehouses", allowed: true }, { permKey: "screen_contracts", allowed: false }]),
+      draft: { warehouses: level }, moduleVersions: {},
+    });
+    const result = compare("reader");
+    const warehouses = result.modules[0];
+    expect(result.activation).toBe("blocked");
+    expect(warehouses.unresolvedSurfaces).toHaveLength(4);
+    expect(warehouses.delta.find(r => r.entity === "stockDocs" && r.operation === "read")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(warehouses.delta.find(r => r.entity === "stockDocs" && r.operation === "create")).toMatchObject({ after: [], outcome: "unresolved" });
+    expect(compare("operator").modules[0].delta.every(r => r.after.length === 0)).toBe(true);
+    expect(compare("manager").modules[0].delta.every(r => r.outcome === "unresolved")).toBe(true);
+    expect(warehouses.delta.some(r => r.key === "screen_contracts" || r.operation === "post" || r.operation === "cancel" || r.operation === "print")).toBe(false);
+  });
   test("Purchase comparison separates mixed prices and independent output and receipt operations", () => {
     const compare = (status: string, allowed: boolean) => computePermissionsComparison({
       active: true, role: "secretary", states: moduleStates([{ code: "purchase", status }]),

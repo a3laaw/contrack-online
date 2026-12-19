@@ -113,6 +113,13 @@ try {
   const disabledPurchase = (await expectStatus(call(purchaseURL, 'GET', token), 200)).comparison.modules[0];
   assert.equal(disabledPurchase.state, 'inactive');
   assert(disabledPurchase.delta.every(row => row.beforeBlock === 'module' && row.before.length === 0 && row.after.length === 0));
+  await db.companyModule.create({ data: { companyId: companies[0].id, code: 'warehouses', status: 'active' } });
+  await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_warehouses', allowed: true } });
+  const warehouse = (await expectStatus(call(`/api/permissions-v4/${reviewer.id}?group=warehouses:reader`, 'GET', token), 200)).comparison;
+  assert.equal(warehouse.activation, 'blocked');
+  assert.equal(warehouse.modules[0].unresolvedSurfaces.length, 4);
+  assert(warehouse.modules[0].delta.some(row => row.entity === 'stockDocs' && row.operation === 'read' && row.outcome === 'unresolved' && row.before[0] === 'company' && row.after.length === 0));
+  assert(warehouse.modules[0].delta.every(row => row.after.length === 0));
   const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
   assert(maintenanceTypes.includes('صيانة دورية'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);
