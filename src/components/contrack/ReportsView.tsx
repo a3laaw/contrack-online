@@ -163,8 +163,8 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
 
   const data = reportQuery.data ?? null;
   const totalsRow = data ? normalizeTotals(data) : null;
-  // This report supplies one shared detail number column for screen and exports.
-  const showUiRowNumber = def.key !== "subcontractors";
+  // Keep the shared index where the report supplies it; other reports retain the UI index.
+  const showUiRowNumber = !data?.hasNativeRowNumber;
   const numberCols = React.useMemo(() => new Set(data?.numberCols ?? []), [data]);
   const accents = React.useMemo(() => new Set(data?.accentRows ?? []), [data]);
 

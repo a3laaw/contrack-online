@@ -81,6 +81,8 @@ export interface ReportTable {
   accentRows: number[];
   /** تقارير تختار عرض ٣ خانات عشرية في CSV لأعمدة المبالغ. */
   csvFixedMoney?: boolean;
+  /** رقم تفصيل موحّد في نموذج التقرير؛ لا تضف عمود ترقيم في الواجهة. */
+  hasNativeRowNumber?: boolean;
   /** مصفوفة = صف إجماليات مطابق للمكتبي (أنماط *_only) · كائن = مفاتيح مسماة (الأنماط القديمة) */
   totals?: Record<string, number | string> | (string | number)[];
   note?: string;
@@ -1092,9 +1094,14 @@ export async function reportCustomersBalances(opts: { option?: string; from?: st
     title: "تقرير العملاء والأرصدة",
     heads,
     rows,
-    numberCols: [3, 4, 5, 6, 7],
+    widths: [10, 30, 35, 18, 23, 16, 16, 16, 16],
+    numberCols: [4, 5, 6, 7],
     accentRows,
-    totals: { count: rows.length, value: tValue, collected: tCollected, due: tDue, remaining: tRemaining },
+    hasNativeRowNumber: true,
+    csvFixedMoney: true,
+    totals: rows.length > 0
+      ? ["", "", `الإجمالي العام (عدد العملاء: ${rows.length})`, "", tValue, tCollected, tDue, tRemaining, ""]
+      : undefined,
     // بند الدفعة 1 — النطاق الحقيقي للتقرير: رصيد تراكمي بلا فترة، مع التمييز عن الكشف والأعمار
     note:
       option === "due_only"
@@ -1303,6 +1310,7 @@ export async function reportSubcontractors(): Promise<ReportTable> {
     rows,
     numberCols: [4, 5, 6],
     accentRows,
+    hasNativeRowNumber: true,
     csvFixedMoney: true,
     totals: subs.length > 0 ? ["", "", "", "الإجمالي العام", tAmount, tPaid, tRem, ""] : undefined,
     note: subs.length === 0 ? "لا يوجد مقاولون مسجلون" : undefined,
