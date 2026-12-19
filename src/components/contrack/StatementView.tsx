@@ -554,7 +554,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
                 ]}
               />
               <p className="text-xs text-muted-foreground">للعرض فقط، وليس إذنًا بالدفع</p>
-              <p className="text-xs text-muted-foreground">الكشوفات التاريخية تستخدم حالة الإلغاء الحالية، وليست لقطة ثابتة.</p>
+              <p className="text-xs text-muted-foreground">الكشوفات التاريخية تستخدم حالة الإلغاء الحالية لعقود الباطن والسندات، وليست لقطة ثابتة.</p>
               {subData.totals.netAfterRetention === null && (
                 <p role="alert" className="text-sm font-medium text-status-danger">
                   رصيد المحتجز مدين. يلزم تسويته محاسبيًا قبل عرض الصافي.

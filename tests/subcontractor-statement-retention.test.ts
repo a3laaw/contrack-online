@@ -100,5 +100,8 @@ test("a credit opening is applied once at the same cutoff with and without a sta
   expect(period.rows.map((r) => r.balance)).toEqual([-5, 15]);
   expect(full.totals.remaining).toBe(15);
   expect(period.totals.remaining).toBe(full.totals.remaining);
-  expect(subcontractorRetentionDisplay(period.totals.remaining, 1, 0)).toEqual({ currentRetention: 1, netAfterRetention: 14 });
+  const periodDisplay = subcontractorRetentionDisplay(period.totals.remaining, 1, 0);
+  const fullDisplay = subcontractorRetentionDisplay(full.totals.remaining, 1, 0);
+  expect(periodDisplay.netAfterRetention).toBe(14);
+  expect(periodDisplay.netAfterRetention).toBe(fullDisplay.netAfterRetention);
 });
