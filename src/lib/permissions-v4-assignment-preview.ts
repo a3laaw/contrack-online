@@ -15,6 +15,7 @@ export type InitialAssignmentSnapshot = Omit<PolicyInput, "actor" | "target" | "
   role: { id: string; revision: number; name: string; companyId: number; module: BundleModule; grants: readonly Grant[] };
   legacy: PolicyInput["legacy"] & { revision: string };
   moduleRevision: string;
+  catalogRevision: string;
   /** Null only after checking that the target has neither a binding nor a prior revocation for this module. */
   priorAssignment: { id: string; revision: number; state: "active" | "suspended" | "revoked" } | null;
 };
@@ -25,11 +26,11 @@ type Preview = { allowed: true; token: string; expiresAt: number } | PreviewFail
 const validVersion = (version: number, minimum: number) => Number.isSafeInteger(version) && version >= minimum;
 
 function inspect(snapshot: InitialAssignmentSnapshot): { allowed: true; fingerprint: readonly unknown[] } | PreviewFailure {
-  const { actor, target, role, company, module, delegation, legacy, moduleRevision, priorAssignment } = snapshot;
+  const { actor, target, role, company, module, delegation, legacy, moduleRevision, catalogRevision, priorAssignment } = snapshot;
   if (priorAssignment !== null) return { allowed: false, reason: "prior-assignment" };
   if (!role.id.trim() || !role.name.trim() || role.companyId !== company.companyId || role.module !== module
     || !validVersion(role.revision, 1) || !validVersion(actor.sessionVersion, 0) || !validVersion(target.sessionVersion, 0)
-    || !moduleRevision.trim() || !legacy.revision.trim() || (delegation && (!delegation.id.trim() || !validVersion(delegation.revision, 1)))) {
+    || !moduleRevision.trim() || !catalogRevision.trim() || !legacy.revision.trim() || (delegation && (!delegation.id.trim() || !validVersion(delegation.revision, 1)))) {
     return { allowed: false, reason: "unverified-snapshot" };
   }
   const policy = checkDelegatedRoleGrants({ ...snapshot, grants: role.grants });
@@ -37,7 +38,7 @@ function inspect(snapshot: InitialAssignmentSnapshot): { allowed: true; fingerpr
   if (!delegation || !legacy.verified) return { allowed: false, reason: "unverified-snapshot" };
   return {
     allowed: true,
-    fingerprint: [assignmentContext, company.companyId, [actor.id, actor.sessionVersion], [target.id, target.sessionVersion],
+    fingerprint: [assignmentContext, catalogRevision, company.companyId, [actor.id, actor.sessionVersion], [target.id, target.sessionVersion],
       module, company.modules[module], moduleRevision, module === "contracting" ? company.contractingReview ?? null : null,
       null, [role.id, role.revision, role.name, role.grants.map(grantId).sort()],
       [delegation.id, delegation.revision, delegation.ceiling.map(grantId).sort()],

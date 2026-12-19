@@ -212,7 +212,12 @@ try {
   assert.equal(await page.$$eval(`${root} li`, rows => rows.length), 2);
   assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
   assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('2027-01-14'));
+  const firstSecondResponse = page.waitForResponse(response => /^\/api\/opportunities\/[1-9]\d*$/.test(new URL(response.url()).pathname) && response.status() === 200);
   await page.setOfflineMode(false);
+  const secondResponse = await firstSecondResponse;
+  const secondId = (await secondResponse.json()).opportunity.id;
+  const secondPath = new URL(secondResponse.url()).pathname;
+  assert.equal(secondPath, `/api/opportunities/${secondId}`);
   await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('عقد صيانة لمبنى إداري'), {}, detailPanel);
   await page.setOfflineMode(true);
   await page.waitForFunction(() => !navigator.onLine);
@@ -224,7 +229,9 @@ try {
   assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
   assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('عقد صيانة لمبنى إداري'));
   await capture(page, 'same-detail-paused');
+  const refreshedSame = page.waitForResponse(response => new URL(response.url()).pathname === secondPath && response.status() === 200);
   await page.setOfflineMode(false);
+  assert.equal((await (await refreshedSame).json()).opportunity.id, secondId);
   await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('عقد صيانة لمبنى إداري'), {}, detailPanel);
   failNextDetail = true;
   const detailOutage = page.waitForResponse(response => /^\/api\/opportunities\/[1-9]\d*$/.test(new URL(response.url()).pathname) && response.status() === 503);

@@ -18,6 +18,7 @@ const baseline: InitialAssignmentSnapshot = {
   legacy: { revision: "mapped-1", verified: true, denials: [] },
   module: "crm",
   moduleRevision: "module-4",
+  catalogRevision: "catalog-1",
   priorAssignment: null,
 };
 const plan = (snapshot: InitialAssignmentSnapshot = baseline) => {
@@ -55,12 +56,14 @@ describe("signed initial assignment preview", () => {
     expect(confirm({ ...baseline, delegation: { ...delegation, active: false } })).toBe("changed");
   });
 
-  test("role revision, membership session, module revision and legacy mapping are bound separately", () => {
+  test("role revision, membership session, module revision, catalog and legacy mapping are bound separately", () => {
     expect(confirm({ ...baseline, role: { ...baseline.role, revision: 3 } })).toBe("changed");
     expect(confirm({ ...baseline, role: { ...baseline.role, name: "Renamed fixture role" } })).toBe("changed");
     expect(confirm({ ...baseline, target: { ...baseline.target, sessionVersion: 4 } })).toBe("changed");
     expect(confirm({ ...baseline, actor: { ...baseline.actor, sessionVersion: 2 } })).toBe("changed");
     expect(confirm({ ...baseline, moduleRevision: "module-5" })).toBe("changed");
+    expect(confirm({ ...baseline, catalogRevision: "catalog-2" })).toBe("changed");
+    expect(previewInitialAssignment({ ...baseline, catalogRevision: "" }, key, now)).toEqual({ allowed: false, reason: "unverified-snapshot" });
     expect(confirm({ ...baseline, legacy: { ...baseline.legacy, revision: "mapped-2" } })).toBe("changed");
   });
 

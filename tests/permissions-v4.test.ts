@@ -25,12 +25,12 @@ function check(overrides: Partial<Parameters<typeof authorizeOperation>[0]> = {}
 describe("v4 permission planner", () => {
   test("nine independent modules and candidate levels only use known explicit grants", () => {
     expect(BUNDLE_MODULES).toHaveLength(9);
-    for (const module of BUNDLE_MODULES) for (const level of BUNDLE_LEVELS) {
-      const list = bundleGrants(module, level);
+    for (const code of BUNDLE_MODULES) for (const level of BUNDLE_LEVELS) {
+      const list = bundleGrants(code, level);
       if (level === "none") expect(list).toHaveLength(0);
       for (const grant of list) {
         expect(validPolicyGrant(V4_CATALOG, grant)).toBe(true);
-        expect(V4_CATALOG[grant.entity].module).toBe(module);
+        expect(V4_CATALOG[grant.entity].module).toBe(code);
         expect(grant.field).toBeUndefined();
         expect(["approve", "post", "reverse", "close", "export"]).not.toContain(grant.operation);
       }
@@ -69,6 +69,21 @@ describe("v4 permission planner", () => {
     const denied = compare([{ permKey: "screen_opportunities", allowed: false }]).modules.find(row => row.code === "crm");
     expect(denied?.delta.find(item => item.operation === "read")).toMatchObject({ before: [], after: ["own"], outcome: "expanded", explicitDeny: true, source: "override" });
     expect(denied?.explicitlyDenied.map(item => item.key)).toContain("screen_opportunities");
+  });
+  test("maintenance comparison never counts mixed outputs and linked effects as a verified module grant", () => {
+    const states = moduleStates([{ code: "maintenance", status: "active" }, { code: "contracting", status: "disabled" }]);
+    const make = (level: "manager" | "none", allowed = true) => computePermissionsComparison({
+      active: true, role: "secretary", states, legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_maintenance", allowed }]), draft: { maintenance: level }, moduleVersions: {},
+    });
+    const requested = make("manager");
+    const maintenance = requested.modules[0];
+    expect(requested.activation).toBe("blocked");
+    expect(maintenance.unresolvedSurfaces).toHaveLength(4);
+    expect(maintenance.delta.find(row => row.entity === "workOrders" && row.operation === "read")).toMatchObject({ before: ["company"], outcome: "unresolved", detail: expect.stringContaining("/orders/[id]") });
+    expect(maintenance.delta.find(row => row.entity === "preventivePlans" && row.operation === "read")).toMatchObject({ before: ["company"], outcome: "unresolved", detail: expect.stringContaining("/maintenance/plans") });
+    expect(maintenance.delta.some(row => row.operation === "cancel" || row.operation === "post")).toBe(false);
+    expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
+    expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
   test("local pilot rejects external, production, and development non-pilot databases", () => {
     const valid = { NODE_ENV: "development", NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW: "1", PERMISSIONS_V4_LOCAL_ROLE_PILOT: "1", DATABASE_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot", DIRECT_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot" };

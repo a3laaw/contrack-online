@@ -2,15 +2,27 @@ import { BUNDLE_MODULES, legacyModuleFor, selectableLevels, type BundleModule, t
 import { bundleGrants, PLANNER_LIMITATIONS, V4_CATALOG } from "./permissions-v4-catalog";
 import type { Grant, Operation, Scope } from "./permissions-v4-policy";
 
-type Mapping = { entity: string; operation: Operation; key: string; reach: string; currentScope: Scope };
+type Mapping = { entity: string; operation: Operation; key: string; reach: string; currentScope: Scope; mixed?: true };
+type UnresolvedSurface = { label: string; detail: string };
+const surfaceGaps: Partial<Record<BundleModule, readonly UnresolvedSurface[]>> = {
+  maintenance: [
+    { label: "بيانات الفني والعميل", detail: "فريق الزيارات ليس حسابات دخول. لم يُثبت نطاق الفني أو صلاحية عرض هاتفه أو بيانات العميل المرتبطة." },
+    { label: "المبالغ والروابط والملخص", detail: "قيمة العقد والفواتير والمواد والمجاميع والإحالات تحتاج ضوابط مستقلة. عرض أمر العمل لا يمنح عرض هذه البيانات." },
+    { label: "إصدار الفاتورة وصرف المواد", detail: "هذه الأفعال تغيّر بيانات المحاسبة أو المخازن. لا يمنحها دور الصيانة تلقائياً." },
+    { label: "العقود المشتركة والأرشيف", detail: "عقود الصيانة المميزة لها مسار قائم مستقل. وجود رقم عقد لا يمنح حق تشغيل وثيقة مقاولات مؤرشفة." },
+  ],
+};
 // Only verified gates are an equivalence candidate. A mapped entry represents the
 // listed endpoints' operation/row gate, not every output, aggregate or import route.
 const reviewed: readonly Mapping[] = [
   { entity: "customers", operation: "read", key: "screen_customers", reach: "GET /api/customers (قائمة العملاء)", currentScope: "company" },
-  { entity: "workOrders", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/orders (قائمة أوامر العمل)", currentScope: "company" },
+  { entity: "workOrders", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/orders, /api/maintenance/orders/[id] (القائمة والتفصيل؛ المخرجات المختلطة غير محسومة)", currentScope: "company", mixed: true },
   { entity: "workOrders", operation: "create", key: "screen_maintenance", reach: "POST /api/maintenance/orders (إنشاء تحت شروط المستند)", currentScope: "company" },
-  { entity: "workOrders", operation: "update", key: "screen_maintenance", reach: "PATCH /api/maintenance/orders/[id] (أمر مفتوح فقط)", currentScope: "company" },
-  { entity: "maintenanceContracts", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/contracts (القائمة)", currentScope: "company" },
+  { entity: "workOrders", operation: "update", key: "screen_maintenance", reach: "PATCH /api/maintenance/orders/[id] (أمر مفتوح فقط؛ لا يشمل تغيير الحالة)", currentScope: "company" },
+  { entity: "maintenanceContracts", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/contracts (القائمة؛ بذر النوع والمبالغ غير محسومين)", currentScope: "company", mixed: true },
+  { entity: "preventivePlans", operation: "read", key: "screen_maintenance", reach: "GET /api/maintenance/plans (الجدول والأحداث؛ الروابط غير محسومة)", currentScope: "company", mixed: true },
+  { entity: "preventivePlans", operation: "create", key: "screen_maintenance", reach: "POST /api/maintenance/plans (الخطة وتوليد أحداثها)", currentScope: "company", mixed: true },
+  { entity: "preventivePlans", operation: "update", key: "screen_maintenance", reach: "PATCH /api/maintenance/plans/[id] (تعديل الخطة؛ لا يشمل تخطي الأحداث)", currentScope: "company", mixed: true },
   { entity: "opportunities", operation: "read", key: "screen_opportunities", reach: "GET /api/opportunities (القائمة)", currentScope: "company" },
   { entity: "opportunities", operation: "create", key: "screen_opportunities", reach: "POST /api/opportunities (إنشاء)", currentScope: "company" },
   { entity: "opportunities", operation: "update", key: "screen_opportunities", reach: "PATCH /api/opportunities/[id] (ضمن شروط المراحل)", currentScope: "company" },
@@ -52,7 +64,7 @@ export function computePermissionsComparison(input: {
       const needsGeneration = code === "contracting" && !["read", "print", "export"].includes(item.operation);
       const grantGenerations = needsGeneration ? requested.map(grant => ({ scope: grant.scope, field: grant.field, generation: grant.archiveReview ?? null })) : undefined;
       const scopePending = valid && level !== "none" && Boolean(PLANNER_LIMITATIONS[code]);
-      const unresolved = !valid || !match || !current || state === "archive" || scopePending || grantGenerations?.some(grant => grant.generation == null) === true;
+      const unresolved = !valid || !match || !current || match.mixed === true || state === "archive" || scopePending || grantGenerations?.some(grant => grant.generation == null) === true;
       const outcome = classify(before, after, unresolved);
       return { entity: item.entity, operation: item.operation, before, after, outcome, key: match?.key, source: current?.source,
         explicitDeny: current?.explicit === false, grantGenerations, detail: match?.reach ?? "لا توجد مطابقة موثقة لمسار الخادم", };
@@ -60,7 +72,7 @@ export function computePermissionsComparison(input: {
     const explicitlyDenied = legacyContext.filter(item => item.explicit === false);
     const unverified = legacyContext.filter(item => !mapping.some(entry => entry.key === item.key) || item.explicit === false);
     return [{ code, level, state, valid, moduleVersion: input.moduleVersions[code] ?? null, delta, explicitlyDenied, unverified,
-      note: PLANNER_LIMITATIONS[code] ?? null }];
+      unresolvedSurfaces: surfaceGaps[code] ?? [], note: PLANNER_LIMITATIONS[code] ?? null }];
   });
   const sharedLegacy = input.legacy.filter(item => !legacyModuleFor(item.key) && (item.allowed || item.explicit !== null));
   return { modules, sharedLegacy, activation: "blocked" as const, active: input.active, scope: "verified route subset only" as const };

@@ -71,6 +71,15 @@ try {
   assert.equal(read.outcome, 'reduced');
   assert.deepEqual(read.before, ['company']); assert.deepEqual(read.after, ['own']);
   assert.equal(comparison.modules.find(module => module.code === 'contracting').state, 'archive');
+  await db.companyModule.create({ data: { companyId: companies[0].id, code: 'maintenance', status: 'active' } });
+  await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_maintenance', allowed: true } });
+  const maintenanceSeedCount = await db.contractType.count({ where: { companyId: companies[0].id } });
+  const maintenanceReview = (await expectStatus(call(`/api/permissions-v4/${reviewer.id}?group=maintenance:manager`, 'GET', token), 200)).comparison;
+  assert.equal(maintenanceReview.activation, 'blocked');
+  const maintenance = maintenanceReview.modules.find(module => module.code === 'maintenance');
+  assert.equal(maintenance.unresolvedSurfaces.length, 4);
+  assert(maintenance.delta.some(row => row.entity === 'preventivePlans' && row.operation === 'read' && row.outcome === 'unresolved'));
+  assert.equal(await db.contractType.count({ where: { companyId: companies[0].id } }), maintenanceSeedCount);
   const demotions = await Promise.all([
     call(`/api/users/${raceFirst.id}`, 'PATCH', raceFirstToken, { role: 'secretary' }),
     call(`/api/users/${raceSecond.id}`, 'PATCH', raceSecondToken, { role: 'secretary' }),

@@ -168,6 +168,12 @@ function ComparisonBody({ data, filter, refresh, updating }: { data: ComparisonD
           </div>
           <div><h4 className="font-medium">تخصيص قائم أو غير محسوم</h4><LegacyList grants={result.unverified} /></div>
         </div>
+        {result.unresolvedSurfaces?.length > 0 && <details className="mt-3 rounded-md border bg-muted/40 p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">مسارات تحتاج تحققاً مستقلاً</summary>
+          <ul className="mt-2 space-y-2 text-xs">{result.unresolvedSurfaces.map(surface => <li key={surface.label}>
+            <span className="font-medium">{surface.label}</span><p className="text-muted-foreground">{surface.detail}</p>
+          </li>)}</ul>
+        </details>}
       </div>)}
       {serverComparison && serverComparison.sharedLegacy.length > 0 && <details><summary className="cursor-pointer text-sm">تخصيص مشترك خارج الموديول ({serverComparison.sharedLegacy.length})</summary><LegacyList grants={serverComparison.sharedLegacy} /></details>}
       <p className="text-xs text-muted-foreground">المعاينة لا تعرض محتوى السجلات، ولا تغيّر صلاحيات المستخدم.</p>
