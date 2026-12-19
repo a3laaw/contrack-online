@@ -43,7 +43,7 @@ import type {
   User,
 } from "./contrack-types";
 import { errMessage, isManagerRole } from "./contrack-types";
-import { canPrintStatementPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
+import { canPrintStatementPerms, contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
 import { formatKWD } from "@/lib/format";
 
 interface StatementViewProps {
@@ -85,12 +85,16 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
 
 export function StatementView({ user, onAuthError, perms, presetTarget, onConsumePreset }: StatementViewProps) {
   // بند ب — الطباعة/الـPDF لمن يملك إجراء الطباعة (المدير دائمًا)
-  const canPrint = canPrintStatementPerms(perms, isManagerRole(user.role));
-  // بند ج — تبويب «مقاول باطن» وفلتر العقود لوحدة المقاولات فقط
+  const manager = isManagerRole(user.role);
+  const canPrint = canPrintStatementPerms(perms, manager);
   const contractingOn = contractingEnabledPerms(user.modules);
+  const subcontractorHistory = !contractingOn && user.contractingArchive === true;
+  const canViewSubcontractors = (contractingOn || subcontractorHistory)
+    && permAllows(perms, "screen_subcontractors", manager);
   const { toast } = useToast();
 
-  const [kind, setKind] = React.useState<"customer" | "subcontractor">("customer");
+  const [selectedKind, setKind] = React.useState<"customer" | "subcontractor">("customer");
+  const kind = canViewSubcontractors ? selectedKind : "customer";
   const [customerId, setCustomerId] = React.useState("");
   const [contractId, setContractId] = React.useState("all");
   const [subId, setSubId] = React.useState("");
@@ -114,12 +118,13 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
       setKind("customer");
       setCustomerId(String(presetTarget.id));
       setContractId("all");
-    } else {
+    } else if (canViewSubcontractors) {
       setKind("subcontractor");
+      setDirectContractId(null);
       setSubId(String(presetTarget.id));
     }
     onConsumePreset?.();
-  }, [presetTarget, onConsumePreset]);
+  }, [presetTarget, onConsumePreset, canViewSubcontractors]);
 
   // ===== قوائم المراجع =====
   const customersQuery = useQuery<CustomersResponse>({
@@ -282,8 +287,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
             {(
               [
                 { v: "customer", label: "عميل", icon: UsersIcon },
-                // بند ج — «مقاول باطن» لوحدة المقاولات المفعّلة حصرًا
-                ...(contractingOn ? [{ v: "subcontractor", label: "مقاول باطن", icon: HardHat }] : []),
+                ...(canViewSubcontractors ? [{ v: "subcontractor", label: subcontractorHistory ? "مقاول باطن (سجل سابق)" : "مقاول باطن", icon: HardHat }] : []),
               ] as { v: "customer" | "subcontractor"; label: string; icon: typeof UsersIcon }[]
             ).map((t) => {
               const Icon = t.icon;
@@ -404,7 +408,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-10 text-center">
             <ScrollText className="size-8 text-muted-foreground/40" />
-            <p className="text-sm font-medium">{contractingOn ? "اختر عميلًا أو مقاولًا لعرض كشف الحساب" : "اختر عميلًا لعرض كشف الحساب"}</p>
+            <p className="text-sm font-medium">{canViewSubcontractors ? "اختر عميلًا أو مقاولًا لعرض كشف الحساب" : "اختر عميلًا لعرض كشف الحساب"}</p>
             <p className="text-xs text-muted-foreground">
               {contractingOn ? "كشف العميل الشامل يجمع الحركات مع مجموع لكل عقد." : "يعرض كشف العميل حركاته وأرصدته في الفترة المختارة."}
             </p>
