@@ -7,9 +7,31 @@
 
 import { describe, expect, test } from "bun:test";
 import ExcelJS from "exceljs";
+import { reportForPresentation } from "@/lib/report-presentation";
 import { buildXlsxBuffer, reportTableToSheet } from "@/lib/xlsx-core";
 
 describe("buildXlsxBuffer — مصنف حقيقي RTL", () => {
+  test("keeps named wire totals and exports each labeled amount as its own numeric summary row", async () => {
+    const raw = {
+      title: "الخزينة", heads: ["المبلغ", "البيان"], rows: [[8.5, "سند"]], numberCols: [0],
+      totals: { totalIn: 8.5, totalOut: 0 },
+      presentation: { widths: [16, 36], totalsRow: [], summaryRows: [[8.5, "الوارد"], [0, "المنصرف"]] },
+    };
+    const projected = reportForPresentation(raw);
+    expect(raw.totals).toEqual({ totalIn: 8.5, totalOut: 0 });
+    const buf = await buildXlsxBuffer({ sheets: [reportTableToSheet(projected)] });
+    const restored = new ExcelJS.Workbook();
+    await restored.xlsx.load(buf);
+    const sheet = restored.worksheets[0];
+    expect(sheet.rowCount).toBe(4);
+    expect(sheet.getCell("B3").value).toBe("الوارد");
+    expect(sheet.getCell("B4").value).toBe("المنصرف");
+    expect(sheet.getCell("A3").value).toBe(8.5);
+    expect(sheet.getCell("A4").value).toBe(0);
+    expect(sheet.getCell("A3").numFmt).toBe("#,##0.000");
+    expect(sheet.getCell("A4").numFmt).toBe("#,##0.000");
+  });
+
   test("بناء ثم قراءة: RTL + تجميد الرأس + نصوص عربية + أرقام كأرقام", async () => {
     const buf = await buildXlsxBuffer({
       sheets: [

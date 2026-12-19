@@ -7,6 +7,7 @@ export interface ReportPresentation {
   moneyCols?: number[];
   subtotalLabels?: Record<number, { column: number; text: string }>;
   totalsRow: Cell[];
+  summaryRows?: Cell[][];
 }
 
 interface DisplayableReport {
@@ -20,7 +21,7 @@ interface DisplayableReport {
 /** The same projection supplies the report screen, CSV and Excel. */
 export function reportForPresentation<T extends DisplayableReport>(table: T) {
   const view = table.presentation;
-  if (!view) return { ...table, outputWidths: undefined, hasOutputIndex: false };
+  if (!view) return { ...table, outputWidths: undefined, outputSummaryRows: undefined, hasOutputIndex: false };
   const prepend = view.index === "prepend";
   let detail = 0;
   const rows = view.index || view.subtotalLabels ? table.rows.map((row, i) => {
@@ -38,6 +39,7 @@ export function reportForPresentation<T extends DisplayableReport>(table: T) {
     numberCols: view.moneyCols ?? (prepend ? table.numberCols.map((i) => i + 1) : table.numberCols),
     totals: view.totalsRow,
     outputWidths: view.widths,
+    outputSummaryRows: view.summaryRows,
     hasOutputIndex: true,
   };
 }

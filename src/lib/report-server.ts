@@ -1381,13 +1381,26 @@ export async function reportVouchers(opts: { from?: string; to?: string; option?
     else if (v.vtype === "payment" && !isPartner && !isSettlement) tOut = r3(tOut + amount);
     else if (v.vtype === "custody_return") tRec = r3(tRec + amount);
   }
+  const net = r3(tIn - tOut + tRec);
+  // Four distinct measures share a money column, never the detail columns for date, number or type.
+  const summary = (label: string, value: number) => ["", "", "", "", "", "", "", "", value, label];
   return {
     title: "تقرير الإيرادات والمصروفات",
     heads,
     rows,
     numberCols: [8],
     accentRows: [],
-    totals: { totalIn: tIn, totalOut: tOut, recoveries: tRec, net: r3(tIn - tOut + tRec) },
+    totals: { totalIn: tIn, totalOut: tOut, recoveries: tRec, net },
+    presentation: {
+      widths: [10, 15, 15, 18, 23, 28, 15, 17, 16, 36],
+      totalsRow: [],
+      summaryRows: rows.length > 0 ? [
+        summary("إجمالي الوارد", tIn),
+        summary("إجمالي المنصرف", tOut),
+        summary("مستردات العهد", tRec),
+        summary("صافي السندات المحتسبة", net),
+      ] : [],
+    },
     note: "سندات تصفية العهدة المجمعة تُستبعد من إجمالي المنصرف، وسندات الشريك تُستبعد من الإجماليات",
   };
 }
@@ -1515,6 +1528,12 @@ export async function reportExpenses(opts: { from?: string; to?: string }): Prom
     numberCols: [1, 2],
     accentRows: [],
     totals: { count: tCount, total: tTotal },
+    presentation: {
+      index: "prepend",
+      widths: [10, 45, 19, 17, 18],
+      moneyCols: [3],
+      totalsRow: rows.length > 0 ? ["", "الإجمالي العام", tCount, tTotal, ""] : [],
+    },
     note: "الصافي (مدين − دائن العكسيات) لحسابات المصروفات (شجرة 5xxx) من قيود السندات وعكساتها حصرًا — النقدية والالتزامات مستبعدة · المبالغ السالبة مذكرة سلف (أصل 1140) · الحسابات ذات الصافي الصفري المتقاعدة مخفية (جولة 5 — P3-12)",
   };
 }
@@ -2138,7 +2157,7 @@ function csvField(v: string | number): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function reportTableToCsv(table: ReportTable): string {
+export function reportTableToCsv(table: ReportTable & { outputSummaryRows?: (string | number)[][] }): string {
   const lines: string[] = [];
   lines.push(csvField(table.title));
   lines.push("");
@@ -2149,6 +2168,7 @@ export function reportTableToCsv(table: ReportTable): string {
       ? cell.toFixed(3) : csvField(cell)
   )).join(",");
   for (const row of table.rows) lines.push(rowToCsv(row));
+  for (const row of table.outputSummaryRows ?? []) lines.push(rowToCsv(row));
   if (Array.isArray(table.totals)) {
     if (table.totals.length > 0) lines.push(rowToCsv(table.totals));
   } else if (table.totals && Object.keys(table.totals).length > 0) {
