@@ -4,7 +4,10 @@ import { db } from "@/lib/db";
 import { r3 } from "@/lib/contrack-core";
 import { getSettingsRow, intOr } from "@/lib/contrack-server";
 import { INVOICE_STATUS_LABELS } from "@/lib/invoice-server";
-import { buildInvoiceHtml } from "@/lib/pdf/invoice-html";
+import { buildInvoiceHtml, type InvoiceHtmlOpts, type InvoicePdfData } from "@/lib/pdf/invoice-html";
+import { selectInvoiceTrial } from "@/lib/pdf/invoice-trial";
+import { getInvoiceTrialScope } from "@/lib/pdf/invoice-trial-server";
+import { buildInvoiceTrialDocument, R3A_PAGE_FOOTER } from "@/lib/pdf/invoice-trial-document";
 import { renderHtmlToPdf } from "@/lib/pdf/render-pdf";
 
 export const runtime = "nodejs";
@@ -42,63 +45,76 @@ export async function GET(req: NextRequest, { params }: P) {
   const hexColor = (v: unknown) =>
     typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : undefined;
 
-  const html = buildInvoiceHtml(
-    {
-      invoiceNumber: inv.invoiceNumber,
-      invoiceDate: inv.invoiceDate,
-      dueDate: inv.dueDate,
-      status: inv.status,
-      statusLabel: INVOICE_STATUS_LABELS[inv.status] || inv.status,
-      customer: {
-        name: inv.customer.name,
-        customerCode: inv.customer.customerCode,
-        phone: inv.customer.phone,
-        address: inv.customer.address,
-      },
-      contractNumber: inv.contract?.contractNumber ?? null,
-      contractName: inv.contract?.contractName ?? null,
-      description: inv.description,
-      items: inv.items.map((it) => ({
-        description: it.description,
-        quantity: r3(Number(it.quantity)),
-        unitPrice: r3(Number(it.unitPrice)),
-        discountPct: Number(it.discountPct),
-        lineTotal: r3(Number(it.lineTotal)),
-      })),
-      subtotal: r3(Number(inv.subtotal)),
-      discountTotal: r3(Number(inv.discountTotal)),
-      total: r3(Number(inv.total)),
-      paidAmount: r3(Number(inv.paidAmount)),
-      remaining: r3(inv.status === "void" ? 0 : Number(inv.total) - Number(inv.paidAmount)),
-      payments: inv.paymentLinks.map((l) => ({
-        voucherNumber: l.voucher.voucherNumber,
-        vdate: l.voucher.vdate,
-        method: l.voucher.method,
-        amount: r3(Number(l.amount)),
-      })),
-      notes: inv.notes,
-      voidReason: inv.voidReason,
-      legacy: inv.legacy,
+  const data: InvoicePdfData = {
+    invoiceNumber: inv.invoiceNumber,
+    invoiceDate: inv.invoiceDate,
+    dueDate: inv.dueDate,
+    status: inv.status,
+    statusLabel: INVOICE_STATUS_LABELS[inv.status] || inv.status,
+    customer: {
+      name: inv.customer.name,
+      customerCode: inv.customer.customerCode,
+      phone: inv.customer.phone,
+      address: inv.customer.address,
     },
-    {
-      company: {
-        // (قرار معلق — عرض للمالك): الاسم المحفوظ في الإعدادات حصرًا؛ الاحتياط بالاسم المسجل
-        // أُزيل من الدفعة بطلب المالك حتى يُحسم البديل: استخدام الاسم المسجل تلقائيًا أو طلب استكمال الإعدادات
-        name: settings.companyName || "",
-        address: settings.companyAddress,
-        phone: settings.companyPhone,
-        email: settings.companyEmail,
+    contractNumber: inv.contract?.contractNumber ?? null,
+    contractName: inv.contract?.contractName ?? null,
+    description: inv.description,
+    items: inv.items.map((it) => ({
+      description: it.description,
+      quantity: r3(Number(it.quantity)),
+      unitPrice: r3(Number(it.unitPrice)),
+      discountPct: Number(it.discountPct),
+      lineTotal: r3(Number(it.lineTotal)),
+    })),
+    subtotal: r3(Number(inv.subtotal)),
+    discountTotal: r3(Number(inv.discountTotal)),
+    total: r3(Number(inv.total)),
+    paidAmount: r3(Number(inv.paidAmount)),
+    remaining: r3(inv.status === "void" ? 0 : Number(inv.total) - Number(inv.paidAmount)),
+    payments: inv.paymentLinks.map((l) => ({
+      voucherNumber: l.voucher.voucherNumber,
+      vdate: l.voucher.vdate,
+      method: l.voucher.method,
+      amount: r3(Number(l.amount)),
+    })),
+    notes: inv.notes,
+    voidReason: inv.voidReason,
+    legacy: inv.legacy,
+  };
+  const opts: InvoiceHtmlOpts = {
+    company: {
+      // (قرار معلق — عرض للمالك): الاسم المحفوظ في الإعدادات حصرًا؛ الاحتياط بالاسم المسجل
+      // أُزيل من الدفعة بطلب المالك حتى يُحسم البديل: استخدام الاسم المسجل تلقائيًا أو طلب استكمال الإعدادات
+      name: settings.companyName || "",
+      address: settings.companyAddress,
+      phone: settings.companyPhone,
+      email: settings.companyEmail,
+    },
+    currency: settings.currency || "د.ك",
+    primary: hexColor(s.invoice_primary ?? s.invoicePrimary),
+    accent: hexColor(s.invoice_accent ?? s.invoiceAccent),
+  };
+  const trial = selectInvoiceTrial(req.nextUrl.searchParams, inv, getInvoiceTrialScope(guard.user.companyId));
+  // No stored images, request-provided images, or fallback to another company's branding.
+  const html = trial ? buildInvoiceTrialDocument(inv.id, data, opts, trial) : buildInvoiceHtml(data, opts);
+  if (trial?.mode === "preview") {
+    return new NextResponse(html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'none'; base-uri 'none'",
+        "X-Content-Type-Options": "nosniff",
       },
-      currency: settings.currency || "د.ك",
-      primary: hexColor(s.invoice_primary ?? s.invoicePrimary),
-      accent: hexColor(s.invoice_accent ?? s.invoiceAccent),
-    }
-  );
+    });
+  }
 
-  const asciiName = `invoice_${encodeURIComponent(inv.invoiceNumber)}.pdf`;
-  const utf8Name = encodeURIComponent(`فاتورة ${inv.invoiceNumber}.pdf`);
+  const asciiName = trial
+    ? `invoice-preview-${encodeURIComponent(inv.invoiceNumber)}-${trial.lang}.pdf`
+    : `invoice_${encodeURIComponent(inv.invoiceNumber)}.pdf`;
+  const utf8Name = encodeURIComponent(trial ? asciiName : `فاتورة ${inv.invoiceNumber}.pdf`);
   try {
-    const pdf = await renderHtmlToPdf(html);
+    const pdf = await renderHtmlToPdf(html, trial ? R3A_PAGE_FOOTER : undefined);
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {

@@ -64,6 +64,7 @@ import type {
 import { errMessage, isManagerRole } from "./contrack-types";
 import { canCancelAccountingPerms, canWriteAccountingPerms, contractingEnabledPerms, type PermsMap } from "./nav-perms";
 import { fmtDate, formatKWD, round3 } from "@/lib/format";
+import { invoicePrintHref } from "@/lib/pdf/invoice-trial";
 import { INV_STATE_APPROVED, INV_STATE_DRAFT, INV_STATE_SUBMITTED } from "@/lib/invoice-state-core";
 
 interface InvoicesViewProps {
@@ -394,7 +395,7 @@ export function InvoicesView({ user, onAuthError, perms, onOpenJournal, presetIn
         variant="ghost"
         size="sm"
         className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-        onClick={() => window.open(`/api/invoices/${inv.id}/pdf`, "_blank")}
+        onClick={() => window.open(invoicePrintHref(inv.id, inv.r3aTrialPreview), "_blank", "noopener")}
         aria-label={`طباعة الفاتورة ${inv.invoiceNumber}`}
       >
         <Printer className="size-3.5" />
