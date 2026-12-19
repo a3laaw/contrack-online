@@ -95,6 +95,7 @@ export async function buildXlsxBuffer(def: XlsxWorkbookDef): Promise<Buffer> {
 export interface TableLike {
   title: string;
   heads: string[];
+  widths?: number[];
   rows: (string | number)[][];
   numberCols?: number[];
   totals?: Record<string, number | string> | (string | number)[];
@@ -112,7 +113,7 @@ export function reportTableToSheet(table: TableLike): XlsxSheet {
   }
   return {
     name: table.title || "تقرير",
-    columns: table.heads.map((h) => ({ header: h })),
+    columns: table.heads.map((h, i) => ({ header: h, ...(table.widths?.[i] === undefined ? {} : { width: table.widths[i] }) })),
     rows: table.rows,
     numberCols: table.numberCols ?? [],
     totalsRow,

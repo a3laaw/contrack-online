@@ -163,6 +163,8 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
 
   const data = reportQuery.data ?? null;
   const totalsRow = data ? normalizeTotals(data) : null;
+  // This report supplies one shared detail number column for screen and exports.
+  const showUiRowNumber = def.key !== "subcontractors";
   const numberCols = React.useMemo(() => new Set(data?.numberCols ?? []), [data]);
   const accents = React.useMemo(() => new Set(data?.accentRows ?? []), [data]);
 
@@ -341,7 +343,7 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
                     <Table>
                       <TableHeader className="sticky top-0 z-10 bg-muted">
                         <TableRow>
-                          <TableHead className="w-12 text-center">#</TableHead>
+                          {showUiRowNumber && <TableHead className="w-12 text-center">#</TableHead>}
                           {data.heads.map((h, hi) => (
                             <TableHead
                               key={hi}
@@ -358,7 +360,7 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
                             key={ri}
                             className={accents.has(ri) ? "bg-status-done-bg font-medium" : undefined}
                           >
-                            <TableCell className="text-center text-xs text-muted-foreground">{ri + 1}</TableCell>
+                            {showUiRowNumber && <TableCell className="text-center text-xs text-muted-foreground">{ri + 1}</TableCell>}
                             {row.map((cell, ci) => (
                               <TableCell
                                 key={ci}
@@ -377,7 +379,7 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
                       {totalsRow && (
                         <TableFooter>
                           <TableRow className="sticky bottom-0 bg-muted font-semibold">
-                            <TableCell className="text-center">—</TableCell>
+                            {showUiRowNumber && <TableCell className="text-center">—</TableCell>}
                             {totalsRow.map((cell, ci) => (
                               <TableCell
                                 key={ci}

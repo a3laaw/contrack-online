@@ -79,6 +79,8 @@ export interface ReportTable {
   rows: (string | number)[][];
   numberCols: number[];
   accentRows: number[];
+  /** تقارير تختار عرض ٣ خانات عشرية في CSV لأعمدة المبالغ. */
+  csvFixedMoney?: boolean;
   /** مصفوفة = صف إجماليات مطابق للمكتبي (أنماط *_only) · كائن = مفاتيح مسماة (الأنماط القديمة) */
   totals?: Record<string, number | string> | (string | number)[];
   note?: string;
@@ -1268,6 +1270,7 @@ export async function reportSubcontractors(): Promise<ReportTable> {
   let tAmount = 0;
   let tPaid = 0;
   let tRem = 0;
+  let detailNumber = 0;
   for (const sub of subs) {
     let sumAmount = 0;
     for (const sc of sub.subContracts) {
@@ -1275,7 +1278,7 @@ export async function reportSubcontractors(): Promise<ReportTable> {
       const paid = r3(payRows.filter((p) => p.subContractId === sc.id).reduce((s, p) => s + Number(p.amount), 0));
       const remaining = r3(amount - paid);
       rows.push([
-        rows.length + 1, sub.name, sc.contract ? sc.contract.contractNumber : "", sc.description || "",
+        ++detailNumber, sub.name, sc.contract ? sc.contract.contractNumber : "", sc.description || "",
         r3(amount), paid, remaining, sc.status,
       ]);
       sumAmount = r3(sumAmount + amount);
@@ -1285,7 +1288,10 @@ export async function reportSubcontractors(): Promise<ReportTable> {
     const paidTotal = r3(payRows.filter((p) => p.partyId === sub.id).reduce((s, p) => s + Number(p.amount), 0));
     const remainingTotal = r3(sumAmount - paidTotal);
     accentRows.push(rows.length);
-    rows.push(["", sub.name, "", orphanPaid > EPS ? "منها صرف بلا عقد باطن مرتبط" : "الإجمالي", sumAmount, paidTotal, remainingTotal, ""]);
+    const subtotalLabel = orphanPaid > EPS
+      ? "إجمالي المقاول (منه صرف بلا عقد باطن مرتبط)"
+      : "إجمالي المقاول";
+    rows.push(["", sub.name, "", subtotalLabel, sumAmount, paidTotal, remainingTotal, ""]);
     tAmount = r3(tAmount + sumAmount);
     tPaid = r3(tPaid + paidTotal);
     tRem = r3(tRem + remainingTotal);
@@ -1293,10 +1299,12 @@ export async function reportSubcontractors(): Promise<ReportTable> {
   return {
     title: "تقرير مقاولي الباطن الشامل",
     heads,
+    widths: [10, 30, 16, 55, 16, 16, 16, 14],
     rows,
     numberCols: [4, 5, 6],
     accentRows,
-    totals: { amount: tAmount, paid: tPaid, remaining: tRem },
+    csvFixedMoney: true,
+    totals: subs.length > 0 ? ["", "", "", "الإجمالي العام", tAmount, tPaid, tRem, ""] : undefined,
     note: subs.length === 0 ? "لا يوجد مقاولون مسجلون" : undefined,
   };
 }
@@ -2116,10 +2124,15 @@ export function reportTableToCsv(table: ReportTable): string {
   lines.push(csvField(table.title));
   lines.push("");
   lines.push(table.heads.map(csvField).join(","));
-  for (const row of table.rows) lines.push(row.map(csvField).join(","));
+  const moneyCols = table.csvFixedMoney ? new Set(table.numberCols) : undefined;
+  const rowToCsv = (row: (string | number)[]) => row.map((cell, i) => (
+    moneyCols?.has(i) && typeof cell === "number" && Number.isFinite(cell)
+      ? cell.toFixed(3) : csvField(cell)
+  )).join(",");
+  for (const row of table.rows) lines.push(rowToCsv(row));
   if (Array.isArray(table.totals)) {
     // صف الإجماليات المصفوفي (أنماط *_only) — صف واحد كالمكتبي حرفيًا
-    if (table.totals.length > 0) lines.push(table.totals.map(csvField).join(","));
+    if (table.totals.length > 0) lines.push(rowToCsv(table.totals));
   } else if (table.totals && Object.keys(table.totals).length > 0) {
     lines.push("");
     lines.push(table.heads.map(() => "").join(","));
