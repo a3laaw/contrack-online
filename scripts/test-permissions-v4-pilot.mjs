@@ -111,7 +111,23 @@ try {
     assert.deepEqual((await expectStatus(call(`${listPath}?q=Foreign`, 'GET', pilotToken), 200)).opportunities, []);
     const scopedSummary = await call(`${summaryPath}?companyId=${companies[1].id}&createdBy=${admin.id}`, 'GET', pilotToken);
     assert.equal(scopedSummary.headers.get('cache-control'), 'private, no-store');
-    assert.deepEqual(await expectStatus(scopedSummary, 200), { summary: ownCounts, pilot: { readOnly: true, scope: 'own', amountVisible: false } });
+    const summaryWithoutAmount = { summary: ownCounts, pilot: { readOnly: true, scope: 'own', amountVisible: false } };
+    assert.deepEqual(await expectStatus(scopedSummary, 200), summaryWithoutAmount);
+    for (const search of ['Own', 'No matching opportunity']) {
+      const filtered = await expectStatus(call(`${listPath}?q=${encodeURIComponent(search)}`, 'GET', pilotToken), 200);
+      assert.deepEqual(filtered.opportunities.map(row => row.id), search === 'Own' ? [own.id] : []);
+      assert.deepEqual(await expectStatus(call(`${summaryPath}?q=${encodeURIComponent(search)}`, 'GET', pilotToken), 200), summaryWithoutAmount);
+    }
+    // On this dedicated disposable database, an SQL reference to the hidden column
+    // would now fail even if the API stripped its value from JSON afterward.
+    await db.$executeRaw`ALTER TABLE opportunities RENAME COLUMN expected_amount TO expected_amount_fixture_hidden`;
+    try {
+      assert.deepEqual(await expectStatus(call(summaryPath, 'GET', pilotToken), 200), summaryWithoutAmount);
+      const deniedList = await expectStatus(call(listPath, 'GET', pilotToken), 200);
+      assert(deniedList.opportunities.every(row => !Object.hasOwn(row, 'expectedAmount')));
+    } finally {
+      await db.$executeRaw`ALTER TABLE opportunities RENAME COLUMN expected_amount_fixture_hidden TO expected_amount`;
+    }
     for (const [path, method] of [[`${listPath}/${own.id}`, 'GET'], [`${listPath}/${peer.id}`, 'GET'], [`${listPath}/${foreign.id}`, 'GET'], [`${listPath}/${own.id}/quotation`, 'POST'], [listPath, 'POST'], [`${listPath}/${own.id}`, 'PATCH'], ['/api/reports/leads', 'GET'], ['/api/reports/export', 'POST'], ['/api/quotes', 'GET'], ['/api/quotes', 'POST'], ['/api/search?q=Own', 'GET'], ['/api/backup', 'GET']]) {
       await expectStatus(call(path, method, pilotToken, method === 'GET' ? undefined : path === '/api/reports/export' ? { report: 'leads' } : { name: 'Dummy change' }), 403);
     }

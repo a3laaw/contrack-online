@@ -46,6 +46,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api";
 import { SearchableSelect } from "./SearchableSelect";
 import { errMessage, isManagerRole, type User } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
+import { CRM_PILOT_ROLE } from "@/lib/permissions-v4-pilot-config";
 import type { OpportunityQuotePreset } from "@/lib/opportunities-core";
 import {
   OPPORTUNITY_LOST_REASONS,
@@ -83,6 +84,10 @@ interface OpportunitySummary {
 
 type OpportunityPilot = { scope: "own" | "company"; amountVisible: boolean; readOnly: true };
 type OpportunitySummaryResponse = { summary: OpportunitySummary; pilot?: OpportunityPilot };
+const pilotQueryPolicy = {
+  staleTime: 0, gcTime: 0, retry: false,
+  refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+} as const;
 
 interface OpportunityFormState {
   id?: number;
@@ -120,6 +125,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = isManagerRole(user.role);
+  const pilotAccount = user.role === CRM_PILOT_ROLE;
 
   const [searchInput, setSearchInput] = React.useState("");
   const [q, setQ] = React.useState("");
@@ -147,7 +153,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
   const listQuery = useQuery<{ opportunities: OpportunityRow[]; pilot?: OpportunityPilot }>({
     queryKey: ["opportunities", user.companyId, user.id, q, stageFilter],
     queryFn: () => apiGet(`/api/opportunities?q=${encodeURIComponent(q)}&stage=${encodeURIComponent(stageFilter)}`),
-    placeholderData: (previous, query) => previous?.pilot && query && query.queryKey[1] === user.companyId && query.queryKey[2] === user.id ? previous : undefined,
+    ...(pilotAccount ? pilotQueryPolicy : {}),
   });
   const pilot = listQuery.data?.pilot;
   const rows = React.useMemo(
@@ -159,6 +165,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     queryKey: ["opportunities-summary", user.companyId, user.id, pilot?.scope, pilot?.amountVisible],
     queryFn: () => apiGet<OpportunitySummaryResponse>("/api/opportunities/summary"),
     enabled: process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW !== "1" || listQuery.isSuccess,
+    ...(pilotAccount ? pilotQueryPolicy : {}),
   });
   const matchingPilotSummary = pilot && summaryQuery.isSuccess && summaryQuery.data.pilot?.readOnly === true
     && summaryQuery.data.pilot.scope === pilot.scope && summaryQuery.data.pilot.amountVisible === pilot.amountVisible;
@@ -282,29 +289,40 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
 
   const stageIsClosed = (s: string) => s === "مقبولة" || s === "مفقودة";
 
-  if (process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW === "1" && (listQuery.isError || !listQuery.data)) return <p className="p-4 text-sm text-muted-foreground" role={listQuery.isError ? "alert" : "status"}>{listQuery.isError ? errMessage(listQuery.error) : "جارٍ تحميل فرص البيع…"}</p>;
+  if (pilotAccount) {
+    const pending = listQuery.isPending || listQuery.fetchStatus !== "idle" || summaryQuery.fetchStatus !== "idle";
+    const summaryAuthError = summaryQuery.error instanceof ApiError && [401, 402, 403].includes(summaryQuery.error.status);
+    const accessError = listQuery.error ?? (summaryAuthError ? summaryQuery.error : null);
+    const changed = listQuery.isSuccess && (!pilot || (summaryQuery.isSuccess && !matchingPilotSummary));
+    const ready = !pending && !accessError && !changed && !!pilot;
+    return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 p-4" aria-label="تجربة فرص البيع">
+      <header className="space-y-2"><Badge variant="secondary">اختبار محلي · قراءة فقط</Badge><h1 className="text-2xl font-bold">فرص البيع</h1>
+        {ready && <p className="text-sm text-muted-foreground">{pilot.scope === "own" ? "تظهر الفرص التي أنشأها هذا الحساب فقط." : "تظهر فرص الشركة فقط."} {!pilot.amountVisible && "المبالغ المتوقعة غير ممنوحة."}</p>}
+      </header>
+      {!ready && (pending ? <p className="text-sm text-muted-foreground" role="status">جارٍ التحقق من صلاحية عرض فرص البيع…</p>
+        : <p className="text-sm text-muted-foreground" role="alert">{accessError ? errMessage(accessError) : "تغيّرت صلاحيات عرض فرص البيع. حدّث الصفحة لإعادة التحقق."}</p>)}
+      {ready && <section aria-label="ملخص الفرص المسموح بها" className="space-y-2 rounded-xl border bg-card p-4">
+        <h2 className="text-sm font-semibold">ملخص الفرص المسموح بها</h2>
+        <p className="text-xs text-muted-foreground">يشمل كل الفرص في النطاق المسموح، ولا يتغيّر بالبحث أدناه.</p>
+        {pilotSummary ? <div className="flex flex-wrap items-center gap-2">
+          {OPPORTUNITY_STAGES.map(stage => <Badge key={stage} variant="outline">{stage}: {pilotSummary.byStage[stage]}</Badge>)}
+          <span className="text-xs text-muted-foreground">معدل التحويل: {Math.round(pilotSummary.conversionRate * 100)}%</span>
+          {pilot.amountVisible && typeof pilotSummary.openExpected === "number" && <span className="text-xs text-muted-foreground">المبلغ المتوقع للفرص المفتوحة: {formatKWD(pilotSummary.openExpected)}</span>}
+        </div> : <p className="text-sm text-muted-foreground" role="status">الملخص غير متاح الآن.</p>}
+      </section>}
+      <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة" disabled={!pending && !ready} /></label>
+      {ready && <>
+        <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-muted-foreground" dir="ltr">{row.opportunityNumber}</span><Badge variant="outline">{row.stage}</Badge></div>
+          <p className="mt-1 font-semibold">{row.name}</p>{pilot.amountVisible && <p className="text-sm text-muted-foreground">المبلغ المتوقع: {formatKWD(row.expectedAmount)}</p>}
+        </li>)}</ul>
+        {rows.length === 0 && <p className="text-sm text-muted-foreground">لا توجد فرص في النطاق المسموح.</p>}
+        <p className="text-xs text-muted-foreground">الملاحظات والتفاصيل والعروض والتعديل والإنشاء والتصدير غير متاحة لهذا الحساب التجريبي.</p>
+      </>}
+    </section>;
+  }
 
-  if (pilot) return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 p-4" aria-label="تجربة فرص البيع">
-    <header className="space-y-2"><Badge variant="secondary">اختبار محلي · قراءة فقط</Badge><h1 className="text-2xl font-bold">فرص البيع</h1>
-      <p className="text-sm text-muted-foreground">{pilot.scope === "own" ? "تظهر الفرص التي أنشأها هذا الحساب فقط." : "تظهر فرص الشركة فقط."} {!pilot.amountVisible && "المبالغ المتوقعة غير ممنوحة."}</p>
-    </header>
-    <section aria-label="ملخص الفرص المسموح بها" className="space-y-2 rounded-xl border bg-card p-4">
-      <h2 className="text-sm font-semibold">ملخص الفرص المسموح بها</h2>
-      <p className="text-xs text-muted-foreground">يشمل كل الفرص في النطاق المسموح، ولا يتغيّر بالبحث أدناه.</p>
-      {pilotSummary ? <div className="flex flex-wrap items-center gap-2">
-        {OPPORTUNITY_STAGES.map(stage => <Badge key={stage} variant="outline">{stage}: {pilotSummary.byStage[stage]}</Badge>)}
-        <span className="text-xs text-muted-foreground">معدل التحويل: {Math.round(pilotSummary.conversionRate * 100)}%</span>
-        {pilot.amountVisible && typeof pilotSummary.openExpected === "number" && <span className="text-xs text-muted-foreground">المبلغ المتوقع للفرص المفتوحة: {formatKWD(pilotSummary.openExpected)}</span>}
-      </div> : <p className="text-sm text-muted-foreground" role="status">{summaryQuery.isPending ? "جارٍ تحميل الملخص…" : "الملخص غير متاح الآن."}</p>}
-    </section>
-    <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة" /></label>
-    <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-muted-foreground" dir="ltr">{row.opportunityNumber}</span><Badge variant="outline">{row.stage}</Badge></div>
-      <p className="mt-1 font-semibold">{row.name}</p>{pilot.amountVisible && <p className="text-sm text-muted-foreground">المبلغ المتوقع: {formatKWD(row.expectedAmount)}</p>}
-    </li>)}</ul>
-    {rows.length === 0 && <p className="text-sm text-muted-foreground">لا توجد فرص في النطاق المسموح.</p>}
-    <p className="text-xs text-muted-foreground">الملاحظات والتفاصيل والعروض والتعديل والإنشاء والتصدير غير متاحة لهذا الحساب التجريبي.</p>
-  </section>;
+  if (process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW === "1" && (listQuery.isError || !listQuery.data || pilot)) return <p className="p-4 text-sm text-muted-foreground" role={listQuery.isError || pilot ? "alert" : "status"}>{listQuery.isError ? errMessage(listQuery.error) : pilot ? "أعد تسجيل الدخول للتحقق من صلاحيات فرص البيع." : "جارٍ تحميل فرص البيع…"}</p>;
 
   return (
     <div className="p-3 sm:p-4 lg:p-6 space-y-4 max-w-full">
