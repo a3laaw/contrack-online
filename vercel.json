@@ -9,7 +9,8 @@
     "deploymentEnabled": {
       "fix/draft-invoice-safe-save": false,
       "feat/core-service-invoice-boundary": false,
-      "trial/r3a-single-invoice-preview": false
+      "trial/r3a-single-invoice-preview": false,
+      "build-check/87709ec": false
     }
   }
 }
