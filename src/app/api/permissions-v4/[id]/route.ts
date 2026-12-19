@@ -4,6 +4,7 @@ import { sysDb } from "@/lib/db";
 import { BUNDLE_LEVELS, BUNDLE_MODULES, legacyConfiguredGrants, moduleStates, type BundleSelections } from "@/lib/permissions-v4-bundles";
 import { computePermissionsComparison } from "@/lib/permissions-v4-compare";
 import { rolePilotEnvironment } from "@/lib/permissions-v4-role-drafts";
+import { crmPilotEnvironment } from "@/lib/permissions-v4-pilot-config";
 
 /** Read-only comparison. No draft, assignment, or effective ACL is persisted. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -49,5 +50,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (groupParams.length && user.role === "admin") return jsonError("الدور المحمي لا يُنقل إلى المجموعات التشغيلية", 403);
   const moduleVersions = Object.fromEntries(company.modules.map(item => [item.code, item.updatedAt.toISOString()]));
   const comparison = groupParams.length ? computePermissionsComparison({ active: user.active, role: user.role, states, legacy, draft, moduleVersions }) : undefined;
-  return NextResponse.json({ company: { id: company.id, name: company.name }, user, states, legacy, comparison, localRolePilot: rolePilotEnvironment(process.env) }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ company: { id: company.id, name: company.name }, user, states, legacy, comparison, localRolePilot: rolePilotEnvironment(process.env), localCrmMemberships: crmPilotEnvironment(process.env) }, { headers: { "Cache-Control": "private, no-store" } });
 }

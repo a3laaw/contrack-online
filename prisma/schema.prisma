@@ -34,6 +34,7 @@ model Company {
   divisions    Division[]      @relation("CompanyDivisions")
   permissionPilotRoles PermissionPilotRole[]
   permissionCrmPilotAccounts PermissionPilotCrmAccount[]
+  permissionCrmPilotAudits PermissionPilotMembershipAudit[]
 
   @@map("companies")
 }
@@ -173,6 +174,28 @@ model PermissionPilotCrmAccount {
   @@id([companyId, userId])
   @@index([companyId, roleId, revision])
   @@map("permission_crm_pilot_accounts")
+}
+
+// Immutable audit entries remain after the pilot enrollment is revoked.
+model PermissionPilotMembershipAudit {
+  companyId    Int      @map("company_id")
+  id           String   @default(uuid()) @db.Uuid
+  targetId     Int      @map("target_id")
+  targetName   String   @map("target_name")
+  actorId      Int      @map("actor_id")
+  actorName    String   @map("actor_name")
+  action       String
+  previous     String
+  next         String
+  roleId       String   @map("role_id") @db.Uuid
+  roleRevision Int      @map("role_revision")
+  createdAt    DateTime @default(now()) @map("created_at")
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, id])
+  @@index([companyId, createdAt])
+  @@index([companyId, targetId, createdAt])
+  @@map("permission_crm_pilot_membership_audit")
 }
 
 model FeatureFlag {

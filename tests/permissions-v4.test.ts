@@ -6,6 +6,7 @@ import { computePermissionsComparison } from "../src/lib/permissions-v4-compare"
 import { roleDraftSchema, rolePilotEnvironment, rolePreviewTokenStatus, validateRoleDraft } from "../src/lib/permissions-v4-role-drafts";
 import { CRM_PILOT_READ_KEY, CRM_PILOT_ROLE, crmPilotEnvironment } from "../src/lib/permissions-v4-pilot-config";
 import { roleDefaultAllowed } from "../src/lib/permissions-catalog";
+import { crmMembershipState, crmMembershipTransition } from "../src/lib/permissions-v4-crm-memberships";
 import type { CompanyPolicy, Grant, Member, PolicyCatalog, Source } from "../src/lib/permissions-v4-policy";
 
 const catalog: PolicyCatalog = { ...V4_CATALOG, workOrders: { module: "maintenance", label: "work orders", operations: { read: ["company", "assigned"], update: ["assigned"], export: ["company", "assigned"] }, fields: { cost: "cost" } } };
@@ -82,6 +83,19 @@ describe("v4 permission planner", () => {
     expect(roleDefaultAllowed(CRM_PILOT_ROLE, CRM_PILOT_READ_KEY)).toBe(true);
     expect(roleDefaultAllowed(CRM_PILOT_ROLE, "report_prospects")).toBe(false);
     expect(roleDefaultAllowed(CRM_PILOT_ROLE, "screen_unknown")).toBe(false);
+  });
+  test("CRM membership transitions never enroll or restore revoked accounts", () => {
+    expect(crmMembershipState(true, true, false)).toBe("active");
+    expect(crmMembershipState(false, true, false)).toBe("suspended");
+    expect(crmMembershipState(true, false, false)).toBe("unbound");
+    expect(crmMembershipState(false, false, true)).toBe("revoked");
+    expect(crmMembershipTransition("active", "suspend", false)).toBe("suspended");
+    expect(crmMembershipTransition("suspended", "reactivate", true)).toBe("active");
+    expect(crmMembershipTransition("suspended", "reactivate", false)).toBeUndefined();
+    expect(crmMembershipTransition("active", "revoke", false)).toBe("revoked");
+    expect(crmMembershipTransition("suspended", "revoke", false)).toBe("revoked");
+    expect(crmMembershipTransition("revoked", "reactivate", true)).toBeUndefined();
+    expect(crmMembershipTransition("unbound", "reactivate", true)).toBeUndefined();
   });
   test("an authentic expired preview is distinct from a context change or invalid token", () => {
     const now = 1797660600;

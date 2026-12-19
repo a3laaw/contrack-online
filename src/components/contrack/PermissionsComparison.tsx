@@ -12,13 +12,14 @@ import { bundleGrants, PLANNER_LIMITATIONS, V4_CATALOG } from "@/lib/permissions
 import type { computePermissionsComparison, DeltaOutcome } from "@/lib/permissions-v4-compare";
 import { grantId, OPERATION_LABELS, SCOPE_LABELS } from "@/lib/permissions-v4-policy";
 import { CustomRolePlanner } from "./CustomRolePlanner";
+import { CrmPilotMemberships } from "./CrmPilotMemberships";
 import { apiGet, ApiError } from "./api";
 import { errMessage, ROLE_LABEL } from "./contrack-types";
 import type { UserListItem } from "./contrack-types";
 
 export type ComparisonData = {
   company: { id: number; name: string }; user: { id: number; username: string; active: boolean; role: string };
-  states: Record<BundleModule, ModuleState>; legacy: LegacyGrant[]; localRolePilot?: boolean;
+  states: Record<BundleModule, ModuleState>; legacy: LegacyGrant[]; localRolePilot?: boolean; localCrmMemberships?: boolean;
   comparison?: ReturnType<typeof computePermissionsComparison>;
 };
 const selectClass = "min-w-0 max-w-full rounded-md border border-input bg-background px-2 py-2 text-sm text-foreground";
@@ -29,6 +30,7 @@ export function PermissionsComparison({ initial, users, companyId, initialModule
   const [target, setTarget] = useState(initial);
   const [filter, setFilter] = useState<BundleModule | undefined>(initialModule);
   const [showRoles, setShowRoles] = useState(false);
+  const [showCrmMemberships, setShowCrmMemberships] = useState(false);
   const query = useQuery({
     queryKey: ["permissions-v4-preview", companyId, target],
     queryFn: async () => {
@@ -38,10 +40,14 @@ export function PermissionsComparison({ initial, users, companyId, initialModule
     staleTime: 0, retry: false,
   });
   if (showRoles && query.data) return <CustomRolePlanner companyId={query.data.company.id} companyName={query.data.company.name} states={query.data.states} pilot={query.data.localRolePilot === true} onBack={() => setShowRoles(false)} />;
+  if (showCrmMemberships && query.data?.localCrmMemberships) return <CrmPilotMemberships companyId={query.data.company.id} onBack={() => setShowCrmMemberships(false)} />;
   return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 pb-8" aria-label="مراجعة صلاحيات المستخدم">
     <div className="flex flex-wrap justify-between gap-2">
       <Button variant="ghost" size="sm" onClick={onBack}><ArrowRight className="size-4" /> المستخدمون</Button>
-      <Button variant="outline" id="custom-role-planner" size="sm" onClick={() => setShowRoles(true)} disabled={!query.data}>الأدوار المخصصة · تجربة</Button>
+      <div className="flex flex-wrap gap-2">
+        {query.data?.localCrmMemberships && <Button variant="outline" id="crm-pilot-memberships" size="sm" onClick={() => setShowCrmMemberships(true)}>حسابات تجربة فرص البيع</Button>}
+        <Button variant="outline" id="custom-role-planner" size="sm" onClick={() => setShowRoles(true)} disabled={!query.data}>الأدوار المخصصة · تجربة</Button>
+      </div>
     </div>
     <header className="space-y-2">
       <Badge variant="secondary"><ShieldCheck className="size-3" /> مراجعة فقط</Badge>
