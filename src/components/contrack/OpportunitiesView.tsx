@@ -336,7 +336,10 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
       {pilotDetailId !== null && <section aria-label="تفاصيل الفرصة" className="space-y-3 rounded-xl border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">تفاصيل الفرصة</h2>
-          <Button size="sm" variant="outline" type="button" onClick={closeDetails}>إغلاق التفاصيل</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" type="button" disabled={!ready || pilotDetailQuery.fetchStatus !== "idle"} onClick={() => { void pilotDetailQuery.refetch(); }}>تحديث التفاصيل</Button>
+            <Button size="sm" variant="outline" type="button" onClick={closeDetails}>إغلاق التفاصيل</Button>
+          </div>
         </div>
         {detail ? <>
           <p className="font-semibold">{detail.name}</p>

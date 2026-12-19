@@ -116,7 +116,7 @@ try {
     assert(!detail.includes('التعديل') && !detail.includes('عرض سعر'));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await capture(page, `shell-${mode}`);
-    await page.evaluate(selector => document.querySelector(selector).querySelector('button').click(), panel);
+    await page.$eval(panel, element => [...element.querySelectorAll('button')].find(button => button.textContent === 'إغلاق التفاصيل').click());
     await page.type('input[placeholder="اسم الفرصة"]', 'خارج النطاق');
     await page.waitForFunction(() => document.body.innerText.includes('لا توجد فرص في النطاق المسموح'));
     assert.equal(await page.$eval(summary, node => node.innerText), stats);
@@ -212,6 +212,18 @@ try {
   assert.equal(await page.$$eval(`${root} li`, rows => rows.length), 2);
   assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
   assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('2027-01-14'));
+  await page.setOfflineMode(false);
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('عقد صيانة لمبنى إداري'), {}, detailPanel);
+  await page.setOfflineMode(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  // Revalidate the same detail key while list and summary remain healthy. This
+  // query still has a previously successful payload, which must not render.
+  await page.$eval(detailPanel, element => [...element.querySelectorAll('button')].find(button => button.textContent === 'تحديث التفاصيل').click());
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('جارٍ التحقق من صلاحية عرض التفاصيل'), {}, detailPanel);
+  assert.equal(await page.$$eval(`${root} li`, rows => rows.length), 2);
+  assert((await page.$eval(summary, node => node.innerText)).includes('معدل التحويل:'));
+  assert(!(await page.$eval(detailPanel, node => node.innerText)).includes('عقد صيانة لمبنى إداري'));
+  await capture(page, 'same-detail-paused');
   await page.setOfflineMode(false);
   await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('عقد صيانة لمبنى إداري'), {}, detailPanel);
   failNextDetail = true;
