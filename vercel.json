@@ -9,7 +9,8 @@
     "deploymentEnabled": {
       "fix/draft-invoice-safe-save": false,
       "feat/core-service-invoice-boundary": false,
-      "fix/subcontractor-statement-retention": false
+      "fix/subcontractor-statement-retention": false,
+      "build-check/58d8458": false
     }
   }
 }
