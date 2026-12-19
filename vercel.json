@@ -10,7 +10,8 @@
       "fix/draft-invoice-safe-save": false,
       "feat/core-service-invoice-boundary": false,
       "fix/subcontractor-statement-retention": false,
-      "trial/r3a-single-invoice-preview": false
+      "trial/r3a-single-invoice-preview": false,
+      "build-check/odoo-wire-f4d1952": false
     }
   }
 }
