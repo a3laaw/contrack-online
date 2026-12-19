@@ -5,6 +5,7 @@ import { z } from "zod";
 import { authGuard } from "@/lib/api-utils";
 import type { SessionUser } from "@/lib/auth";
 import { sysDb } from "@/lib/db";
+import { lockCompanyWrite } from "@/lib/company-write-lock";
 import { canOpenPermissionsPreview } from "@/lib/permissions-v4-bundles";
 import { CRM_MEMBERSHIP_ACTIONS, crmMembershipState, crmMembershipTransition } from "@/lib/permissions-v4-crm-memberships";
 import type { CrmMembershipPreview, CrmMembershipSelection, CrmMembershipState } from "@/lib/permissions-v4-crm-memberships";
@@ -135,8 +136,8 @@ export async function PUT(req: NextRequest) {
     const result = await sysDb.$transaction(async tx => {
       // Same company lock as changes to administrative user accounts. The whole
       // lifecycle write, persistent binding change and audit commit together.
-      const locks = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM companies WHERE id = ${guard.user.companyId} AND is_active = true FOR UPDATE`;
-      if (!locks.length) throw new LifecycleError(403, "الشركة غير متاحة");
+      const company = await lockCompanyWrite(tx, guard.user.companyId);
+      if (!company?.active) throw new LifecycleError(403, "الشركة غير متاحة");
       const snapshot = await inspect(tx, guard.user, selection);
       const validity = rolePreviewTokenStatus(previewToken, Math.floor(Date.now() / 1000), ttl, (expires, provided) =>
         timingSafeEqual(Buffer.from(provided, "hex"), Buffer.from(signature(expires, snapshot.fingerprint), "hex")));
@@ -151,7 +152,7 @@ export async function PUT(req: NextRequest) {
         action: selection.action, previous: snapshot.before, next: snapshot.after, roleId: snapshot.binding.roleId, roleRevision: snapshot.binding.revision,
       } });
       return { targetId: snapshot.target.id, state: snapshot.after, auditId: event.id };
-    }, isolation);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     return respond(result);
   } catch (error) { return respondError(error); }
 }

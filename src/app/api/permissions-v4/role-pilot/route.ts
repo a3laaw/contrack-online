@@ -5,6 +5,7 @@ import { z } from "zod";
 import { authGuard, jsonError } from "@/lib/api-utils";
 import type { SessionUser } from "@/lib/auth";
 import { sysDb } from "@/lib/db";
+import { lockCompanyWrite } from "@/lib/company-write-lock";
 import { canOpenPermissionsPreview, moduleStates } from "@/lib/permissions-v4-bundles";
 import { diffGrants, grantId } from "@/lib/permissions-v4-policy";
 import { normalizeRoleName, roleDraftSchema, rolePilotEnvironment, rolePreviewTokenStatus, validateRoleDraft } from "@/lib/permissions-v4-role-drafts";
@@ -28,7 +29,7 @@ async function actorFor(req: NextRequest) {
 
 async function companyFor(tx: Prisma.TransactionClient, actor: SessionUser) {
   const company = await tx.company.findFirst({
-    where: { id: actor.companyId, isActive: true, users: { some: { id: actor.id, active: true, role: "admin" } } },
+    where: { id: actor.companyId, isActive: true, users: { some: { id: actor.id, active: true, role: "admin", tokenVersion: actor.tokenVersion } } },
     select: { id: true, modules: { select: { code: true, status: true, updatedAt: true } } },
   });
   if (!company) throw new PilotError(403, "تغيّر سياق الشركة أو صلاحية المدير");
@@ -137,6 +138,8 @@ export async function PUT(req: NextRequest) {
     if (!body.success) return jsonError("راجع التغييرات قبل التأكيد", 409);
     const { draft, previewToken } = body.data;
     const result = await sysDb.$transaction(async tx => {
+      const company = await lockCompanyWrite(tx, guard.user.companyId);
+      if (!company?.active) throw new PilotError(403, "الشركة غير متاحة");
       const state = await inspect(tx, guard.user, draft);
       checkPreviewToken(previewToken, state.fingerprint);
       const companyId = guard.user.companyId;
@@ -152,7 +155,7 @@ export async function PUT(req: NextRequest) {
         actorId: guard.user.id, actorName: guard.user.username,
       } });
       return { id: row.id, name: row.name, revision: row.revision };
-    }, isolation);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     return reply({ role: result, affectedUsers: [] });
   } catch (error) { return responseFor(error); }
 }

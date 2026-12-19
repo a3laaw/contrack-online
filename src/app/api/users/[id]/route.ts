@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { sysDb } from "@/lib/db";
+import { lockCompanyWrite } from "@/lib/company-write-lock";
 import { hashPassword, type SessionUser } from "@/lib/auth";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { CRM_PILOT_ROLE } from "@/lib/permissions-v4-pilot-config";
@@ -23,8 +24,8 @@ async function companyUserTransaction<T>(actor: SessionUser, id: number, run: (t
   return sysDb.$transaction(async tx => {
     // A lock shared by all admin-account mutations in this route. Read actor, target
     // and remaining active admins only after obtaining it, then audit before commit.
-    const companies = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM companies WHERE id = ${actor.companyId} AND is_active = true FOR UPDATE`;
-    if (!companies.length) throw new CompanyUserError(403, "الشركة غير متاحة");
+    const company = await lockCompanyWrite(tx, actor.companyId);
+    if (!company?.active) throw new CompanyUserError(403, "الشركة غير متاحة");
     const authorized = await tx.user.findFirst({ where: {
       id: actor.id, role: actor.role, active: true, tokenVersion: actor.tokenVersion,
       ...(actor.role === "developer" ? { companyId: null } : { companyId: actor.companyId, role: "admin" }),
@@ -33,7 +34,7 @@ async function companyUserTransaction<T>(actor: SessionUser, id: number, run: (t
     const target = await tx.user.findFirst({ where: { id, companyId: actor.companyId, role: { notIn: ["developer", CRM_PILOT_ROLE] } }, select: { id: true, username: true, role: true, active: true } });
     if (!target) throw new CompanyUserError(404, "المستخدم غير موجود في شركتك");
     return run(tx, target);
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 async function preserveLastAdmin(tx: Prisma.TransactionClient, companyId: number, target: { id: number; role: string; active: boolean }) {

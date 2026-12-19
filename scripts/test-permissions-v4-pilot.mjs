@@ -28,7 +28,9 @@ try {
     assert.equal(res.status, 200, await res.clone().text());
     return (await res.json()).token;
   };
-  const [token, otherToken, reviewerToken, raceFirstToken, raceSecondToken] = await Promise.all([admin, other, reviewer, raceFirst, raceSecond].map(login));
+  const tokens = [];
+  for (const user of [admin, other, reviewer, raceFirst, raceSecond]) tokens.push(await login(user));
+  const [token, otherToken, reviewerToken, raceFirstToken, raceSecondToken] = tokens;
   const call = (path, method, token, body) => fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, Cookie: `ctrk_session=${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const expectStatus = async (request, status) => { const response = await request; assert.equal(response.status, status, await response.clone().text()); return response.json(); };
   const pilot = '/api/permissions-v4/role-pilot';
@@ -139,9 +141,49 @@ try {
     assert.equal(await db.permissionPilotCrmAccount.count({ where: { userId: participant.id, companyId: companies[0].id } }), 1);
     await expectStatus(call('/api/auth/login', 'POST', null, { username: participant.username, password }), 401);
     const reactivate = selection('reactivate', 1);
-    await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'crm' } }, data: { status: 'disabled' } });
+    // Queue the real module writer ahead of a signed reactivation behind the same
+    // company lock. A writer waking second must read the newly disabled gate.
+    const developer = await db.user.create({ data: { username: `pilot_module_developer_${key}`, role: 'developer', salt, passwordHash } });
+    const developerToken = await login(developer);
+    const seeded = (await expectStatus(call('/api/companies', 'POST', developerToken, { name: `Pilot module seed ${key}`, modules: ['crm'] }), 201)).company;
+    assert.equal((await db.companyModule.findUniqueOrThrow({ where: { companyId_code: { companyId: seeded.id, code: 'crm' } } })).status, 'active');
+    assert.equal(await db.division.count({ where: { companyId: seeded.id, moduleCode: 'crm' } }), 1);
+    const modulePath = `/api/dev/companies/${companies[0].id}/modules`;
+    await expectStatus(call(modulePath, 'POST', developerToken, { code: 'not-a-module', enable: false }), 400);
+    const pendingPreview = await previewTransition(reactivate);
+    let release, acquired;
+    const held = new Promise(resolve => { acquired = resolve; });
+    const released = new Promise(resolve => { release = resolve; });
+    const holder = db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companies[0].id} FOR UPDATE`;
+      acquired();
+      await released;
+    }, { timeout: 10000 });
+    const waitForQueued = async (wanted) => {
+      for (let i = 0; i < 90; i++) {
+        const [row] = await db.$queryRaw`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%is_active AS active FROM companies%FOR UPDATE%'`;
+        if (row.count >= wanted) return;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      throw new Error(`Expected ${wanted} company writers queued behind the disposable fixture lock`);
+    };
+    const queuedWriters = [];
+    let barrierError;
+    try {
+      await Promise.race([held, holder.then(() => { throw new Error('The test lock ended before both writes queued'); })]);
+      queuedWriters.push(call(modulePath, 'POST', developerToken, { code: 'crm', enable: false }));
+      await waitForQueued(1);
+      queuedWriters.push(applyTransition(reactivate, pendingPreview));
+      await waitForQueued(2);
+    } catch (error) { barrierError = error; }
+    finally { release(); await holder; }
+    if (barrierError) { await Promise.allSettled(queuedWriters); throw barrierError; }
+    await expectStatus(queuedWriters[0], 200);
+    assert.equal((await expectStatus(queuedWriters[1], 409)).code, 'MEMBERSHIP_TRANSITION_UNAVAILABLE');
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: participant.id } })).active, false);
+    assert.equal(await db.permissionPilotMembershipAudit.count({ where: { companyId: companies[0].id } }), 1);
     await expectStatus(call(lifecycle, 'POST', token, reactivate), 409);
-    await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'crm' } }, data: { status: 'active' } });
+    await expectStatus(call(modulePath, 'POST', developerToken, { code: 'crm', enable: true }), 200);
     const reactivated = await expectStatus(applyTransition(reactivate, await previewTransition(reactivate)), 200);
     assert.equal(reactivated.state, 'active');
     await expectStatus(call(listPath, 'GET', pilotToken), 401);
@@ -159,6 +201,24 @@ try {
     assert.equal(after.members.find(row => row.id === participant.id).version, 3);
     assert.deepEqual(after.audit.map(event => event.action), ['revoke', 'reactivate', 'suspend']);
     assert(after.audit.every(event => event.actorName === admin.username && event.targetName === participant.username));
+    // Make the DB reject only the fixture's audit row, after the revoke has
+    // attempted the binding delete and session invalidation. All must roll back.
+    const rollbackActor = await create('pilot_rollback', 'crm_read_pilot_local', 0);
+    await db.permissionPilotCrmAccount.create({ data: { userId: rollbackActor.id, companyId: companies[0].id, roleId, revision: version.revision } });
+    const rollbackToken = await login(rollbackActor);
+    const rollbackChange = { targetId: rollbackActor.id, action: 'revoke', expectedVersion: 0 };
+    const rollbackPreview = await previewTransition(rollbackChange);
+    await db.$executeRaw`ALTER TABLE permission_crm_pilot_membership_audit ADD CONSTRAINT local_audit_failure_fixture CHECK (left(target_name, 15) <> 'pilot_rollback_')`;
+    try {
+      await expectStatus(applyTransition(rollbackChange, rollbackPreview), 500);
+      const unchanged = await db.user.findUniqueOrThrow({ where: { id: rollbackActor.id }, select: { active: true, tokenVersion: true } });
+      assert.deepEqual(unchanged, { active: true, tokenVersion: 0 });
+      assert.equal(await db.permissionPilotCrmAccount.count({ where: { companyId: companies[0].id, userId: rollbackActor.id } }), 1);
+      assert.equal(await db.permissionPilotMembershipAudit.count({ where: { companyId: companies[0].id, targetId: rollbackActor.id } }), 0);
+      await expectStatus(call(listPath, 'GET', rollbackToken), 200);
+    } finally {
+      await db.$executeRaw`ALTER TABLE permission_crm_pilot_membership_audit DROP CONSTRAINT local_audit_failure_fixture`;
+    }
     // A missing enrollment also stays closed if removed outside the UI; this is a separate fixture.
     const removed = await create('pilot_crm_out_of_band', 'crm_read_pilot_local', 0);
     await db.permissionPilotCrmAccount.create({ data: { userId: removed.id, companyId: companies[0].id, roleId, revision: version.revision } });

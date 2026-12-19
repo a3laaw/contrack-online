@@ -6,7 +6,9 @@ import "server-only";
  * • تفعيل/إيقاف موديول من المطور (الإيقاف = تجميد، البيانات لا تُحذف)
  * كل القراءات والكتابات عبر sysDb — حوكمة عبر الشركات لا بيانات تشغيلية.
  */
+import { Prisma } from "@prisma/client";
 import { sysDb } from "@/lib/db";
+import { lockCompanyWrite } from "@/lib/company-write-lock";
 import {
   BASE_ONLY_CODE,
   BASE_ONLY_LABEL,
@@ -43,16 +45,16 @@ export async function hasContractingArchive(companyId: number, enabled: string[]
 }
 
 /** ضمان قسم افتراضي لموديول شركة (idempotent) — «قسم <اسم النشاط>» */
-export async function ensureModuleDivision(companyId: number, code: string): Promise<void> {
+async function ensureModuleDivision(tx: Prisma.TransactionClient, companyId: number, code: string): Promise<void> {
   const def = moduleByCode(code);
   if (!def || def.core) return; // الكور بلا قسم مستقل — المال العام
   const divCode = `div-${code}`;
-  const existing = await sysDb.division.findUnique({
+  const existing = await tx.division.findUnique({
     where: { companyId_code: { companyId, code: divCode } },
     select: { id: true },
   });
   if (!existing) {
-    await sysDb.division.create({
+    await tx.division.create({
       data: { companyId, code: divCode, name: `قسم ${def.name}`, moduleCode: code },
     });
   }
@@ -69,23 +71,22 @@ export async function seedCompanyModules(
   by: string
 ): Promise<void> {
   const clean = codes.filter((c) => c !== CORE_MODULE_CODE && moduleByCode(c)?.available);
-  for (const code of clean) {
-    const existing = await sysDb.companyModule.findUnique({
-      where: { companyId_code: { companyId, code } },
-      select: { id: true },
-    });
-    if (!existing) {
-      await sysDb.companyModule.create({
-        data: { companyId, code, status: "active", enabledBy: by, notes: "بذر أولي" },
+  if (!clean.length) return;
+  await sysDb.$transaction(async tx => {
+    if (!(await lockCompanyWrite(tx, companyId))) throw new Error("الشركة غير موجودة");
+    for (const code of clean) {
+      const existing = await tx.companyModule.findUnique({
+        where: { companyId_code: { companyId, code } },
+        select: { id: true },
       });
-    } else {
-      await sysDb.companyModule.update({
-        where: { id: existing.id },
-        data: { status: "active" },
-      });
+      if (!existing) {
+        await tx.companyModule.create({ data: { companyId, code, status: "active", enabledBy: by, notes: "بذر أولي" } });
+      } else {
+        await tx.companyModule.update({ where: { id: existing.id }, data: { status: "active" } });
+      }
+      await ensureModuleDivision(tx, companyId, code);
     }
-    await ensureModuleDivision(companyId, code);
-  }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 });
 }
 
 /**
@@ -103,34 +104,22 @@ export async function setCompanyModule(
   if (!def) return { error: "نشاط غير معروف" };
   if (def.core) return { error: "المحاسبة والخزينة عمود النظام — مشمولة دائمًا ولا تُوقف" };
   if (enable && !def.available) return { error: `نشاط «${def.name}» غير متاح بعد — قريبًا` };
-  const company = await sysDb.company.findUnique({ where: { id: companyId }, select: { id: true } });
-  if (!company) return { error: "الشركة غير موجودة" };
-
-  const existing = await sysDb.companyModule.findUnique({
-    where: { companyId_code: { companyId, code } },
-  });
-  if (enable) {
-    if (existing) {
-      await sysDb.companyModule.update({
-        where: { id: existing.id },
-        data: { status: "active", enabledBy: by, notes: enable ? "" : existing.notes },
-      });
-    } else {
-      await sysDb.companyModule.create({
-        data: { companyId, code, status: "active", enabledBy: by, notes: "تفعيل من المطور" },
-      });
-    }
-    await ensureModuleDivision(companyId, code);
-  } else {
-    if (existing) {
-      await sysDb.companyModule.update({
-        where: { id: existing.id },
-        data: { status: "disabled", enabledBy: by, notes: "إيقاف من المطور — البيانات محفوظة" },
-      });
+  return sysDb.$transaction(async tx => {
+    if (!(await lockCompanyWrite(tx, companyId))) return { error: "الشركة غير موجودة" };
+    const existing = await tx.companyModule.findUnique({ where: { companyId_code: { companyId, code } }, select: { id: true } });
+    if (enable) {
+      if (existing) {
+        await tx.companyModule.update({ where: { id: existing.id }, data: { status: "active", enabledBy: by, notes: "" } });
+      } else {
+        await tx.companyModule.create({ data: { companyId, code, status: "active", enabledBy: by, notes: "تفعيل من المطور" } });
+      }
+      await ensureModuleDivision(tx, companyId, code);
+    } else if (existing) {
+      await tx.companyModule.update({ where: { id: existing.id }, data: { status: "disabled", enabledBy: by, notes: "إيقاف من المطور — البيانات محفوظة" } });
     }
     // لا صف = لم يكن مفعّلًا أصلًا — نجاح صامت
-  }
-  return { label: def.name };
+    return { label: def.name };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 /** حالة موديولات شركة للعرض في لوحة المطور (الكتالوج كاملًا + الحالة الفعلية) */
