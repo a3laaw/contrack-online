@@ -25,6 +25,7 @@ export interface XlsxSheet {
   /** فهارس أعمدة الأرقام (0-based) — تنسيق #,##0.000 كالمكتبي */
   numberCols?: number[];
   totalsRow?: (string | number | null)[] | null;
+  summaryRows?: (string | number | null)[][];
 }
 
 export interface XlsxWorkbookDef {
@@ -74,8 +75,11 @@ export async function buildXlsxBuffer(def: XlsxWorkbookDef): Promise<Buffer> {
       }
     }
 
-    if (def0.totalsRow && def0.totalsRow.length > 0) {
-      const tot = ws.addRow(def0.totalsRow);
+    const totalsRows = def0.totalsRow?.length
+      ? [...(def0.summaryRows ?? []), def0.totalsRow]
+      : def0.summaryRows ?? [];
+    for (const values of totalsRows) {
+      const tot = ws.addRow(values);
       tot.eachCell((cell, colNumber) => {
         cell.font = { bold: true, size: 11 };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TOTALS_FILL_ARGB } };
@@ -96,6 +100,7 @@ export interface TableLike {
   title: string;
   heads: string[];
   outputWidths?: number[];
+  outputSummaryRows?: (string | number)[][];
   rows: (string | number)[][];
   numberCols?: number[];
   totals?: Record<string, number | string> | (string | number)[];
@@ -117,5 +122,6 @@ export function reportTableToSheet(table: TableLike): XlsxSheet {
     rows: table.rows,
     numberCols: table.numberCols ?? [],
     totalsRow,
+    summaryRows: table.outputSummaryRows,
   };
 }

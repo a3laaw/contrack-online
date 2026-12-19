@@ -164,6 +164,7 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
 
   const data = React.useMemo(() => reportQuery.data ? reportForPresentation(reportQuery.data) : null, [reportQuery.data]);
   const totalsRow = data ? normalizeTotals(data) : null;
+  const footerRows = [...(data?.outputSummaryRows ?? []), ...(totalsRow ? [totalsRow] : [])];
   // Keep the shared index where the report supplies it; other reports retain the UI index.
   const showUiRowNumber = !data?.hasOutputIndex;
   const numberCols = React.useMemo(() => new Set(data?.numberCols ?? []), [data]);
@@ -377,23 +378,25 @@ export function ReportsView({ user, perms, onAuthError, selected, onOpenUnlinked
                           </TableRow>
                         ))}
                       </TableBody>
-                      {totalsRow && (
+                      {footerRows.length > 0 && (
                         <TableFooter>
-                          <TableRow className="sticky bottom-0 bg-muted font-semibold">
-                            {showUiRowNumber && <TableCell className="text-center">—</TableCell>}
-                            {totalsRow.map((cell, ci) => (
-                              <TableCell
-                                key={ci}
-                                className={`whitespace-nowrap ${
-                                  numberCols.has(ci) ? "text-start tabular-nums" : ""
-                                }`}
-                              >
-                                {numberCols.has(ci) && typeof cell === "number"
-                                  ? formatKWD(cell)
-                                  : String(cell ?? "")}
-                              </TableCell>
-                            ))}
-                          </TableRow>
+                          {footerRows.map((footerRow, ri) => (
+                            <TableRow key={ri} className={`${footerRows.length === 1 ? "sticky bottom-0 " : ""}bg-muted font-semibold`}>
+                              {showUiRowNumber && <TableCell className="text-center">—</TableCell>}
+                              {footerRow.map((cell, ci) => (
+                                <TableCell
+                                  key={ci}
+                                  className={`whitespace-nowrap ${
+                                    numberCols.has(ci) ? "text-start tabular-nums" : ""
+                                  }`}
+                                >
+                                  {numberCols.has(ci) && typeof cell === "number"
+                                    ? formatKWD(cell)
+                                    : String(cell ?? "")}
+                                </TableCell>
+                              ))}
+                            </TableRow>
+                          ))}
                         </TableFooter>
                       )}
                     </Table>
