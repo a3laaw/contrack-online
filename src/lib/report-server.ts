@@ -5,7 +5,7 @@ import { buildReversalLabels } from "@/lib/reversal-server";
 import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
 import { cancelledVariantsMutable } from "@/lib/status-constants";
-import { formatKWD as fmt3 } from "@/lib/format";
+import { formatKWD as fmt3, kwTodayStr } from "@/lib/format";
 import {
   EPS,
   r3,
@@ -32,7 +32,12 @@ import {
 import { VOUCHER_JOURNAL_SOURCES } from "@/lib/accounting-journal";
 import { accruedCostByContract, invoicedByContract, laborCostByContract, unlinkedCostTotal } from "@/lib/profit-accrual-server";
 import { classifyStageExecution } from "@/lib/followup-alerts";
-import { subcontractorRetentionDisplay, type SubcontractorRetentionDisplay } from "@/lib/subcontractor-statement-core";
+import {
+  closeSubcontractorStatement,
+  subcontractorRetentionDisplay,
+  subcontractorRetentionWhere,
+  type SubcontractorRetentionDisplay,
+} from "@/lib/subcontractor-statement-core";
 
 // ===================================================================
 // المكتبة الخلفية المشتركة للتقارير وكشوف الحساب (Task 10-a)
@@ -644,6 +649,7 @@ export interface SubcontractorStatementResult {
   totals: { debit: number; credit: number; remaining: number; opening: number } & SubcontractorRetentionDisplay;
   dateFrom: string;
   dateTo: string;
+  asOf: string;
 }
 
 /** كشف مقاول الباطن (statement_service.build_subcontractor_statement — A.3) */
@@ -658,6 +664,7 @@ export async function buildSubcontractorStatement(
   if (!sub) return null;
   const from = opts.from || "";
   const to = opts.to || "";
+  const asOf = to || kwTodayStr();
 
   const [subContracts, pays] = await Promise.all([
     db.subContract.findMany({
@@ -692,44 +699,14 @@ export async function buildSubcontractorStatement(
   }
   moves.sort(byDateRef);
 
-  let rows = moves;
-  let opening = 0;
-  if (from) {
-    const before = moves.filter((m) => m.date && m.date < from);
-    const debitBefore = r3(before.reduce((s, m) => s + m.debit, 0));
-    const creditBefore = r3(before.reduce((s, m) => s + m.credit, 0));
-    opening = r3(debitBefore - creditBefore);
-    rows = moves.filter((m) => (!m.date || m.date >= from) && (!to || m.date <= to));
-    const openingRow: StatementRow = {
-      date: from, ref: "", desc: "رصيد أول الفترة",
-      debit: opening > 0 ? opening : 0,
-      credit: opening < 0 ? r3(-opening) : 0,
-      balance: opening, kind: "opening",
-    };
-    rows = [openingRow, ...rows];
-  } else if (to) {
-    rows = moves.filter((m) => !m.date || m.date <= to);
-  }
+  const { rows, totals } = closeSubcontractorStatement(moves, from, asOf);
 
-  let balance = opening;
-  let debit = 0;
-  let credit = 0;
-  for (const r of rows) {
-    balance = r3(balance + r.debit - r.credit);
-    r.balance = balance;
-    debit = r3(debit + r.debit);
-    credit = r3(credit + r.credit);
-  }
-
-  // The liability ledger, not the original certificate amount: posted releases
-  // and reversals reduce the balance. Match the statement's closing date, not
-  // its start date, so holdbacks carried into the period still count.
+  // Only posted, dimensioned liability lines are attributable to this statement.
+  // Posted reversals offset the original; unallocated lines cannot be assigned
+  // to a subcontractor. Historical cutoffs use the current cancellation state
+  // of subcontracts/vouchers, as the existing statement does.
   const retention = subContracts.length ? await db.journalLine.aggregate({
-    where: {
-      subContractId: { in: subContracts.map((sc) => sc.id) },
-      account: { companyId: sub.companyId, code: { startsWith: "2122" } },
-      entry: { companyId: sub.companyId, status: "posted", ...(to ? { entryDate: { lte: to } } : {}) },
-    },
+    where: subcontractorRetentionWhere(sub.companyId, subContracts.map((sc) => sc.id), asOf),
     _sum: { debit: true, credit: true },
   }) : null;
 
@@ -737,11 +714,12 @@ export async function buildSubcontractorStatement(
     subcontractor: { id: sub.id, subCode: sub.subCode, name: sub.name, phone: sub.phone },
     rows,
     totals: {
-      debit, credit, remaining: balance, opening,
-      ...subcontractorRetentionDisplay(balance, Number(retention?._sum.credit ?? 0), Number(retention?._sum.debit ?? 0)),
+      ...totals,
+      ...subcontractorRetentionDisplay(totals.remaining, Number(retention?._sum.credit ?? 0), Number(retention?._sum.debit ?? 0)),
     },
     dateFrom: from,
     dateTo: to,
+    asOf,
   };
 }
 

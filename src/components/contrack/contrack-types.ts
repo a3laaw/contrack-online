@@ -1833,6 +1833,7 @@ export interface SubcontractorStatementResponse {
   subcontractor?: { id: number; name: string; subCode: string };
   rows: StatementRow[];
   totals: StatementTotals & SubcontractorRetentionDisplay;
+  asOf: string;
 }
 
 /** هدف فتح شاشة الكشوفات مسبق التعبئة */

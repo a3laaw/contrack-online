@@ -59,10 +59,11 @@ interface StatementViewProps {
 
 type FinCardDef = {
   label: string;
-  value: number;
+  value: number | null;
   icon: React.ComponentType<{ className?: string }>;
   tone?: string;
   featured?: boolean;
+  asOf?: string;
 };
 
 function FinCards({ cards }: { cards: FinCardDef[] }) {
@@ -77,9 +78,11 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
                 <Icon className="size-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] text-muted-foreground">{c.label}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {c.label}{c.asOf && <> <bdi dir="ltr" className="whitespace-nowrap">{c.asOf}</bdi></>}
+                </div>
                 <div className={`truncate text-sm font-bold tabular-nums ${c.tone || ""}`} dir="ltr">
-                  {formatKWD(c.value)}
+                  {c.value === null ? "—" : formatKWD(c.value)}
                 </div>
               </div>
             </CardContent>
@@ -263,7 +266,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
             <h1 className="text-lg font-bold leading-tight">كشوف الحساب</h1>
             <p className="text-xs text-muted-foreground">
               {kind === "subcontractor"
-                ? "الصافي القابل للصرف = المتبقي للمقاول − المحتجز الحالي"
+                ? "صافي رصيد الكشف = المتبقي للمقاول − رصيد المحتجز"
                 : "الفواتير «للعلم» فقط ولا تخفض المديونية — المتبقي = القيمة الحالية − المحصّل"}
             </p>
           </div>
@@ -540,11 +543,22 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
                   { label: "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
                   { label: "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
                   { label: "المتبقي للمقاول (قبل خصم المحتجز)", value: subData.totals.remaining, icon: Banknote },
-                  { label: "المحتجز الحالي", value: subData.totals.currentRetention, icon: LockKeyhole },
-                  { label: "الصافي القابل للصرف حاليًا", value: subData.totals.netPayable, icon: Banknote, featured: true },
+                  {
+                    label: "رصيد المحتجز حتى", asOf: subData.asOf, value: subData.totals.currentRetention, icon: LockKeyhole,
+                    tone: subData.totals.currentRetention < 0 ? "text-status-danger" : undefined,
+                  },
+                  {
+                    label: "صافي رصيد الكشف بعد الاحتجاز حتى", asOf: subData.asOf,
+                    value: subData.totals.netAfterRetention, icon: Banknote, featured: true,
+                  },
                 ]}
               />
-              {to && <p className="text-xs text-muted-foreground">المحتجز والصافي حسب تاريخ نهاية الفترة: <bdi>{to}</bdi></p>}
+              <p className="text-xs text-muted-foreground">للعرض فقط، وليس إذنًا بالدفع</p>
+              {subData.totals.netAfterRetention === null && (
+                <p role="alert" className="text-sm font-medium text-status-danger">
+                  رصيد المحتجز مدين. يلزم تسويته محاسبيًا قبل عرض الصافي.
+                </p>
+              )}
             </div>
             <StatementTable
               rows={subData.rows ?? []}
