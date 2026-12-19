@@ -84,6 +84,11 @@ interface OpportunitySummary {
 
 type OpportunityPilot = { scope: "own" | "company"; amountVisible: boolean; readOnly: true };
 type OpportunitySummaryResponse = { summary: OpportunitySummary; pilot?: OpportunityPilot };
+type PilotOpportunityDetails = Pick<OpportunityRow, "id" | "opportunityNumber" | "name" | "stage" | "source" | "expectedCloseDate"> & { expectedAmount?: number };
+type PilotDetailResponse = { opportunity: PilotOpportunityDetails; pilot?: OpportunityPilot };
+function samePilotRead(left?: OpportunityPilot, right?: OpportunityPilot): boolean {
+  return left?.readOnly === true && right?.readOnly === true && left.scope === right.scope && left.amountVisible === right.amountVisible;
+}
 const pilotQueryPolicy = {
   staleTime: 0, gcTime: 0, retry: false,
   refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
@@ -130,6 +135,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
   const [searchInput, setSearchInput] = React.useState("");
   const [q, setQ] = React.useState("");
   const [stageFilter, setStageFilter] = React.useState("الكل");
+  const [pilotDetailId, setPilotDetailId] = React.useState<number | null>(null);
   const [form, setForm] = React.useState<OpportunityFormState | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<OpportunityRow | null>(null);
   // د5 — «إنشاء عميل من الفرصة»: حوار سريع يملأ الاسم من الفرصة ثم يربط فورًا
@@ -167,10 +173,15 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     enabled: process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW !== "1" || listQuery.isSuccess,
     ...(pilotAccount ? pilotQueryPolicy : {}),
   });
-  const matchingPilotSummary = pilot && summaryQuery.isSuccess && summaryQuery.data.pilot?.readOnly === true
-    && summaryQuery.data.pilot.scope === pilot.scope && summaryQuery.data.pilot.amountVisible === pilot.amountVisible;
+  const matchingPilotSummary = summaryQuery.isSuccess && samePilotRead(pilot, summaryQuery.data.pilot);
   const pilotSummary = matchingPilotSummary ? summaryQuery.data?.summary : undefined;
   const summary = summaryQuery.data?.summary;
+  const pilotDetailQuery = useQuery<PilotDetailResponse>({
+    queryKey: ["opportunities-pilot-detail", user.companyId, user.id, pilotDetailId, pilot?.scope, pilot?.amountVisible],
+    queryFn: () => apiGet<PilotDetailResponse>(`/api/opportunities/${pilotDetailId}`),
+    enabled: pilotAccount && listQuery.isSuccess && pilot?.readOnly === true && pilotDetailId !== null,
+    ...pilotQueryPolicy,
+  });
 
   const customersQuery = useQuery<{ customers: Array<{ id: number; name: string }> }>({
     queryKey: ["customers", ""],
@@ -292,9 +303,19 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
   if (pilotAccount) {
     const pending = listQuery.isPending || listQuery.fetchStatus !== "idle" || summaryQuery.fetchStatus !== "idle";
     const summaryAuthError = summaryQuery.error instanceof ApiError && [401, 402, 403].includes(summaryQuery.error.status);
-    const accessError = listQuery.error ?? (summaryAuthError ? summaryQuery.error : null);
-    const changed = listQuery.isSuccess && (!pilot || (summaryQuery.isSuccess && !matchingPilotSummary));
+    const detailUnavailable = pilotDetailQuery.error instanceof ApiError && [401, 402, 403, 404].includes(pilotDetailQuery.error.status);
+    const accessError = listQuery.error ?? (summaryAuthError ? summaryQuery.error : null) ?? (detailUnavailable ? pilotDetailQuery.error : null);
+    const detailChanged = pilotDetailQuery.isSuccess && !samePilotRead(pilot, pilotDetailQuery.data.pilot);
+    const changed = listQuery.isSuccess && (pilot?.readOnly !== true || (summaryQuery.isSuccess && !matchingPilotSummary) || detailChanged);
     const ready = !pending && !accessError && !changed && !!pilot;
+    const detail = ready && pilotDetailQuery.isSuccess && !pilotDetailQuery.isFetching ? pilotDetailQuery.data.opportunity : null;
+    const closeDetails = () => {
+      setPilotDetailId(null);
+      if (detailUnavailable || detailChanged) {
+        void listQuery.refetch();
+        void summaryQuery.refetch();
+      }
+    };
     return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 p-4" aria-label="تجربة فرص البيع">
       <header className="space-y-2"><Badge variant="secondary">اختبار محلي · قراءة فقط</Badge><h1 className="text-2xl font-bold">فرص البيع</h1>
         {ready && <p className="text-sm text-muted-foreground">{pilot.scope === "own" ? "تظهر الفرص التي أنشأها هذا الحساب فقط." : "تظهر فرص الشركة فقط."} {!pilot.amountVisible && "المبالغ المتوقعة غير ممنوحة."}</p>}
@@ -311,13 +332,30 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
         </div> : <p className="text-sm text-muted-foreground" role="status">الملخص غير متاح الآن.</p>}
       </section>}
       <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة" disabled={!pending && !ready} /></label>
+      {pilotDetailId !== null && <section aria-label="تفاصيل الفرصة" className="space-y-3 rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">تفاصيل الفرصة</h2>
+          <Button size="sm" variant="outline" type="button" onClick={closeDetails}>إغلاق التفاصيل</Button>
+        </div>
+        {detail ? <>
+          <p className="font-semibold">{detail.name}</p>
+          <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted-foreground">رقم الفرصة</dt><dd dir="ltr" className="text-right">{detail.opportunityNumber}</dd></div>
+            <div><dt className="text-muted-foreground">المرحلة</dt><dd>{detail.stage}</dd></div>
+            <div><dt className="text-muted-foreground">المصدر</dt><dd>{detail.source || "غير محدد"}</dd></div>
+            <div><dt className="text-muted-foreground">تاريخ الإغلاق المتوقع</dt><dd>{detail.expectedCloseDate || "غير محدد"}</dd></div>
+            {pilot?.amountVisible && detail.expectedAmount !== undefined && <div><dt className="text-muted-foreground">المبلغ المتوقع</dt><dd>{formatKWD(detail.expectedAmount)}</dd></div>}
+          </dl>
+        </> : <p className="text-sm text-muted-foreground" role="status">{pending || pilotDetailQuery.isFetching ? "جارٍ التحقق من صلاحية عرض التفاصيل…" : "التفاصيل غير متاحة الآن."}</p>}
+      </section>}
       {ready && <>
         <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
           <div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-muted-foreground" dir="ltr">{row.opportunityNumber}</span><Badge variant="outline">{row.stage}</Badge></div>
           <p className="mt-1 font-semibold">{row.name}</p>{pilot.amountVisible && <p className="text-sm text-muted-foreground">المبلغ المتوقع: {formatKWD(row.expectedAmount)}</p>}
+          <Button type="button" size="sm" variant="ghost" className="mt-2" aria-label={`عرض تفاصيل ${row.name}`} onClick={() => setPilotDetailId(row.id)}>عرض التفاصيل</Button>
         </li>)}</ul>
         {rows.length === 0 && <p className="text-sm text-muted-foreground">لا توجد فرص في النطاق المسموح.</p>}
-        <p className="text-xs text-muted-foreground">الملاحظات والتفاصيل والعروض والتعديل والإنشاء والتصدير غير متاحة لهذا الحساب التجريبي.</p>
+        <p className="text-xs text-muted-foreground">الملاحظات وبيانات العملاء والعروض والتعديل والإنشاء والتصدير غير متاحة لهذا الحساب التجريبي.</p>
       </>}
     </section>;
   }

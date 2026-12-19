@@ -9,6 +9,15 @@ import { CRM_PILOT_ROLE, crmPilotEnvironment } from "./permissions-v4-pilot-conf
 
 export type CrmPilot = { where: { companyId: number; createdBy?: number }; amount: boolean; allowed: boolean };
 
+export function crmPilotReadMetadata({ where, amount }: CrmPilot) {
+  return { readOnly: true, scope: where.createdBy === undefined ? "company" : "own", amountVisible: amount } as const;
+}
+
+/** Use the same small projection for list and detail; never fetch free text or related records. */
+export function crmPilotOpportunitySelect(amount: boolean) {
+  return { id: true, opportunityNumber: true, name: true, stage: true, expectedCloseDate: true, source: true, createdAt: true, expectedAmount: amount } as const;
+}
+
 /** No enrollment from an inbound request. Only the disposable fixture can bind a dummy user to a specific version. */
 export async function loadLocalCrmPilot(actor: SessionUser): Promise<CrmPilot | undefined> {
   if (actor.role !== CRM_PILOT_ROLE) return undefined;

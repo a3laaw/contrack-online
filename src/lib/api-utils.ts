@@ -55,7 +55,7 @@ export async function authGuard(
   const pilotGet = req.method === "GET";
   const path = req.nextUrl.pathname;
   const sessionMetadata = pilotGet && path === "/api/auth/me";
-  const crmReadSurface = pilotGet && (path === "/api/opportunities" || path === "/api/opportunities/summary");
+  const crmReadSurface = pilotGet && (path === "/api/opportunities" || path === "/api/opportunities/summary" || /^\/api\/opportunities\/[1-9]\d{0,9}$/.test(path));
   if (localCrmPilot && !sessionMetadata && (!localCrmPilot.allowed || !crmReadSurface)) {
     return { response: forbidden("هذا المسار غير متاح لحساب تجربة فرص البيع") };
   }

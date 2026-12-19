@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
-import { db } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { db, forCompany } from "@/lib/db";
+import { crmPilotOpportunitySelect, crmPilotReadMetadata } from "@/lib/permissions-v4-crm-pilot";
 import { adminGuard, audit, authGuard, jsonError, moduleGuard, ok } from "@/lib/api-utils";
 import { isOpportunityStage, OPPORTUNITY_SOURCES } from "@/lib/opportunities-constants";
 import {
@@ -37,6 +38,16 @@ export async function GET(req: NextRequest, { params }: P) {
   if (mg) return mg;
   const { id: idStr } = await params;
   const id = Number(idStr);
+  if (guard.localCrmPilot) {
+    const scope = guard.localCrmPilot;
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) return jsonError("معرف غير صالح");
+    const row = await forCompany(scope.where.companyId).opportunity.findFirst({
+      where: { ...scope.where, id }, select: crmPilotOpportunitySelect(scope.amount),
+    });
+    const headers = { "Cache-Control": "private, no-store" };
+    return row ? NextResponse.json({ opportunity: row, pilot: crmPilotReadMetadata(scope) }, { headers })
+      : NextResponse.json({ error: "الفرصة غير موجودة" }, { status: 404, headers });
+  }
   if (!Number.isFinite(id) || id <= 0) return jsonError("معرف غير صالح");
   const row = await loadRow(id);
   if (!row) return jsonError("الفرصة غير موجودة", 404);

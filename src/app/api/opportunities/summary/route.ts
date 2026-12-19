@@ -4,6 +4,7 @@ import { authGuard, moduleGuard, ok } from "@/lib/api-utils";
 import { pipelineKpis, pipelineStageKpis } from "@/lib/opportunities-core";
 import { isOpportunityStage } from "@/lib/opportunities-constants";
 import { r3 } from "@/lib/contrack-core";
+import { crmPilotReadMetadata } from "@/lib/permissions-v4-crm-pilot";
 
 /**
  * ر3 — مؤشرات خط الأنابيب (docs/opportunities-design.md §5):
@@ -19,8 +20,7 @@ export async function GET(req: NextRequest) {
   if (guard.localCrmPilot) {
     const { where, amount } = guard.localCrmPilot;
     const opportunities = forCompany(where.companyId).opportunity;
-    const scope = where.createdBy === undefined ? "company" : "own";
-    const pilot = { readOnly: true, scope, amountVisible: amount };
+    const pilot = crmPilotReadMetadata(guard.localCrmPilot);
     const options = { by: ["stage"] as ["stage"], where, _count: { _all: true as const } };
     const headers = { "Cache-Control": "private, no-store" };
     if (!amount) {

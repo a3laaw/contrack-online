@@ -4,6 +4,7 @@ import { db, forCompany } from "@/lib/db";
 import { audit, authGuard, jsonError, moduleGuard, ok } from "@/lib/api-utils";
 import { nextNumberByKey } from "@/lib/contrack-server";
 import { isOpportunityStage, OPPORTUNITY_SOURCES } from "@/lib/opportunities-constants";
+import { crmPilotOpportunitySelect, crmPilotReadMetadata } from "@/lib/permissions-v4-crm-pilot";
 import {
   cleanOpportunityDate,
   cleanOpportunityText,
@@ -50,13 +51,10 @@ export async function GET(req: NextRequest) {
     const scope = guard.localCrmPilot;
     const opportunities = await forCompany(scope.where.companyId).opportunity.findMany({
       where: { AND: [where, scope.where] },
-      select: {
-        id: true, opportunityNumber: true, name: true, stage: true, expectedCloseDate: true, source: true,
-        createdAt: true, expectedAmount: scope.amount,
-      },
+      select: crmPilotOpportunitySelect(scope.amount),
       orderBy: { createdAt: "desc" }, take: 200,
     });
-    return NextResponse.json({ opportunities, pilot: { readOnly: true, amountVisible: scope.amount, scope: scope.where.createdBy === undefined ? "company" : "own" } }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ opportunities, pilot: crmPilotReadMetadata(scope) }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   const opportunities = await db.opportunity.findMany({
