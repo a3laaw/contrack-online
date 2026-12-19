@@ -64,6 +64,8 @@ type FinCardDef = {
   tone?: string;
   featured?: boolean;
   asOf?: string;
+  detail?: string;
+  incomplete?: boolean;
 };
 
 function FinCards({ cards }: { cards: FinCardDef[] }) {
@@ -81,7 +83,13 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
                 <div className="text-[11px] text-muted-foreground">
                   {c.label}{c.asOf && <> <bdi dir="ltr" className="whitespace-nowrap">{c.asOf}</bdi></>}
                 </div>
-                <div className={`truncate text-sm font-bold tabular-nums ${c.tone || ""}`} dir="ltr">
+                {c.detail && <div className="text-[11px] text-muted-foreground">{c.detail}</div>}
+                {c.incomplete && (
+                  <span className="my-0.5 inline-block whitespace-nowrap rounded bg-status-danger-bg px-1.5 text-[10px] font-semibold text-status-danger">
+                    غير مكتمل
+                  </span>
+                )}
+                <div className={`truncate text-sm font-bold tabular-nums ${c.incomplete ? "text-status-danger" : c.tone || ""}`} dir="ltr">
                   {c.value === null ? "—" : formatKWD(c.value)}
                 </div>
               </div>
@@ -540,12 +548,18 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               )}
               <FinCards
                 cards={[
-                  { label: subData.dateFrom ? "استحقاق الفترة (المدين)" : "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
-                  { label: subData.dateFrom ? "المدفوع خلال الفترة (الدائن)" : "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
                   {
-                    label: subData.grossIncomplete ? "المتبقي للمقاول قبل المحتجز (غير مكتمل)" : "المتبقي للمقاول (قبل خصم المحتجز)",
-                    value: subData.totals.remaining, icon: Banknote,
-                    tone: subData.grossIncomplete ? "text-status-danger" : undefined,
+                    label: subData.dateFrom ? "استحقاق الفترة (المدين)" : "إجمالي الاستحقاق (المدين)",
+                    value: subData.totals.debit, icon: Wallet, incomplete: subData.grossIncomplete,
+                  },
+                  {
+                    label: subData.dateFrom ? "المدفوع خلال الفترة (الدائن)" : "المدفوع (الدائن)",
+                    value: subData.totals.credit, icon: HandCoins, incomplete: subData.grossIncomplete,
+                  },
+                  {
+                    label: "المتبقي للمقاول (قبل خصم المحتجز)",
+                    detail: "الرصيد الختامي يشمل رصيد أول الفترة",
+                    value: subData.totals.remaining, icon: Banknote, incomplete: subData.grossIncomplete,
                   },
                   {
                     label: "رصيد المحتجز حتى", asOf: subData.asOf, value: subData.totals.currentRetention, icon: LockKeyhole,
