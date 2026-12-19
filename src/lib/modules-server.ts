@@ -70,23 +70,36 @@ export async function seedCompanyModules(
   codes: string[],
   by: string
 ): Promise<void> {
-  const clean = codes.filter((c) => c !== CORE_MODULE_CODE && moduleByCode(c)?.available);
+  const clean = seedableCodes(codes);
   if (!clean.length) return;
   await sysDb.$transaction(async tx => {
     if (!(await lockCompanyWrite(tx, companyId))) throw new Error("الشركة غير موجودة");
-    for (const code of clean) {
-      const existing = await tx.companyModule.findUnique({
-        where: { companyId_code: { companyId, code } },
-        select: { id: true },
-      });
-      if (!existing) {
-        await tx.companyModule.create({ data: { companyId, code, status: "active", enabledBy: by, notes: "بذر أولي" } });
-      } else {
-        await tx.companyModule.update({ where: { id: existing.id }, data: { status: "active" } });
-      }
-      await ensureModuleDivision(tx, companyId, code);
-    }
+    await seedModules(tx, companyId, clean, by);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 });
+}
+
+function seedableCodes(codes: readonly string[]): string[] {
+  return [...new Set(codes.filter(code => code !== CORE_MODULE_CODE && moduleByCode(code)?.available))];
+}
+
+/** The provisioning transaction owns this newly created company; do not start a nested transaction. */
+export async function seedNewCompanyModules(tx: Prisma.TransactionClient, companyId: number, codes: readonly string[], by: string): Promise<void> {
+  await seedModules(tx, companyId, seedableCodes(codes), by);
+}
+
+async function seedModules(tx: Prisma.TransactionClient, companyId: number, codes: readonly string[], by: string): Promise<void> {
+  for (const code of codes) {
+    const existing = await tx.companyModule.findUnique({
+      where: { companyId_code: { companyId, code } },
+      select: { id: true },
+    });
+    if (!existing) {
+      await tx.companyModule.create({ data: { companyId, code, status: "active", enabledBy: by, notes: "بذر أولي" } });
+    } else {
+      await tx.companyModule.update({ where: { id: existing.id }, data: { status: "active" } });
+    }
+    await ensureModuleDivision(tx, companyId, code);
+  }
 }
 
 /**

@@ -14,7 +14,7 @@
 // الجداول العامة (User/UserPermission/FeatureFlag/AuditLog/PurgeAudit/
 // AppNotification/DismissedAlert/Company) تمر بلا حجب.
 // ============================================================
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { cookies } from "next/headers";
 import { parseToken, SESSION_COOKIE } from "@/lib/session-token";
 
@@ -349,4 +349,10 @@ export const sysDb = base;
 /** عميل محصور بشركة محددة — للسياقات النظامية (بذر عند الدخول، سكربتات) — آمن للتزامن */
 export function forCompany(companyId: number): PrismaClient {
   return wrapClient(base, companyId);
+}
+
+/** Scope an existing transaction to the server-resolved tenant without opening another transaction. */
+export function forCompanyTransaction(tx: Prisma.TransactionClient, companyId: number): Prisma.TransactionClient {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error("سياق الشركة غير صالح للمعاملة");
+  return wrapClient(tx, companyId);
 }

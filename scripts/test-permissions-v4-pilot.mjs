@@ -145,9 +145,36 @@ try {
     // company lock. A writer waking second must read the newly disabled gate.
     const developer = await db.user.create({ data: { username: `pilot_module_developer_${key}`, role: 'developer', salt, passwordHash } });
     const developerToken = await login(developer);
-    const seeded = (await expectStatus(call('/api/companies', 'POST', developerToken, { name: `Pilot module seed ${key}`, modules: ['crm'] }), 201)).company;
+    const seededResult = await expectStatus(call('/api/companies', 'POST', developerToken, { name: `Pilot module seed ${key}`, modules: ['crm'], adminUsername: `seeded_admin_${key}`, adminPassword: password, planCode: 'trial' }), 201);
+    const seeded = seededResult.company;
+    assert.equal(seededResult.subscriptionCreated, true);
     assert.equal((await db.companyModule.findUniqueOrThrow({ where: { companyId_code: { companyId: seeded.id, code: 'crm' } } })).status, 'active');
     assert.equal(await db.division.count({ where: { companyId: seeded.id, moduleCode: 'crm' } }), 1);
+    assert.equal(await db.user.count({ where: { companyId: seeded.id, role: 'admin', username: `seeded_admin_${key}` } }), 1);
+    assert.equal((await db.subscription.findUniqueOrThrow({ where: { companyId: seeded.id } })).status, 'trial');
+    assert((await db.account.count({ where: { companyId: seeded.id } })) > 0);
+    const companyArtifactCounts = () => Promise.all([
+      db.company.count(), db.user.count(), db.subscription.count(), db.companyModule.count(), db.division.count(), db.account.count(), db.paymentMethod.count(), db.workflowStage.count(), db.contractType.count(), db.typePaymentTemplate.count(), db.postingRule.count(), db.auditLog.count(),
+    ]);
+    const invalidPlanBaseline = await companyArtifactCounts();
+    await expectStatus(call('/api/companies', 'POST', developerToken, { name: `Invalid plan fixture ${key}`, modules: ['crm'], adminUsername: `invalid_plan_admin_${key}`, adminPassword: password, planCode: `missing_${key}` }), 400);
+    assert.deepEqual(await companyArtifactCounts(), invalidPlanBaseline);
+    const moduleFailDev = await db.user.create({ data: { username: `pilot_module_fail_${key}`, role: 'developer', salt, passwordHash } });
+    const moduleFailToken = await login(moduleFailDev);
+    const moduleFailDraft = { name: `Atomic company retry ${key}`, modules: ['maintenance', 'crm'], adminUsername: `retried_admin_${key}`, adminPassword: password, planCode: 'trial' };
+    const failBaseline = await companyArtifactCounts();
+    await db.$executeRaw`ALTER TABLE company_modules ADD CONSTRAINT local_company_module_failure_fixture CHECK (code <> 'crm' OR left(enabled_by, 18) <> 'pilot_module_fail_')`;
+    try {
+      await expectStatus(call('/api/companies', 'POST', moduleFailToken, moduleFailDraft), 500);
+      assert.deepEqual(await companyArtifactCounts(), failBaseline);
+      assert.equal(await db.company.count({ where: { name: moduleFailDraft.name } }), 0);
+      assert.equal(await db.user.count({ where: { username: moduleFailDraft.adminUsername } }), 0);
+    } finally {
+      await db.$executeRaw`ALTER TABLE company_modules DROP CONSTRAINT local_company_module_failure_fixture`;
+    }
+    const retried = (await expectStatus(call('/api/companies', 'POST', moduleFailToken, moduleFailDraft), 201)).company;
+    assert.equal(await db.companyModule.count({ where: { companyId: retried.id, code: { in: ['maintenance', 'crm'] }, status: 'active' } }), 2);
+    assert.equal(await db.division.count({ where: { companyId: retried.id, moduleCode: { in: ['maintenance', 'crm'] } } }), 2);
     const modulePath = `/api/dev/companies/${companies[0].id}/modules`;
     await expectStatus(call(modulePath, 'POST', developerToken, { code: 'not-a-module', enable: false }), 400);
     const pendingPreview = await previewTransition(reactivate);
@@ -189,6 +216,12 @@ try {
     await expectStatus(call(listPath, 'GET', pilotToken), 401);
     pilotToken = await login(participant);
     await expectStatus(call(listPath, 'GET', pilotToken), 200);
+    await expectStatus(call(modulePath, 'POST', developerToken, { code: 'crm', enable: false }), 200);
+    const activeWithDisabledModule = await db.user.findUniqueOrThrow({ where: { id: participant.id }, select: { active: true, tokenVersion: true } });
+    assert.deepEqual(activeWithDisabledModule, { active: true, tokenVersion: 2 });
+    await expectStatus(call(listPath, 'GET', pilotToken), 403);
+    await expectStatus(call(modulePath, 'POST', developerToken, { code: 'crm', enable: true }), 200);
+    await expectStatus(call(listPath, 'GET', pilotToken), 200);
     const revoke = selection('revoke', 2);
     const revoked = await expectStatus(applyTransition(revoke, await previewTransition(revoke)), 200);
     assert.equal(revoked.state, 'revoked');
@@ -208,12 +241,16 @@ try {
     const rollbackToken = await login(rollbackActor);
     const rollbackChange = { targetId: rollbackActor.id, action: 'revoke', expectedVersion: 0 };
     const rollbackPreview = await previewTransition(rollbackChange);
+    const rollbackBindingBefore = await db.permissionPilotCrmAccount.findUniqueOrThrow({ where: { companyId_userId: { companyId: companies[0].id, userId: rollbackActor.id } }, select: { roleId: true, revision: true } });
+    const rollbackCompanyAuditCount = await db.permissionPilotMembershipAudit.count({ where: { companyId: companies[0].id } });
     await db.$executeRaw`ALTER TABLE permission_crm_pilot_membership_audit ADD CONSTRAINT local_audit_failure_fixture CHECK (left(target_name, 15) <> 'pilot_rollback_')`;
     try {
       await expectStatus(applyTransition(rollbackChange, rollbackPreview), 500);
       const unchanged = await db.user.findUniqueOrThrow({ where: { id: rollbackActor.id }, select: { active: true, tokenVersion: true } });
       assert.deepEqual(unchanged, { active: true, tokenVersion: 0 });
-      assert.equal(await db.permissionPilotCrmAccount.count({ where: { companyId: companies[0].id, userId: rollbackActor.id } }), 1);
+      const rollbackBindingAfter = await db.permissionPilotCrmAccount.findUniqueOrThrow({ where: { companyId_userId: { companyId: companies[0].id, userId: rollbackActor.id } }, select: { roleId: true, revision: true } });
+      assert.deepEqual(rollbackBindingAfter, rollbackBindingBefore);
+      assert.equal(await db.permissionPilotMembershipAudit.count({ where: { companyId: companies[0].id } }), rollbackCompanyAuditCount);
       assert.equal(await db.permissionPilotMembershipAudit.count({ where: { companyId: companies[0].id, targetId: rollbackActor.id } }), 0);
       await expectStatus(call(listPath, 'GET', rollbackToken), 200);
     } finally {

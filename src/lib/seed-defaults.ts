@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import { ensurePostingRules } from "@/lib/posting-rules-server";
 
@@ -9,7 +9,7 @@ import { ensurePostingRules } from "@/lib/posting-rules-server";
  * وأنواع العقود وشجرة الحسابات ومراحل التنفيذ من types_setup_service).
  * عديم الأثر التكراري: يبذر فقط الجداول الفارغة.
  */
-export async function ensureSeedData(client?: PrismaClient): Promise<{ seeded: string[] }> {
+export async function ensureSeedData(client?: Prisma.TransactionClient): Promise<{ seeded: string[] }> {
   const d = client || db;
   const seeded: string[] = [];
 
@@ -145,7 +145,7 @@ export async function ensureSeedData(client?: PrismaClient): Promise<{ seeded: s
   // على دليل موجود — بذر الدليل بعد القواعد كان يثبّتها فارغة (لا مرشّحين).
   // (إصلاح M1) الخطأ لا يُبتلع: البذر idempotent ويُعاد محاولته — والفشل الصامت
   // كان يترك شركة جديدة بدليل فارغ وينتقل لنشر قواعد ترحيل بأكواد غير محسومة.
-  const chart = await ensureChartOfAccounts(d as PrismaClient);
+  const chart = await ensureChartOfAccounts(d);
   if (chart.added > 0) seeded.push("chart_of_accounts");
 
   // Task 106 — قواعد ترحيل السندات الافتراضية (PostingRule) — بلا كتابة إن وُجدت

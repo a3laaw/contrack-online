@@ -6,16 +6,14 @@
 //       + (Task 98) مدير أول اختياري {adminUsername?, adminPassword?, adminFullName?}
 // ============================================================
 import { NextRequest } from "next/server";
-import type { PrismaClient } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, forCompanyTransaction, sysDb } from "@/lib/db";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
 import { hashPassword } from "@/lib/auth";
 import { ensureSeedData } from "@/lib/seed-defaults";
-import { forCompany } from "@/lib/db";
 import { getPlanByCode } from "@/lib/saas-server";
 import { addDays } from "@/lib/saas-core";
 import { validateModuleSelection } from "@/lib/modules-catalog";
-import { seedCompanyModules } from "@/lib/modules-server";
+import { seedNewCompanyModules } from "@/lib/modules-server";
 import { canonicalUsername, uniquenessConflictMessage } from "@/lib/identity";
 
 export async function GET(req: NextRequest) {
@@ -112,88 +110,45 @@ export async function POST(req: NextRequest) {
   // خطة الأنشطة: تنظيف الاختيار (افتراضيًا مقاولات) قبل الإنشاء
   const modulesSel = validateModuleSelection(body.modules);
   if (!modulesSel.ok) return jsonError(modulesSel.error);
-  const company = await db.company.create({
-    data: {
-      name,
-      shortName: String(body.shortName || "").trim(),
-      notes: String(body.notes || "").trim(),
-    },
-  });
-  // (إصلاح عطل M1) بذر الشركة الجديدة كاملًا داخل معاملة محصورة بها — الدليل الكويتي
-  // وأنواع العقود ومراحل التنفيذ وأساليب الدفع وقواعد الترحيل — ذريًا: فشل البذر
-  // يُراجع إنشاء الشركة فلا تبدأ شركة بدليل فارغ أبدًا (نمط كل-أو-لاشيء بالتعويض).
-  try {
-    await forCompany(company.id).$transaction(async (tx) => {
-      await ensureSeedData(tx as unknown as PrismaClient);
-    }, { timeout: 60_000, maxWait: 10_000 });
-  } catch (e) {
-    await db.company.delete({ where: { id: company.id } }).catch(() => {});
-    console.error("company seed error", e);
-    return jsonError("تعذر بذر البيانات الافتراضية للشركة الجديدة — أُلغيت العملية، حاول مجددًا.", 500);
-  }
-  // خطة الأنشطة — المرحلة A: بذر الأنشطة المختارة + قسم افتراضي لكل نشاط
-  await seedCompanyModules(company.id, modulesSel.codes, guard.user.username);
-  if (wantsAdmin && h) {
-    // مدير الشركة الأول — admin بصلاحيات دور المدير الافتراضية كاملة داخل شركته
-    try {
-      await db.user.create({
-        data: {
-          companyId: company.id,
-          username: adminUsername,
-          usernameCanonical: canonicalUsername(adminUsername), // الصيغة الموحدة — جولة الهوية
-          passwordHash: h.hash,
-          salt: h.salt,
-          role: "admin",
-          fullName: String(body.adminFullName || "").trim() || "مدير",
-          jobTitle: "مدير",
-        },
-      });
-    } catch (e) {
-      // تعارض تزامن (فهرس فريد) — تُراجع الشركة حديثة الإنشاء فلا يبقى نصف إنشاء
-      const conflict = uniquenessConflictMessage(e);
-      if (conflict) {
-        await db.company.delete({ where: { id: company.id } }).catch(() => {});
-        return jsonError(conflict);
-      }
-      throw e;
-    }
-  }
-  await audit(db, {
-    username: guard.user.username,
-    action: "إنشاء",
-    entityType: "company",
-    entityId: company.id,
-    entityName: name,
-  });
-
-  // Task 115 — اشتراك اختياري مع الإنشاء اليدوي: planCode (وsubscriptionDays بديل عن مدة الخطة)
   const planCode = String(body.planCode || "").trim();
-  let subscriptionCreated = false;
-  if (planCode) {
-    const plan = await getPlanByCode(planCode);
-    if (!plan || !plan.isActive) return jsonError("الخطة المختارة غير معروفة");
-    const customDays = Number(body.subscriptionDays);
-    const days = Number.isFinite(customDays) && customDays > 0 ? customDays : plan.durationDays;
-    const endsAt = days > 0 ? addDays(new Date(), days) : null;
-    const sub = await db.subscription.create({
-      data: {
-        companyId: company.id,
-        planId: plan.id,
-        status: plan.code === "trial" ? "trial" : "active",
-        endsAt,
-        notes: "إنشاء يدوي من لوحة المطور",
-      },
-    });
-    subscriptionCreated = true;
-    await audit(db, {
-      username: guard.user.username,
-      action: "اشتراك",
-      entityType: "subscription",
-      entityId: sub.id,
-      entityName: name,
-      newStatus: `${plan.name}/${sub.status}`,
-    });
+  try {
+    // Resolve the optional plan before opening the company transaction. An
+    // invalid plan cannot leave a company, tenant seeds, or an admin behind.
+    const planned = planCode ? await getPlanByCode(planCode) : null;
+    if (planCode && !planned?.isActive) return jsonError("الخطة المختارة غير معروفة");
+    const result = await sysDb.$transaction(async tx => {
+      const actor = await tx.user.findFirst({ where: { id: guard.user.id, role: "developer", active: true, tokenVersion: guard.user.tokenVersion }, select: { id: true } });
+      if (!actor) return { kind: "denied" } as const;
+      const plan = planned ? await tx.plan.findFirst({ where: { id: planned.id, code: planCode, isActive: true } }) : null;
+      if (planned && !plan) return { kind: "invalid-plan" } as const;
+      const company = await tx.company.create({ data: { name, shortName: String(body.shortName || "").trim(), notes: String(body.notes || "").trim() } });
+      await ensureSeedData(forCompanyTransaction(tx, company.id));
+      await seedNewCompanyModules(tx, company.id, modulesSel.codes, guard.user.username);
+      if (wantsAdmin && h) {
+        await tx.user.create({ data: {
+          companyId: company.id, username: adminUsername, usernameCanonical: canonicalUsername(adminUsername),
+          passwordHash: h.hash, salt: h.salt, role: "admin", fullName: String(body.adminFullName || "").trim() || "مدير",
+        } });
+      }
+      await audit(tx, { username: guard.user.username, action: "إنشاء", entityType: "company", entityId: company.id, entityName: name });
+      if (plan) {
+        const customDays = Number(body.subscriptionDays);
+        const days = Number.isFinite(customDays) && customDays > 0 ? customDays : plan.durationDays;
+        const sub = await tx.subscription.create({ data: {
+          companyId: company.id, planId: plan.id, status: plan.code === "trial" ? "trial" : "active",
+          endsAt: days > 0 ? addDays(new Date(), days) : null, notes: "إنشاء يدوي من لوحة المطور",
+        } });
+        await audit(tx, { username: guard.user.username, action: "اشتراك", entityType: "subscription", entityId: sub.id, entityName: name, newStatus: `${plan.name}/${sub.status}` });
+      }
+      return { kind: "created", company, subscriptionCreated: Boolean(plan) } as const;
+    }, { timeout: 60000, maxWait: 10000 });
+    if (result.kind === "denied") return jsonError("لم تعد تملك صلاحية إنشاء الشركات", 403);
+    if (result.kind === "invalid-plan") return jsonError("الخطة المختارة غير معروفة");
+    return ok({ company: result.company, subscriptionCreated: result.subscriptionCreated }, 201);
+  } catch (error) {
+    const conflict = uniquenessConflictMessage(error);
+    if (conflict) return jsonError(conflict);
+    console.error("manual company provisioning failed", error instanceof Error ? error.name : "unknown");
+    return jsonError("تعذّر إكمال إعداد الشركة. راجع قائمة الشركات قبل إعادة المحاولة.", 500);
   }
-
-  return ok({ company, subscriptionCreated }, 201);
 }
