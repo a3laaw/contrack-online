@@ -16,6 +16,7 @@
 
 import type { ReportTable } from "./report-server";
 import { r3 } from "./accounting-journal";
+import { reportPeriodText } from "./report-period";
 
 // ==================== أنواع مشتركة ====================
 
@@ -243,6 +244,7 @@ export function glReportTable(opts: {
   rows: GlRow[];
   opening: number;
   totals: { debit: number; credit: number };
+  closing: number;
 }): ReportTable {
   const rows = opts.rows.map((r) => [
     r.entryDate,
@@ -254,13 +256,24 @@ export function glReportTable(opts: {
     r.balance,
     r.balanceSide === "debit" ? "مدين" : "دائن",
   ]);
+  const balanceRow = (label: string, signed: number) => [
+    "", "", label, "", "", "", Math.abs(signed), signed >= 0 ? "مدين" : "دائن",
+  ];
   return {
     title: `دفتر الأستاذ — ${opts.accountCode} ${opts.accountName}`,
     heads: ["التاريخ", "المرجع", "البيان", "الأبعاد التحليلية", "مدين", "دائن", "الرصيد", "الطرف"],
-    rows,
+    rows: [
+      ["", "", `الفترة: ${reportPeriodText(opts.from, opts.to, "كامل الدفتر")}`, "", "", "", "", ""],
+      balanceRow("رصيد أول الفترة", opts.opening),
+      ...rows,
+      ["", "", "إجمالي حركة الفترة", "", opts.totals.debit, opts.totals.credit, "", ""],
+    ],
     numberCols: [4, 5, 6],
     accentRows: [],
-    totals: ["الإجمالي", "", "", `افتتاحي: ${opts.opening.toFixed(3)}`, opts.totals.debit, opts.totals.credit, "", ""],
+    presentation: {
+      widths: [15, 12, 55, 46, 16, 16, 16, 12],
+      totalsRow: balanceRow("رصيد آخر الفترة", opts.closing),
+    },
     note:
       `الحركات من القيود المنشورة حصرًا${opts.from ? ` من ${opts.from}` : ""}${opts.to ? ` إلى ${opts.to}` : ""}` +
       " — المصدر: الأستاذ العام (JournalLine).",

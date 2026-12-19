@@ -99,6 +99,7 @@ const REPORT_BUILDERS: Record<
         rows: gl.rows,
         opening: gl.opening,
         totals: gl.totals,
+        closing: gl.closing,
       });
     },
   },

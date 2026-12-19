@@ -1,3 +1,4 @@
+import { reportPeriodText } from "../report-period";
 /**
  * بنّاء HTML مستقل لكشف الحساب A4 RTL — يُحوَّل إلى PDF عبر Chromium خادميًا (المرحلة 8).
  * المرجع الحرفي المكتبي: contrack_v9.15.18/app/reports/statement_pdf.py
@@ -300,9 +301,7 @@ export function buildCustomerStatementHtml(data: CustomerStatementHtmlData, opts
   const scope = !hasContract
     ? "حركات العميل الخدمية"
     : data.contractNumber ? `العقد: ${data.contractNumber}` : `كل العقود (${data.contractsCount})`;
-  const period = data.dateFrom || data.dateTo
-    ? `الفترة: ${data.dateFrom || "…"} ← ${data.dateTo || "…"}`
-    : "الفترة: الكل";
+  const period = `الفترة: ${reportPeriodText(data.dateFrom, data.dateTo)}`;
 
   const scopeLine = `<p class="card-line3">النطاق: ${esc(scope)}  |  ${esc(period)}</p>`;
 
