@@ -179,7 +179,8 @@ Use this checklist for the exact branch commit under review. Mark each item **ve
 | --- | --- | --- |
 | Read-only review | The central comparison covers representative entries for all nine modules. Module shortcuts open the same filtered screen. Fixtures cover module state, explicit legacy denies, blocked activation and no unintended setup on the comparison route. | Confirm each affected route and its legacy model separately. Keep unmatched keys and explicit denies visible; never call a mixed mapping equivalent or turn an unknown into an automatic grant. |
 | Isolated role and lifecycle | Disposable HTTP tests cover immutable role revisions and audit, stale preview, last-admin serialization, CRM fixtures, lifecycle rollback, marker/no fallback and tenant checks. Initial-assignment helpers remain unconnected. | No new test assignment until the full-root smoke test passes, delegation owner is agreed, and atomic one-effect assignment covers a pinned role, audit, session change and preview consumption. No test account can be a real user. |
-| Full-root Chromium | **Blocked in the local environment.** Compiling the `/` route did not serve the root page. The component harness passed with real fixture APIs, but did not test root dispatch or the actual login form. | Run the checked-in Chromium script in default root mode on a provisioned lane: sign in via the login form, verify the CRM-only view and absence of any transient legacy shell, reload to restore the same session, sign out, then confirm that browser receives 401 from the session endpoint. Record desktop/mobile artifacts and the exact commit. A full production build must be checked separately before a release review; no green full build is claimed. |
+| Full-root Chromium | **Blocked in the local environment.** The attempts represented by `08dbf673fd1bc1c32c913a00ad8f2f20ebca533d` stopped while compiling `/`; the browser received `net::ERR_EMPTY_RESPONSE` in the local check. The component fallback at `0fddd27e61f616429bc5dd53472eda0fe4e952df` passed with real fixture APIs and did not test root dispatch or the actual login form. | Run the checked-in Chromium script in default root mode on a provisioned lane: sign in via the login form, verify the CRM-only view and absence of any transient legacy shell, reload to restore the same session, sign out, then confirm that browser receives 401 from the session endpoint. Record desktop/mobile artifacts and the exact commit. |
+| Full production build | **Unverified.** The local build log reached “Creating an optimized production build” and did not record a successful completion. The focused TypeScript pass does not replace a production build. | Run the full build on the provisioned isolated lane and record successful completion for the exact release candidate; no deployment is required to validate it. |
 | Per-user live reconciliation | **Not run.** No production role, document or permission was inspected or changed for this review. | Obtain separate authority first. For each proposed user, record before/after module state, exact operation, record/field scope, explicit denies, unexplained expansions or losses, and disposition. Reconcile every exception before moving the user; if data is unavailable, hold that user. |
 | Reversible cohort and rollout | **Not enabled.** No deployment, migration or role assignment is part of the branch review. | Agree on cohort, rollback owner, audit visibility/retention and the way to stop assignment or access. Exercise rollback with isolated fixtures, including already-delivered data limits, session invalidation and no fallback; obtain separate approval before any live cohort. |
 
@@ -201,7 +202,13 @@ For every row, verify an allowed and denied same-tenant account and foreign/miss
 
 ### Disposable evidence commands
 
-Default root and fallback are different evidence. Run only after creating an empty isolated Postgres database addressed as exactly `postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot`, with no live credentials or data present. Build its baseline schema from `31de941e54cf39dcc001460418b7f2025b815058`; apply only the three v4 proposed SQL files in timestamp order. The existing Company Settings proposal is not a v4 migration. Generate Prisma for the review commit and compare the isolated schema to it before running the integration tests. Keep the flags off for other environments. With the documented local-only flags and both database URLs set, run the fixture scripts sequentially:
+Default root and fallback are different evidence. Run only after creating an empty isolated Postgres database addressed as exactly `postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot`, with no live credentials or data present. Build its baseline schema from `31de941e54cf39dcc001460418b7f2025b815058`; apply exactly these files from `prisma/migrations-proposed/` in this order:
+
+1. `20261219102200_permissions_v4_role_pilot.sql`
+2. `20261219103300_permissions_v4_crm_pilot.sql`
+3. `20261219105100_permissions_v4_crm_membership_audit.sql`
+
+The existing Company Settings proposal is not a v4 migration. Generate Prisma for the review commit and compare the isolated schema to it before running the integration tests. Keep the flags off for other environments. With the documented local-only flags and both database URLs set, run the fixture scripts sequentially:
 
 ```sh
 bun test tests
@@ -210,5 +217,13 @@ bun --conditions react-server scripts/test-permissions-v4-maintenance-read.ts
 # Bind the server only to 127.0.0.1:3174. Leave CONTRACK_PILOT_BROWSER_HARNESS unset for the root gate.
 node scripts/test-permissions-v4-crm-browser.mjs
 ```
+
+| Latest local result | Tested code commit | Result |
+| --- | --- | --- |
+| Bun unit suite, focused TypeScript and lint | `c433c153b4d049a4557c82ea7d2a44a53f689d23` | 1,871 tests passed; scoped typecheck and lint passed. |
+| Disposable HTTP suite, including archive files and all comparison slices | `c433c153b4d049a4557c82ea7d2a44a53f689d23` | Passed with local dummy tenants and accounts. |
+| Schema diff and Maintenance read-only loader/projection | `c433c153b4d049a4557c82ea7d2a44a53f689d23` | No schema difference; both PostgreSQL fixture checks passed. |
+| Desktop/mobile Sales and Consulting UI | `c433c153b4d049a4557c82ea7d2a44a53f689d23` | Comparison component rendered against disposable local APIs, inspected at desktop and 375 px. Not root evidence. |
+| CRM component Chromium | `0fddd27e61f616429bc5dd53472eda0fe4e952df` | Fallback passed, including same-detail revalidation. Not root evidence. |
 
 Record whether the root check ran in default mode, the exact commit, and which fixtures passed. If the full app fails to compile or the route is not served, record it as blocked; do not substitute a screenshot or a page mounted by the fallback as root evidence.
