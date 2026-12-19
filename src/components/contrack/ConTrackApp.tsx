@@ -4,6 +4,8 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { canOpenPermissionsPreview, permissionsModuleForNav, type BundleModule } from "@/lib/permissions-v4-bundles";
+import { CRM_PILOT_ROLE } from "@/lib/permissions-v4-pilot-config";
+import { CrmPilotShell } from "./CrmPilotShell";
 
 import {
   AlertDialog,
@@ -562,6 +564,12 @@ function AppRoot() {
         </div>
       </div>
     );
+  }
+
+  // The isolated account has no legacy dashboard, menus, search, or quote actions.
+  // This is presentation only; the server still checks every CRM request.
+  if (user.role === CRM_PILOT_ROLE) {
+    return <CrmPilotShell user={user} onLogout={handleLogout} onAuthError={onAuthError} />;
   }
 
   const navModuleId = NAV_MODULES.find(item => item.children.some(child => child.id === activeNav))?.id;

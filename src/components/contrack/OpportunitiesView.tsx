@@ -308,7 +308,8 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     const detailChanged = pilotDetailQuery.isSuccess && !samePilotRead(pilot, pilotDetailQuery.data.pilot);
     const changed = listQuery.isSuccess && (pilot?.readOnly !== true || (summaryQuery.isSuccess && !matchingPilotSummary) || detailChanged);
     const ready = !pending && !accessError && !changed && !!pilot;
-    const detail = ready && pilotDetailQuery.isSuccess && !pilotDetailQuery.isFetching ? pilotDetailQuery.data.opportunity : null;
+    const detail = ready && pilotDetailQuery.isSuccess && pilotDetailQuery.fetchStatus === "idle"
+      && pilotDetailQuery.data.opportunity.id === pilotDetailId ? pilotDetailQuery.data.opportunity : null;
     const closeDetails = () => {
       setPilotDetailId(null);
       if (detailUnavailable || detailChanged) {
@@ -346,7 +347,7 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
             <div><dt className="text-muted-foreground">تاريخ الإغلاق المتوقع</dt><dd>{detail.expectedCloseDate || "غير محدد"}</dd></div>
             {pilot?.amountVisible && detail.expectedAmount !== undefined && <div><dt className="text-muted-foreground">المبلغ المتوقع</dt><dd>{formatKWD(detail.expectedAmount)}</dd></div>}
           </dl>
-        </> : <p className="text-sm text-muted-foreground" role="status">{pending || pilotDetailQuery.isFetching ? "جارٍ التحقق من صلاحية عرض التفاصيل…" : "التفاصيل غير متاحة الآن."}</p>}
+        </> : <p className="text-sm text-muted-foreground" role="status">{pending || pilotDetailQuery.fetchStatus !== "idle" ? "جارٍ التحقق من صلاحية عرض التفاصيل…" : "التفاصيل غير متاحة الآن."}</p>}
       </section>}
       {ready && <>
         <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
