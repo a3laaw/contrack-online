@@ -52,7 +52,11 @@ Live baseline QA reported that the comprehensive subcontractor report was visibl
 
 ### Dependency: manual tenant setup
 
-Manual developer company creation now uses one database transaction for the company, tenant-owned defaults, modules and divisions, optional first admin/subscription, and the audit entries. It cannot leave an incomplete company if an activity seed fails. The disposable test rejects a module insertion, checks that even previously written tenant seeds are absent, and retries the same request successfully. Join-request approval and first-login bootstrap have separate setup entry points; this change does not claim that those entry points are atomic.
+Manual developer company creation uses one database transaction for the company, tenant-owned defaults, modules and divisions, optional first admin/subscription, and both audit entries. The disposable test rejects a module insert and, separately, the final subscription audit insert. Neither failure leaves tenant records or company audits behind; the same requests succeed on retry. The test also checks that both tenant audit records name the actor and the correct company or subscription.
+
+The optional plan lookup can seed or update the shared plan catalog before the tenant transaction. An invalid plan or tenant rollback does not undo those global catalog writes. Join-request approval and first-login bootstrap are separate paths; this change does not make them atomic.
+
+Company-name matching is unchanged: the manual route checks the trimmed name before inserting, but the database does not enforce unique names. If simultaneous requests must not create duplicate names, decide the desired name matching and retry behavior first, including what to do with existing duplicates and other creation paths. A database uniqueness rule can enforce a name policy; an idempotency key can prevent replay of the same request without forbidding unrelated tenants with the same name.
 
 ## What blocks activation
 

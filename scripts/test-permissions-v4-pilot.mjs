@@ -151,7 +151,18 @@ try {
     assert.equal((await db.companyModule.findUniqueOrThrow({ where: { companyId_code: { companyId: seeded.id, code: 'crm' } } })).status, 'active');
     assert.equal(await db.division.count({ where: { companyId: seeded.id, moduleCode: 'crm' } }), 1);
     assert.equal(await db.user.count({ where: { companyId: seeded.id, role: 'admin', username: `seeded_admin_${key}` } }), 1);
-    assert.equal((await db.subscription.findUniqueOrThrow({ where: { companyId: seeded.id } })).status, 'trial');
+    const assertCompanyAudits = async (company, actor) => {
+      const subscription = await db.subscription.findUniqueOrThrow({ where: { companyId: company.id }, include: { plan: true } });
+      assert.equal(subscription.status, 'trial');
+      assert.deepEqual(await db.auditLog.findMany({
+        where: { username: actor.username, entityName: company.name }, orderBy: { id: 'asc' },
+        select: { entityType: true, entityId: true, action: true, newStatus: true },
+      }), [
+        { entityType: 'company', entityId: company.id, action: 'إنشاء', newStatus: '' },
+        { entityType: 'subscription', entityId: subscription.id, action: 'اشتراك', newStatus: `${subscription.plan.name}/trial` },
+      ]);
+    };
+    await assertCompanyAudits(seeded, developer);
     assert((await db.account.count({ where: { companyId: seeded.id } })) > 0);
     const companyArtifactCounts = () => Promise.all([
       db.company.count(), db.user.count(), db.subscription.count(), db.companyModule.count(), db.division.count(), db.account.count(), db.paymentMethod.count(), db.workflowStage.count(), db.contractType.count(), db.typePaymentTemplate.count(), db.postingRule.count(), db.auditLog.count(),
@@ -163,7 +174,7 @@ try {
     const moduleFailToken = await login(moduleFailDev);
     const moduleFailDraft = { name: `Atomic company retry ${key}`, modules: ['maintenance', 'crm'], adminUsername: `retried_admin_${key}`, adminPassword: password, planCode: 'trial' };
     const failBaseline = await companyArtifactCounts();
-    await db.$executeRaw`ALTER TABLE company_modules ADD CONSTRAINT local_company_module_failure_fixture CHECK (code <> 'crm' OR left(enabled_by, 18) <> 'pilot_module_fail_')`;
+    await db.$executeRaw`ALTER TABLE company_modules ADD CONSTRAINT local_company_module_failure_fixture CHECK (code <> 'crm' OR left(enabled_by, 18) <> 'pilot_module_fail_') NOT VALID`;
     try {
       await expectStatus(call('/api/companies', 'POST', moduleFailToken, moduleFailDraft), 500);
       assert.deepEqual(await companyArtifactCounts(), failBaseline);
@@ -175,6 +186,23 @@ try {
     const retried = (await expectStatus(call('/api/companies', 'POST', moduleFailToken, moduleFailDraft), 201)).company;
     assert.equal(await db.companyModule.count({ where: { companyId: retried.id, code: { in: ['maintenance', 'crm'] }, status: 'active' } }), 2);
     assert.equal(await db.division.count({ where: { companyId: retried.id, moduleCode: { in: ['maintenance', 'crm'] } } }), 2);
+    await assertCompanyAudits(retried, moduleFailDev);
+    // Fail only the final audit insert, after the subscription and first audit were written.
+    const auditFailDraft = { name: `Late audit rollback ${key}`, modules: ['crm'], adminUsername: `audit_retry_admin_${key}`, adminPassword: password, planCode: 'trial' };
+    const auditFailBaseline = await companyArtifactCounts();
+    await db.$executeRaw`ALTER TABLE audit_log ADD CONSTRAINT local_company_subscription_audit_failure_fixture CHECK (entity_type <> 'subscription' OR left(entity_name, 20) <> 'Late audit rollback ') NOT VALID`;
+    try {
+      await expectStatus(call('/api/companies', 'POST', developerToken, auditFailDraft), 500);
+      assert.deepEqual(await companyArtifactCounts(), auditFailBaseline);
+      assert.equal(await db.company.count({ where: { name: auditFailDraft.name } }), 0);
+      assert.equal(await db.user.count({ where: { username: auditFailDraft.adminUsername } }), 0);
+      assert.equal(await db.auditLog.count({ where: { entityName: auditFailDraft.name } }), 0);
+    } finally {
+      await db.$executeRaw`ALTER TABLE audit_log DROP CONSTRAINT local_company_subscription_audit_failure_fixture`;
+    }
+    const auditRetried = (await expectStatus(call('/api/companies', 'POST', developerToken, auditFailDraft), 201)).company;
+    await assertCompanyAudits(auditRetried, developer);
+    console.log('Manual company provisioning passed: invalid plan, forced module and final audit rollback, retry, and both audit records.');
     const modulePath = `/api/dev/companies/${companies[0].id}/modules`;
     await expectStatus(call(modulePath, 'POST', developerToken, { code: 'not-a-module', enable: false }), 400);
     const pendingPreview = await previewTransition(reactivate);
