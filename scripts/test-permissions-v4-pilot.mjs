@@ -80,6 +80,34 @@ try {
   assert.equal(maintenance.unresolvedSurfaces.length, 4);
   assert(maintenance.delta.some(row => row.entity === 'preventivePlans' && row.operation === 'read' && row.outcome === 'unresolved'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id } }), maintenanceSeedCount);
+  const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
+  assert(maintenanceTypes.includes('صيانة دورية'));
+  assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);
+  const maintenanceContract = async companyId => {
+    const customer = await db.customer.create({ data: { companyId, customerCode: `V4-M-${key}`, name: 'Maintenance fixture customer' } });
+    return db.contract.create({ data: { companyId, customerId: customer.id, contractNumber: `V4-M-${key}`, contractName: 'Maintenance fixture contract', contractType: 'صيانة دورية', amount: 100 } });
+  };
+  const localContract = await maintenanceContract(companies[0].id);
+  const outsideContract = await maintenanceContract(companies[1].id);
+  const olderOrder = await db.workOrder.create({ data: { companyId: companies[0].id, contractId: localContract.id, docNumber: 'V4-M-OLD', title: 'Older maintenance fixture', notes: 'Detail compatibility fixture' } });
+  await db.workOrder.createMany({ data: Array.from({ length: 200 }, (_, index) => ({ companyId: companies[0].id, contractId: localContract.id, docNumber: `V4-M-NEW-${index}`, title: 'Recent maintenance fixture' })) });
+  const outsideOrder = await db.workOrder.create({ data: { companyId: companies[1].id, contractId: outsideContract.id, docNumber: 'V4-M-OUTSIDE', title: 'Out-of-company fixture' } });
+  const maintenanceOrdersPath = '/api/maintenance/orders';
+  const orders = (await expectStatus(call(maintenanceOrdersPath, 'GET', token), 200)).orders;
+  assert.equal(orders.length, 200);
+  assert(!orders.some(row => row.id === olderOrder.id || row.id === outsideOrder.id));
+  assert.deepEqual((await expectStatus(call(`${maintenanceOrdersPath}/${orders[0].id}`, 'GET', token), 200)).order, orders[0]);
+  const oldOrderDetail = (await expectStatus(call(`${maintenanceOrdersPath}/${olderOrder.id}`, 'GET', token), 200)).order;
+  assert.equal(oldOrderDetail.notes, 'Detail compatibility fixture');
+  assert.equal(oldOrderDetail.contractId, localContract.id);
+  const notFound = await expectStatus(call(`${maintenanceOrdersPath}/${outsideOrder.id}`, 'GET', token), 404);
+  assert.deepEqual(await expectStatus(call(`${maintenanceOrdersPath}/2147483647`, 'GET', token), 404), notFound);
+  await expectStatus(call(`${maintenanceOrdersPath}/${olderOrder.id}`, 'GET', null), 401);
+  await db.userPermission.update({ where: { userId_permKey: { userId: reviewer.id, permKey: 'screen_maintenance' } }, data: { allowed: false } });
+  await expectStatus(call(`${maintenanceOrdersPath}/${olderOrder.id}`, 'GET', reviewerToken), 403);
+  await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'maintenance' } }, data: { status: 'disabled' } });
+  await expectStatus(call(`${maintenanceOrdersPath}/${olderOrder.id}`, 'GET', token), 403);
+  await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'maintenance' } }, data: { status: 'active' } });
   const demotions = await Promise.all([
     call(`/api/users/${raceFirst.id}`, 'PATCH', raceFirstToken, { role: 'secretary' }),
     call(`/api/users/${raceSecond.id}`, 'PATCH', raceSecondToken, { role: 'secretary' }),

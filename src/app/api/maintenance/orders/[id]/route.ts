@@ -1,7 +1,7 @@
 // GET/PATCH /api/maintenance/orders/[id] — تفاصيل الأمر + تعديله وهو «مفتوحة» حصرًا (د4)
 import { NextRequest } from "next/server";
 import { authGuard, jsonError, moduleGuard, ok } from "@/lib/api-utils";
-import { MaintenanceError, loadWorkOrders, updateWorkOrder } from "@/lib/maintenance-server";
+import { MaintenanceError, loadWorkOrderDetail, updateWorkOrder } from "@/lib/maintenance-server";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -13,10 +13,9 @@ export async function GET(req: NextRequest, { params }: P) {
 
   const { id: idStr } = await params;
   const id = Number(idStr);
-  if (!Number.isFinite(id)) return jsonError("معرف غير صالح");
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) return jsonError("معرف غير صالح");
   try {
-    const orders = await loadWorkOrders({});
-    const order = orders.find((o) => o.id === id);
+    const order = await loadWorkOrderDetail(guard.user.companyId, id);
     if (!order) return jsonError("أمر العمل غير موجود", 404);
     return ok({ order });
   } catch (e) {

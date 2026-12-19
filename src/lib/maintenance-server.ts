@@ -7,7 +7,7 @@
 
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, forCompany } from "@/lib/db";
 import { audit, nextNumber, todayStr } from "@/lib/api-utils";
 import { TX_OPTS } from "@/lib/journal-server";
 import { buildInvoiceItems, postInvoiceIssueEntry } from "@/lib/invoice-server";
@@ -53,18 +53,18 @@ export class MaintenanceError extends Error {
  * manualTrack لأن أوامر العمل هي التتبع بلا مراحل، pricingMode lump —
  * إن وُجد الاسم سابقًا بلا وسم يُوسم (لا ازدواج أسماء).
  */
-export async function ensureMaintenanceType(): Promise<{ id: number; name: string }> {
-  const found = await db.contractType.findFirst({
+export async function ensureMaintenanceType(client: Prisma.TransactionClient): Promise<{ id: number; name: string }> {
+  const found = await client.contractType.findFirst({
     where: { name: MAINTENANCE_TYPE_NAME },
     select: { id: true, name: true, isMaintenance: true },
   });
   if (found) {
     if (!found.isMaintenance) {
-      await db.contractType.update({ where: { id: found.id }, data: { isMaintenance: true } });
+      await client.contractType.update({ where: { id: found.id }, data: { isMaintenance: true } });
     }
     return { id: found.id, name: found.name };
   }
-  const created = await db.contractType.create({
+  const created = await client.contractType.create({
     data: {
       name: MAINTENANCE_TYPE_NAME,
       category: MAINTENANCE_TYPE_CATEGORY,
@@ -80,8 +80,8 @@ export async function ensureMaintenanceType(): Promise<{ id: number; name: strin
 }
 
 /** أسماء الأنواع الموسومة صيانة — الفلتر الحاكم لكل استعلامات الموديول (د11) */
-async function maintenanceTypeNames(): Promise<string[]> {
-  const types = await db.contractType.findMany({
+async function maintenanceTypeNames(client: Prisma.TransactionClient = db): Promise<string[]> {
+  const types = await client.contractType.findMany({
     where: { isMaintenance: true },
     select: { name: true },
   });
@@ -113,18 +113,16 @@ export interface MaintenanceContractRow {
   invoiced: number;
 }
 
-/** قائمة العقود الموسومة صيانة مع تجميعاتها (خطة/حدث قادم/أوامر مفتوحة/المفوتر) — استعلامات مجمعة */
-export async function loadMaintenanceContracts(): Promise<{
+/** Read-only data loader. The caller supplies a tenant-scoped client; no setup runs here.
+ * قائمة العقود الموسومة صيانة مع تجميعاتها (خطة/حدث قادم/أوامر مفتوحة/المفوتر) — استعلامات مجمعة */
+export async function loadMaintenanceContracts(client: Prisma.TransactionClient): Promise<{
   contracts: MaintenanceContractRow[];
   typeNames: string[];
 }> {
-  // البذر المؤجل (د2): أول فتح للقسم يبذّر «صيانة دورية» حرفيًا حتى لو كان جدول الأنواع فارغًا —
-  // ثم تُقرأ الأسماء بعده حتى يدخل النوع المبذور في الفلتر الحاكم فورًا (وإلا حلقة ميتة: لا أنواع ⇒ لا قائمة ⇒ لا إنشاء).
-  await ensureMaintenanceType();
-  const typeNames = await maintenanceTypeNames();
+  const typeNames = await maintenanceTypeNames(client);
   if (typeNames.length === 0) return { contracts: [], typeNames };
 
-  const contracts = await db.contract.findMany({
+  const contracts = await client.contract.findMany({
     where: { contractType: { in: typeNames } },
     orderBy: { id: "desc" },
     take: 200,
@@ -146,24 +144,24 @@ export async function loadMaintenanceContracts(): Promise<{
   if (ids.length === 0) return empty;
 
   const [plans, orderAgg, invoicedAgg, occurrences] = await Promise.all([
-    db.maintenancePlan.findMany({
+    client.maintenancePlan.findMany({
       where: { contractId: { in: ids } },
       select: {
         id: true, contractId: true, name: true, intervalMonths: true,
         occurrencesCount: true, startDate: true, active: true,
       },
     }),
-    db.workOrder.groupBy({
+    client.workOrder.groupBy({
       by: ["contractId", "status"],
       where: { contractId: { in: ids } },
       _count: { _all: true },
     }),
-    db.invoice.groupBy({
+    client.invoice.groupBy({
       by: ["contractId"],
       where: { contractId: { in: ids }, status: { not: "void" } },
       _sum: { total: true },
     }),
-    db.maintenanceOccurrence.findMany({
+    client.maintenanceOccurrence.findMany({
       where: { plan: { contractId: { in: ids } } },
       select: {
         dueDate: true,
@@ -495,39 +493,18 @@ export interface WorkOrderRow {
   createdAt: string;
 }
 
-/** قائمة أوامر العمل بفلاترها — الأحدث أولًا */
-export async function loadWorkOrders(filters: {
-  status?: string;
-  contractId?: number;
-  technicianId?: number;
-  from?: string;
-  to?: string;
-}): Promise<WorkOrderRow[]> {
-  const where: Prisma.WorkOrderWhereInput = {};
-  if (filters.status) where.status = filters.status;
-  if (filters.contractId) where.contractId = filters.contractId;
-  if (filters.technicianId) where.technicianId = filters.technicianId;
-  if (filters.from || filters.to) {
-    where.scheduledDate = {
-      ...(filters.from ? { gte: filters.from } : {}),
-      ...(filters.to ? { lte: filters.to } : {}),
-    };
-  }
-  const rows = await db.workOrder.findMany({
-    where,
-    orderBy: { id: "desc" },
-    take: 200,
-    include: {
-      contract: {
-        select: { contractNumber: true, contractName: true, customer: { select: { name: true } } },
-      },
-      occurrence: { select: { dueDate: true } },
-      technician: { select: { name: true } },
-      invoice: { select: { invoiceNumber: true, total: true } },
-      materialsDoc: { select: { docNumber: true, totalAmount: true } },
-    },
-  });
-  return rows.map((w) => ({
+const workOrderReadInclude = {
+  contract: {
+    select: { contractNumber: true, contractName: true, customer: { select: { name: true } } },
+  },
+  occurrence: { select: { dueDate: true } },
+  technician: { select: { name: true } },
+  invoice: { select: { invoiceNumber: true, total: true } },
+  materialsDoc: { select: { docNumber: true, totalAmount: true } },
+} satisfies Prisma.WorkOrderInclude;
+
+function workOrderReadRow(w: Prisma.WorkOrderGetPayload<{ include: typeof workOrderReadInclude }>): WorkOrderRow {
+  return {
     id: w.id,
     docNumber: w.docNumber,
     title: w.title,
@@ -553,7 +530,40 @@ export async function loadWorkOrders(filters: {
     materialsTotal: w.materialsDoc ? r3(Number(w.materialsDoc.totalAmount)) : null,
     notes: w.notes,
     createdAt: w.createdAt.toISOString(),
-  }));
+  };
+}
+
+/** قائمة أوامر العمل بفلاترها — الأحدث أولًا */
+export async function loadWorkOrders(filters: {
+  status?: string;
+  contractId?: number;
+  technicianId?: number;
+  from?: string;
+  to?: string;
+}): Promise<WorkOrderRow[]> {
+  const where: Prisma.WorkOrderWhereInput = {};
+  if (filters.status) where.status = filters.status;
+  if (filters.contractId) where.contractId = filters.contractId;
+  if (filters.technicianId) where.technicianId = filters.technicianId;
+  if (filters.from || filters.to) {
+    where.scheduledDate = {
+      ...(filters.from ? { gte: filters.from } : {}),
+      ...(filters.to ? { lte: filters.to } : {}),
+    };
+  }
+  const rows = await db.workOrder.findMany({
+    where,
+    orderBy: { id: "desc" },
+    take: 200,
+    include: workOrderReadInclude,
+  });
+  return rows.map(workOrderReadRow);
+}
+
+/** Legacy detail uses the same shape as list, but filters by verified tenant and ID in SQL. */
+export async function loadWorkOrderDetail(companyId: number, id: number): Promise<WorkOrderRow | null> {
+  const row = await forCompany(companyId).workOrder.findFirst({ where: { id }, include: workOrderReadInclude });
+  return row ? workOrderReadRow(row) : null;
 }
 
 /** إنشاء أمر عمل — تحقق نقي + مرجعي (G8) ثم معاملة ترقيم + audit — بلا أي قيد (موديول تشغيلي) */
