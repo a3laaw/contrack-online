@@ -103,6 +103,34 @@ describe("v4 permission planner", () => {
     expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
     expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
+  test("Sales leaves shared quotations unresolved and distinguishes POS reads from side effects", () => {
+    const result = computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([{ code: "sales", status: "active" }]),
+      legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_sales", allowed: true }, { permKey: "screen_customers", allowed: true }]),
+      draft: { sales: "operator" }, moduleVersions: {},
+    });
+    const sales = result.modules[0];
+    expect(result.activation).toBe("blocked");
+    expect(sales.unresolvedSurfaces).toHaveLength(4);
+    expect(sales.delta.find(r => r.entity === "pos" && r.operation === "read")).toMatchObject({ key: "screen_sales", before: ["company"], outcome: "unresolved" });
+    expect(sales.delta.find(r => r.entity === "pos" && r.operation === "create")).toMatchObject({ key: "screen_sales", before: ["company"], outcome: "unresolved" });
+    expect(sales.delta.filter(r => r.entity === "salesQuotes").every(r => !r.key && r.before.length === 0 && r.outcome === "unresolved")).toBe(true);
+    expect(sales.delta.some(r => r.operation === "post" || r.operation === "print" || r.operation === "cancel")).toBe(false);
+  });
+  test("Consulting records and aggregates do not establish a login's assigned scope", () => {
+    const compare = (level: "reader" | "operator" | "manager") => computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([{ code: "consulting", status: "active" }]),
+      legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_consulting", allowed: true }]),
+      draft: { consulting: level }, moduleVersions: {},
+    });
+    const result = compare("reader");
+    expect(result.activation).toBe("blocked");
+    expect(result.modules[0].unresolvedSurfaces).toHaveLength(4);
+    expect(result.modules[0].delta.find(r => r.entity === "consultHours" && r.operation === "read")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(compare("operator").modules[0].delta.every(r => r.after.length === 0)).toBe(true);
+    expect(compare("manager").modules[0].delta.every(r => r.outcome === "unresolved")).toBe(true);
+    expect(result.modules[0].delta.some(r => r.operation === "approve" || r.operation === "export" || r.operation === "print")).toBe(false);
+  });
   test("Warehouse comparison leaves membership, transfer counterpart, costs and posting unresolved", () => {
     const compare = (level: "reader" | "operator" | "manager") => computePermissionsComparison({
       active: true, role: "secretary", states: moduleStates([{ code: "warehouses", status: "active" }]),

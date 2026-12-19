@@ -120,6 +120,16 @@ try {
   assert.equal(warehouse.modules[0].unresolvedSurfaces.length, 4);
   assert(warehouse.modules[0].delta.some(row => row.entity === 'stockDocs' && row.operation === 'read' && row.outcome === 'unresolved' && row.before[0] === 'company' && row.after.length === 0));
   assert(warehouse.modules[0].delta.every(row => row.after.length === 0));
+  await db.companyModule.createMany({ data: ['sales', 'consulting'].map(code => ({ companyId: companies[0].id, code, status: 'active' })) });
+  await db.userPermission.createMany({ data: ['screen_sales', 'screen_consulting'].map(permKey => ({ userId: reviewer.id, permKey, allowed: true })) });
+  const shared = (await expectStatus(call(`/api/permissions-v4/${reviewer.id}?group=sales:operator&group=consulting:reader`, 'GET', token), 200)).comparison;
+  const salesReview = shared.modules.find(m => m.code === 'sales');
+  const consultingReview = shared.modules.find(m => m.code === 'consulting');
+  assert.equal(shared.activation, 'blocked');
+  assert(salesReview.delta.some(row => row.entity === 'pos' && row.operation === 'create' && row.outcome === 'unresolved'));
+  assert(salesReview.delta.some(row => row.entity === 'salesQuotes' && !row.key && row.outcome === 'unresolved'));
+  assert(consultingReview.delta.some(row => row.entity === 'consultHours' && row.key === 'screen_consulting' && row.before[0] === 'company' && row.outcome === 'unresolved'));
+  assert(consultingReview.delta.every(row => row.after.length === 0));
   const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
   assert(maintenanceTypes.includes('صيانة دورية'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);
