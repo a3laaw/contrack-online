@@ -55,15 +55,18 @@ import type {
 } from "./contrack-types";
 import { ROLE_LABEL, errMessage } from "./contrack-types";
 import { UserEditPage } from "./UserEditPage";
+import { canOpenPermissionsPreview, type BundleModule } from "@/lib/permissions-v4-bundles";
+import { PermissionsComparison } from "./PermissionsComparison";
 import { contractingEnabledPerms } from "./nav-perms";
 import { CONTRACTING_PERM_KEYS } from "@/lib/permissions-catalog";
 
 interface UsersViewProps {
   user: User;
   onAuthError: () => void;
+  permissionsFilter?: BundleModule | null;
 }
 
-export function UsersView({ user, onAuthError }: UsersViewProps) {
+export function UsersView({ user, onAuthError, permissionsFilter }: UsersViewProps) {
   const { toast } = useToast();
   const qc = useQueryClient();
   // بند الدفعة 2 — شركة الأساس فقط تخفي مفاتيح المقاولات من العرض (بلا مساس بالصلاحيات الفعلية)
@@ -71,7 +74,7 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
   const manager = user.role === "admin" || user.role === "developer";
 
   const listQuery = useQuery<UsersResponse>({
-    queryKey: ["users"],
+    queryKey: ["users", user.companyId],
     queryFn: () => apiGet<UsersResponse>("/api/users"),
     enabled: manager,
   });
@@ -79,6 +82,8 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
   const [userPage, setUserPage] = React.useState<{ editing: UserListItem | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<UserListItem | null>(null);
   const [permsId, setPermsId] = React.useState<number | null>(null);
+  const [comparisonUserId, setComparisonUserId] = React.useState<number | null>(null);
+  const [dismissedShortcut, setDismissedShortcut] = React.useState(false);
 
   const fail = React.useCallback(
     (e: unknown, title: string) => {
@@ -123,16 +128,26 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
   }
 
   const items = listQuery.data?.users ?? [];
+  const initialTarget = items.find(item => item.active && item.role !== "admin" && item.role !== "developer") ?? items.find(item => item.id === user.id) ?? items[0];
+  const showPreview = process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW === "1" && canOpenPermissionsPreview(user);
+  const shortcut = dismissedShortcut ? undefined : permissionsFilter ?? undefined;
+  const target = comparisonUserId ?? (shortcut ? initialTarget?.id : undefined);
+  if (showPreview && target !== undefined) {
+    return <PermissionsComparison key={user.companyId} initial={target} initialModule={shortcut} companyId={user.companyId!} users={items} onBack={() => { setComparisonUserId(null); setDismissedShortcut(true); }} onAuthError={onAuthError} />;
+  }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-bold whitespace-nowrap">المستخدمون</h1>
         <span className="hidden xl:inline text-xs text-muted-foreground">إدارة الحسابات والأدوار والصلاحيات</span>
-        <Button className="ms-auto h-9 gap-1.5" onClick={openAdd}>
-          <Plus className="size-4" />
-          مستخدم جديد
-        </Button>
+        <div className="ms-auto flex flex-wrap gap-2">
+          {showPreview && <Button variant="outline" className="h-9" disabled={!initialTarget} onClick={() => setComparisonUserId(initialTarget?.id ?? null)}><ShieldCheck className="size-4" /> مراجعة الصلاحيات</Button>}
+          <Button className="h-9 gap-1.5" onClick={openAdd}>
+            <Plus className="size-4" />
+            مستخدم جديد
+          </Button>
+        </div>
       </div>
 
       {listQuery.isLoading ? (

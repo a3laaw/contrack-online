@@ -8,7 +8,8 @@
   "git": {
     "deploymentEnabled": {
       "fix/draft-invoice-safe-save": false,
-      "feat/core-service-invoice-boundary": false
+      "feat/core-service-invoice-boundary": false,
+      "permissions/v4": false
     }
   }
 }

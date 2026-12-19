@@ -3,6 +3,7 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { canOpenPermissionsPreview, permissionsModuleForNav, type BundleModule } from "@/lib/permissions-v4-bundles";
 
 import {
   AlertDialog,
@@ -75,6 +76,7 @@ import { CommentsView } from "./CommentsView";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsView } from "./SettingsView";
 import { UsersView } from "./UsersView";
+import { ModulePermissionsShortcut } from "./ModulePermissionsShortcut";
 import { DataManagementView } from "./DataManagementView";
 import { DevConsoleView } from "./DevConsoleView";
 
@@ -159,7 +161,8 @@ function AppRoot() {
   // جولة S1 — تنبيه الخروج بتغيير غير محفوظ في الإعدادات: الصفحة ترفع حالة الاتساخ
   // (onDirtyChange) وحارس selectChild يوقف مغادرة الإعدادات لنافذة تأكيد قبل التبديل
   const [settingsDirty, setSettingsDirty] = React.useState(false);
-  const [pendingNavChild, setPendingNavChild] = React.useState<NavChild | null>(null);
+  const [pendingNavChild, setPendingNavChild] = React.useState<{ child: NavChild; permissionsFilter?: BundleModule } | null>(null);
+  const [permissionsFilter, setPermissionsFilter] = React.useState<BundleModule | null>(null);
   const settingsDirtyRef = React.useRef(false);
   React.useEffect(() => {
     settingsDirtyRef.current = settingsDirty;
@@ -254,7 +257,8 @@ function AppRoot() {
 
   // تطبيق التنقل — الجزء المشترك بين selectChild ونافذة تأكيد الخروج بتغييرات غير محفوظة (S1)
   const applyChildNavigation = React.useCallback(
-    (child: NavChild) => {
+    (child: NavChild, filter?: BundleModule) => {
+      setPermissionsFilter(child.view === "users" ? filter ?? null : null);
       if (child.view === "vouchers" && child.mode) setVouchersMode(child.mode);
       if (child.view === "settings" && child.section) setSettingsSection(child.section);
       if (child.view === "data-mgmt" && child.section) setDmSection(child.section);
@@ -278,16 +282,16 @@ function AppRoot() {
   // بند شل بلا صلاحية لا يُفتح ويظهر توست المكتبي الحرفي — والميزات لا تمنع الفتح (تخفي الزر فقط)
   // جولة S1 — الخروج من الإعدادات بتغييرات غير محفوظة يوقف لنافذة تأكيد قبل التبديل
   const selectChild = React.useCallback(
-    (child: NavChild) => {
+    (child: NavChild, filter?: BundleModule) => {
       if (!isChildVisible(child, { isAdmin: manager, isDeveloper, flagOn: () => true, permOn })) {
         toast({ title: NAVIGATE_DENIED_MSG });
         return;
       }
       if (viewRef.current === "settings" && child.view !== "settings" && settingsDirtyRef.current) {
-        setPendingNavChild(child);
+        setPendingNavChild({ child, permissionsFilter: filter });
         return;
       }
-      applyChildNavigation(child);
+      applyChildNavigation(child, filter);
     },
     [manager, isDeveloper, permOn, toast, applyChildNavigation]
   );
@@ -304,7 +308,10 @@ function AppRoot() {
     setDmSection("backup");
     setView("data-mgmt");
   }, []);
-  const openUsersFromSettings = React.useCallback(() => setView("users"), []);
+  const openUsersFromSettings = React.useCallback(() => {
+    setPermissionsFilter(null);
+    setView("users");
+  }, []);
   // جولة R1 — نتيجة البحث الموحد لمربع منتقل: فتح قسم الإعدادات داخل الوحدة
   // المالكة (معرف المجال) مع المربع نفسه يُفتح ويُمرَّر إليه بعد الرسم
   const openModuleSettingsFromSearch = React.useCallback((domainId: SettingsDomainId, focusBoxKey?: string) => {
@@ -557,6 +564,11 @@ function AppRoot() {
     );
   }
 
+  const navModuleId = NAV_MODULES.find(item => item.children.some(child => child.id === activeNav))?.id;
+  const shortcutModule = permissionsModuleForNav(navModuleId ?? (view === "contract" ? "qc" : view === "customer-file" ? "clients" : undefined));
+  const usersNavChild = NAV_MODULES.find(item => item.id === "settings")?.children.find(child => child.id === "users");
+  const showPermissionShortcut = process.env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW === "1" && canOpenPermissionsPreview(user);
+
   return (
     <AppShell
       user={user}
@@ -571,6 +583,7 @@ function AppRoot() {
       onOpenDevConsole={user.role === "developer" ? returnToDevConsole : undefined}
       onReturnToDevConsole={returnToDevConsole}
     >
+      {showPermissionShortcut && shortcutModule && usersNavChild && <ModulePermissionsShortcut code={shortcutModule} onOpen={code => selectChild(usersNavChild, code)} />}
       {view === "dashboard" && (
         <DashboardView user={user} onAuthError={onAuthError} perms={perms} onQuickAction={handleDashboardQuickAction} onOpenContract={openContract} onOpenCustomerFile={openCustomerFile} onOpenTasks={() => navigate("tasks")} />
       )}
@@ -764,7 +777,7 @@ function AppRoot() {
           onConsumeFocusBox={consumeSettingsFocusBox}
         />
       )}
-      {view === "users" && <UsersView user={user} onAuthError={onAuthError} />}
+      {view === "users" && <UsersView user={user} onAuthError={onAuthError} permissionsFilter={permissionsFilter} />}
       {view === "data-mgmt" && (
         <DataManagementView user={user} onAuthError={onAuthError} initialSection={dmSection} />
       )}
@@ -791,7 +804,7 @@ function AppRoot() {
                   setSettingsDirty(false);
                   settingsDirtyRef.current = false;
                   setPendingNavChild(null);
-                  applyChildNavigation(pendingNavChild);
+                  applyChildNavigation(pendingNavChild.child, pendingNavChild.permissionsFilter);
                 }
               }}
             >
