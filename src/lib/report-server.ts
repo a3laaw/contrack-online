@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { buildReversalLabels } from "@/lib/reversal-server";
 import { resolveDefaultAccountCode } from "@/lib/default-accounts-server";
 import { INV_STATE_APPROVED } from "@/lib/invoice-state-core";
-import { cancelledVariantsMutable } from "@/lib/status-constants";
+import { cancelledVariantsMutable, isCancelledStatus } from "@/lib/status-constants";
 import { formatKWD as fmt3 } from "@/lib/format";
 import {
   EPS,
@@ -34,6 +34,7 @@ import { accruedCostByContract, invoicedByContract, laborCostByContract, unlinke
 import { classifyStageExecution } from "@/lib/followup-alerts";
 import {
   closeSubcontractorStatement,
+  reconcileSubcontractorRetention,
   subcontractorRetentionDisplay,
   subcontractorRetentionWhere,
   type SubcontractorRetentionDisplay,
@@ -650,6 +651,8 @@ export interface SubcontractorStatementResult {
   dateFrom: string;
   dateTo: string;
   asOf: string;
+  retentionNeedsReconciliation: boolean;
+  undatedMovementCount: number;
 }
 
 /** كشف مقاول الباطن (statement_service.build_subcontractor_statement — A.3) */
@@ -663,10 +666,10 @@ export async function buildSubcontractorStatement(
   });
   if (!sub) return null;
 
-  const [subContracts, pays] = await Promise.all([
+  const [subContracts, pays, retentionGroups] = await Promise.all([
     db.subContract.findMany({
-      where: { subcontractorId: subId, status: { not: "ملغى" } },
-      select: { id: true, amount: true, startDate: true, description: true, contract: { select: { contractNumber: true, contractDate: true } } },
+      where: { subcontractorId: subId },
+      select: { id: true, status: true, amount: true, startDate: true, description: true, contract: { select: { contractNumber: true, contractDate: true } } },
       orderBy: [{ startDate: "asc" }, { id: "asc" }],
     }),
     db.voucher.findMany({
@@ -674,11 +677,23 @@ export async function buildSubcontractorStatement(
       select: { voucherNumber: true, vdate: true, amount: true, description: true },
       orderBy: [{ vdate: "asc" }, { id: "asc" }],
     }),
+    db.journalLine.groupBy({
+      by: ["subContractId"],
+      where: subcontractorRetentionWhere(sub.companyId, asOf),
+      _sum: { debit: true, credit: true },
+    }),
   ]);
 
+  const activeIds = new Set<number>();
+  const cancelledIds = new Set<number>();
   const moves: StatementRow[] = [];
   // مدين: كل عقود باطنه بغير الملغى
   for (const sc of subContracts) {
+    if (isCancelledStatus(sc.status)) {
+      cancelledIds.add(sc.id);
+      continue;
+    }
+    activeIds.add(sc.id);
     moves.push({
       date: sc.startDate || sc.contract.contractDate || "",
       ref: `SB-${sc.id}`,
@@ -696,27 +711,38 @@ export async function buildSubcontractorStatement(
   }
   moves.sort(byDateRef);
 
-  const { rows, totals } = closeSubcontractorStatement(moves, from, asOf);
+  const { rows, totals, undatedMovementCount } = closeSubcontractorStatement(moves, from, asOf);
 
-  // Only posted, dimensioned liability lines are attributable to this statement.
-  // Posted reversals offset the original; unallocated lines cannot be assigned
-  // to a subcontractor. Historical cutoffs use the current cancellation state
-  // of subcontracts/vouchers, as the existing statement does.
-  const retention = subContracts.length ? await db.journalLine.aggregate({
-    where: subcontractorRetentionWhere(sub.companyId, subContracts.map((sc) => sc.id), asOf),
-    _sum: { debit: true, credit: true },
-  }) : null;
+  // Subcontract cancellation updates status, but only certificate cancellation
+  // posts the reversal. An unreversed cancelled contract must not silently
+  // lower retention. A deleted or missing dimension cannot be attributed, so
+  // flag it generically within the company without exposing other balances.
+  const otherIds = retentionGroups.flatMap(({ subContractId: id }) =>
+    id === null || activeIds.has(id) || cancelledIds.has(id) ? [] : [id]);
+  const otherContracts = otherIds.length ? await db.subContract.findMany({
+    where: { id: { in: otherIds } }, select: { id: true },
+  }) : [];
+  const retention = reconcileSubcontractorRetention(
+    retentionGroups.map(({ subContractId, _sum }) => ({
+      subContractId, debit: Number(_sum.debit ?? 0), credit: Number(_sum.credit ?? 0),
+    })),
+    activeIds, cancelledIds, new Set(otherContracts.map(({ id }) => id)),
+  );
+  const display = subcontractorRetentionDisplay(totals.remaining, retention.credit, retention.debit);
 
   return {
     subcontractor: { id: sub.id, subCode: sub.subCode, name: sub.name, phone: sub.phone },
     rows,
     totals: {
       ...totals,
-      ...subcontractorRetentionDisplay(totals.remaining, Number(retention?._sum.credit ?? 0), Number(retention?._sum.debit ?? 0)),
+      currentRetention: retention.needsReconciliation ? null : display.currentRetention,
+      netAfterRetention: retention.needsReconciliation || undatedMovementCount > 0 ? null : display.netAfterRetention,
     },
     dateFrom: from,
     dateTo: to,
     asOf,
+    retentionNeedsReconciliation: retention.needsReconciliation,
+    undatedMovementCount,
   };
 }
 

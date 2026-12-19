@@ -39,6 +39,13 @@ try {
   const afterToday = await request("from=2026-12-21");
   assert.equal(afterToday.status, 400);
   assert.deepEqual(await afterToday.json(), { error: "تاريخ بداية الفترة يجب ألا يتجاوز اليوم عند عدم تحديد تاريخ النهاية." });
+  const malformed = await request("from=2026-2-01&to=2026-12-20");
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: "تاريخ بداية الفترة غير صالح. استخدم تاريخًا صحيحًا بصيغة YYYY-MM-DD." });
+
+  const impossible = await request("to=2026-02-31");
+  assert.equal(impossible.status, 400);
+  assert.deepEqual(await impossible.json(), { error: "تاريخ نهاية الفترة غير صالح. استخدم تاريخًا صحيحًا بصيغة YYYY-MM-DD." });
   assert.deepEqual(calls, []);
 
   const sameDay = await request("from=2026-12-20&to=2026-12-20");

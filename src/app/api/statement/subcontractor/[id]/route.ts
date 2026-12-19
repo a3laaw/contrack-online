@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
-import { authGuard, jsonError, ok, parseDay } from "@/lib/api-utils";
+import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { contractingOperationGuard } from "@/lib/contracting-operation-server";
 import { buildSubcontractorStatement } from "@/lib/report-server";
 import { kwTodayStr } from "@/lib/format";
+import { isSubcontractorStatementDay } from "@/lib/subcontractor-statement-core";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -17,8 +18,14 @@ export async function GET(req: NextRequest, { params }: P) {
   if (!Number.isFinite(id) || id <= 0) return jsonError("معرف المقاول غير صالح");
 
   const sp = req.nextUrl.searchParams;
-  const from = parseDay(sp.get("from"));
-  const to = parseDay(sp.get("to"));
+  const from = sp.get("from") ?? "";
+  const to = sp.get("to") ?? "";
+  if (from !== "" && !isSubcontractorStatementDay(from)) {
+    return jsonError("تاريخ بداية الفترة غير صالح. استخدم تاريخًا صحيحًا بصيغة YYYY-MM-DD.");
+  }
+  if (to !== "" && !isSubcontractorStatementDay(to)) {
+    return jsonError("تاريخ نهاية الفترة غير صالح. استخدم تاريخًا صحيحًا بصيغة YYYY-MM-DD.");
+  }
   const asOf = to || kwTodayStr();
   if (from && from > asOf) {
     return jsonError(to

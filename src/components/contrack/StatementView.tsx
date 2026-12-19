@@ -540,12 +540,12 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               )}
               <FinCards
                 cards={[
-                  { label: "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
-                  { label: "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
+                  { label: subData.dateFrom ? "استحقاق الفترة (المدين)" : "إجمالي الاستحقاق (المدين)", value: subData.totals.debit, icon: Wallet },
+                  { label: subData.dateFrom ? "المدفوع خلال الفترة (الدائن)" : "المدفوع (الدائن)", value: subData.totals.credit, icon: HandCoins },
                   { label: "المتبقي للمقاول (قبل خصم المحتجز)", value: subData.totals.remaining, icon: Banknote },
                   {
                     label: "رصيد المحتجز حتى", asOf: subData.asOf, value: subData.totals.currentRetention, icon: LockKeyhole,
-                    tone: subData.totals.currentRetention < 0 ? "text-status-danger" : undefined,
+                    tone: (subData.totals.currentRetention ?? 0) < 0 ? "text-status-danger" : undefined,
                   },
                   {
                     label: "صافي رصيد الكشف بعد الاحتجاز حتى", asOf: subData.asOf,
@@ -555,7 +555,17 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               />
               <p className="text-xs text-muted-foreground">للعرض فقط، وليس إذنًا بالدفع</p>
               <p className="text-xs text-muted-foreground">الكشوفات التاريخية تستخدم حالة الإلغاء الحالية لعقود الباطن والسندات، وليست لقطة ثابتة.</p>
-              {subData.totals.netAfterRetention === null && (
+              {subData.retentionNeedsReconciliation && (
+                <p role="alert" className="text-sm font-medium text-status-danger">
+                  توجد قيود محتجزات لعقود ملغاة أو بلا ربط صالح. يلزم تسويتها قبل عرض رصيد المحتجز والصافي.
+                </p>
+              )}
+              {subData.undatedMovementCount > 0 && (
+                <p role="alert" className="text-sm font-medium text-status-danger">
+                  استُبعدت حركات بلا تاريخ صالح. يلزم مراجعة تواريخها قبل عرض الصافي.
+                </p>
+              )}
+              {(subData.totals.currentRetention ?? 0) < 0 && (
                 <p role="alert" className="text-sm font-medium text-status-danger">
                   رصيد المحتجز مدين. يلزم تسويته محاسبيًا قبل عرض الصافي.
                 </p>
