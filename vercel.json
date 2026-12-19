@@ -9,7 +9,8 @@
     "deploymentEnabled": {
       "fix/draft-invoice-safe-save": false,
       "feat/core-service-invoice-boundary": false,
-      "permissions/v4": false
+      "permissions/v4": false,
+      "build-check/df36c33": false
     }
   }
 }
