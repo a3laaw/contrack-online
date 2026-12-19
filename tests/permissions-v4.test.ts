@@ -103,6 +103,23 @@ describe("v4 permission planner", () => {
     expect(make("none").modules[0].delta.find(row => row.entity === "maintenanceContracts" && row.operation === "read")?.outcome).toBe("unresolved");
     expect(make("manager", false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_maintenance");
   });
+  test("HR comparison reports coarse legacy gates without equating reports, payroll authority or shared custody", () => {
+    const compare = (allowed: boolean) => computePermissionsComparison({
+      active: true, role: "secretary", states: moduleStates([{ code: "hr", status: "active" }]),
+      legacy: legacyConfiguredGrants("secretary", [{ permKey: "screen_hr", allowed }, { permKey: "screen_custody", allowed: true }]),
+      draft: { hr: "operator" }, moduleVersions: {},
+    });
+    const response = compare(true);
+    const hr = response.modules[0];
+    expect(response.activation).toBe("blocked");
+    expect(hr.unresolvedSurfaces).toHaveLength(5);
+    expect(hr.delta.find(row => row.entity === "employees" && row.operation === "read")).toMatchObject({ key: "screen_hr", outcome: "unresolved", before: ["company"], detail: expect.stringContaining("/api/hr/team") });
+    expect(hr.delta.find(row => row.entity === "leaves" && row.operation === "approve")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(hr.delta.find(row => row.entity === "payroll" && row.operation === "read")).toMatchObject({ before: ["company"], after: [], outcome: "unresolved" });
+    expect(hr.delta.some(row => row.entity === "payroll" && (row.operation === "approve" || row.operation === "post" || row.operation === "export"))).toBe(false);
+    expect(hr.delta.some(row => row.key === "screen_custody")).toBe(false);
+    expect(compare(false).modules[0].explicitlyDenied.map(row => row.key)).toContain("screen_hr");
+  });
   test("local pilot rejects external, production, and development non-pilot databases", () => {
     const valid = { NODE_ENV: "development", NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW: "1", PERMISSIONS_V4_LOCAL_ROLE_PILOT: "1", DATABASE_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot", DIRECT_URL: "postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot" };
     expect(rolePilotEnvironment(valid)).toBe(true);

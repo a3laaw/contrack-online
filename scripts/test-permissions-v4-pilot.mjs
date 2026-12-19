@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { PrismaClient } from '@prisma/client';
 
 /* Run only against Next dev and the disposable local database documented in the rollout notes. */
@@ -80,6 +81,14 @@ try {
   assert.equal(maintenance.unresolvedSurfaces.length, 4);
   assert(maintenance.delta.some(row => row.entity === 'preventivePlans' && row.operation === 'read' && row.outcome === 'unresolved'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id } }), maintenanceSeedCount);
+  await db.companyModule.create({ data: { companyId: companies[0].id, code: 'hr', status: 'active' } });
+  await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_hr', allowed: true } });
+  const hrFixtureState = { rows: await db.employee.count({ where: { companyId: companies[0].id } }), batches: await db.payrollBatch.count({ where: { companyId: companies[0].id } }) };
+  const hrView = (await expectStatus(call(`/api/permissions-v4/${reviewer.id}?group=hr:operator`, 'GET', token), 200)).comparison;
+  assert.equal(hrView.activation, 'blocked');
+  assert.equal(hrView.modules[0].unresolvedSurfaces.length, 5);
+  assert(hrView.modules[0].delta.some(row => row.entity === 'payroll' && row.operation === 'read' && row.outcome === 'unresolved' && row.after.length === 0));
+  assert.deepEqual({ rows: await db.employee.count({ where: { companyId: companies[0].id } }), batches: await db.payrollBatch.count({ where: { companyId: companies[0].id } }) }, hrFixtureState);
   const maintenanceTypes = (await expectStatus(call('/api/maintenance/contracts', 'GET', token), 200)).typeNames;
   assert(maintenanceTypes.includes('صيانة دورية'));
   assert.equal(await db.contractType.count({ where: { companyId: companies[0].id, name: 'صيانة دورية', isMaintenance: true } }), 1);
@@ -90,17 +99,18 @@ try {
   const localContract = await maintenanceContract(companies[0].id);
   const outsideContract = await maintenanceContract(companies[1].id);
   const archiveFixture = async (companyId, customerId, label) => {
+    const same = label === 'own';
     const contract = await db.contract.create({ data: { companyId, customerId, contractNumber: `V4-A-${key}-${label}`, contractType: 'Fixture contracting', amount: 100 } });
-    const payment = await db.paymentPlanItem.create({ data: { companyId, contractId: contract.id, title: `Archive payment fixture ${label}`, dueDate: '2027-01-10', amount: 18.125 } });
-    const claim = await db.claim.create({ data: { companyId, contractId: contract.id, custLineId: payment.id, claimNumber: `V4-A-${key}`, title: `Archive claim fixture ${label}`, direction: 'out', amount: 17.125 } });
-    const item = await db.boqItem.create({ data: { companyId, contractId: contract.id, description: `Archive BOQ fixture ${label}`, qty: 2, unit: 'm', unitPrice: 7, amount: 14 } });
+    const payment = await db.paymentPlanItem.create({ data: { companyId, contractId: contract.id, title: `Archive payment fixture ${label}, tranche A`, dueDate: '', amount: same ? 18.125 : 29.875 } });
+    const claim = await db.claim.create({ data: { companyId, contractId: contract.id, custLineId: payment.id, claimNumber: `V4-A-${key}`, title: `Archive claim fixture ${label}`, direction: 'out', amount: same ? 17.125 : 28.25 } });
+    const item = await db.boqItem.create({ data: { companyId, contractId: contract.id, description: `Archive BOQ fixture ${label}, line A`, qty: 2, unit: 'm', unitPrice: same ? 7 : 5, amount: same ? 14 : 10 } });
     const subcontractor = await db.subcontractor.create({ data: { companyId, subCode: `V4-S-${key}`, name: `Archive trade fixture ${label}` } });
-    const subContract = await db.subContract.create({ data: { companyId, subcontractorId: subcontractor.id, contractId: contract.id, amount: 9.375 } });
-    const subPayment = await db.subPaymentPlanItem.create({ data: { companyId, subContractId: subContract.id, title: `Archive trade payment ${label}`, dueDate: '2027-01-11', amount: 9.375 } });
-    await db.subContractItem.create({ data: { companyId, subContractId: subContract.id, boqItemId: item.id, qty: 2, unitPrice: 1.5, amount: 3 } });
+    const subContract = await db.subContract.create({ data: { companyId, subcontractorId: subcontractor.id, contractId: contract.id, amount: same ? 9.375 : 7.625 } });
+    const subPayment = await db.subPaymentPlanItem.create({ data: { companyId, subContractId: subContract.id, title: `Archive trade payment ${label}`, dueDate: '', amount: same ? 9.375 : 7.625 } });
+    await db.subContractItem.create({ data: { companyId, subContractId: subContract.id, boqItemId: item.id, qty: 2, unitPrice: same ? 1.5 : 2.0625, amount: same ? 3 : 4.125 } });
     await db.voucher.createMany({ data: [
-      { companyId, contractId: contract.id, voucherNumber: `V4-R-${key}`, vtype: 'receipt', vdate: '2026-12-01', amount: 4.125 },
-      { companyId, subContractId: subContract.id, voucherNumber: `V4-P-${key}`, vtype: 'payment', vdate: '2026-12-02', amount: 2.25 },
+      { companyId, contractId: contract.id, voucherNumber: `V4-R-${key}`, vtype: 'receipt', vdate: '2026-12-01', amount: same ? 4.125 : 5.375 },
+      { companyId, subContractId: subContract.id, voucherNumber: `V4-P-${key}`, vtype: 'payment', vdate: '2026-12-02', amount: same ? 2.25 : 1.125 },
     ] });
     return { contract, payment, claim, item, subcontractor, subContract, subPayment };
   };
@@ -132,7 +142,9 @@ try {
   assert.match(csv.headers.get('content-disposition'), /^attachment;/);
   assert.equal(csv.headers.get('cache-control'), 'no-store');
   const csvText = await csv.text();
-  const csvRows = csvText.replace(/^\uFEFF/, '').split('\n').filter(Boolean).map(line => line.split(','));
+  const { default: ExcelJS } = await import('exceljs');
+  const csvSheet = await new ExcelJS.Workbook().csv.read(Readable.from([csvText]), { map: value => value, parserOptions: { ignoreEmpty: true } });
+  const csvRows = csvSheet.getSheetValues().filter(Array.isArray).map(row => row.slice(1));
   const planHeads = ['العنوان', 'الاستحقاق', 'المبلغ', 'المغطى', 'المتبقي', 'الحالة'];
   const boqHeads = ['الوصف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'];
   const clientLine = [archive.payment.title, archive.payment.dueDate, '18.125 د.ك', '4.125 د.ك', '14.000 د.ك'];
@@ -143,11 +155,11 @@ try {
   assert.equal(csvRows.length, 12);
   assert.deepEqual(csvRows[0], [`دفعاتنا على العميل — ${archive.contract.contractNumber}`]);
   assert.deepEqual(csvRows[1], planHeads);
-  assert.deepEqual(csvRows[2].slice(0, 5), clientLine);
+  assert.deepEqual(csvRows[2], [...clientLine, 'جزئي']);
   assert.deepEqual(csvRows[3], clientCsvTotal);
   assert.deepEqual(csvRows[4], [`${subTitle} · بنود: 1 · قيمة العقد 9.375 د.ك · نشط`]);
   assert.deepEqual(csvRows[5], planHeads);
-  assert.deepEqual(csvRows[6].slice(0, 5), subLine);
+  assert.deepEqual(csvRows[6], [...subLine, 'جزئي']);
   assert.deepEqual(csvRows[7], subCsvTotal);
   assert.deepEqual(csvRows[8], [`بنود ${subTitle}`]);
   assert.deepEqual(csvRows[9], boqHeads);
@@ -159,17 +171,19 @@ try {
   assert.equal(xlsx.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   assert.match(xlsx.headers.get('content-disposition'), /^attachment;/);
   assert.equal(xlsx.headers.get('cache-control'), 'no-store');
-  const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(await xlsx.arrayBuffer()));
-  const rowsOf = (sheet, count) => Array.from({ length: sheet.rowCount }, (_, i) =>
-    Array.from({ length: count }, (_, j) => sheet.getRow(i + 1).getCell(j + 1).value ?? ''));
+  const rowsOf = (sheet, count) => {
+    assert.equal(sheet.columnCount, count);
+    return Array.from({ length: sheet.rowCount }, (_, i) =>
+      Array.from({ length: count }, (_, j) => sheet.getRow(i + 1).getCell(j + 1).value ?? ''));
+  };
   const [clientSheet, subSheet, boqSheet, totalsSheet] = workbook.worksheets;
   assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), [
     `دفعات العميل ${archive.contract.contractNumber}`.slice(0, 28), `دفعات ${subTitle}`.slice(0, 28), `بنود ${subTitle}`.slice(0, 28), 'الإجماليات',
   ]);
-  assert.deepEqual(rowsOf(clientSheet, 6), [planHeads, [...clientLine, csvRows[2][5]], ['الإجمالي', '', 18.125, 4.125, 14, '']]);
-  assert.deepEqual(rowsOf(subSheet, 6), [planHeads, [...subLine, csvRows[6][5]], ['الإجمالي', '', 9.375, 2.25, 7.125, '']]);
+  assert.deepEqual(rowsOf(clientSheet, 6), [planHeads, [...clientLine, 'جزئي'], ['الإجمالي', '', 18.125, 4.125, 14, '']]);
+  assert.deepEqual(rowsOf(subSheet, 6), [planHeads, [...subLine, 'جزئي'], ['الإجمالي', '', 9.375, 2.25, 7.125, '']]);
   assert.deepEqual(rowsOf(boqSheet, 5), [boqHeads, [archive.item.description, 2, 'm', 1.5, 3]]);
   assert.deepEqual(rowsOf(totalsSheet, 4), [
     ['البيان', 'المبلغ', 'المغطى', 'المتبقي'], ['دفعاتنا على العميل', 18.125, 4.125, 14],
