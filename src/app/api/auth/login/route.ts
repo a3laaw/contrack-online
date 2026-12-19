@@ -24,6 +24,7 @@ import { seedCompanyModules } from "@/lib/modules-server";
 import { MODULE_CATALOG } from "@/lib/modules-catalog";
 import { ensurePostingRules } from "@/lib/posting-rules-server";
 import { canonicalUsername } from "@/lib/identity";
+import { CRM_PILOT_ROLE, crmPilotEnvironment } from "@/lib/permissions-v4-pilot-config";
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { username?: string; password?: string };
@@ -109,6 +110,7 @@ export async function POST(req: NextRequest) {
   }
 
   await clearAttempts(key);
+  if (user.role === CRM_PILOT_ROLE && !crmPilotEnvironment(process.env)) return jsonError("حساب التجربة المحلية غير متاح", 403);
 
   // (إصلاح عطل M7) بوابة انتهاء الاشتراك: شركة منتهية/مجمّدة/ملغاة لا تدخل —
   // رسالة عربية واضحة وكود 402، والمطور (بلا شركة) و«none» غير متأثرين.

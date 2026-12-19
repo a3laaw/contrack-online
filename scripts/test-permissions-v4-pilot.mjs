@@ -42,10 +42,10 @@ try {
   await expectStatus(call(pilot, 'POST', token, { name: 'Unaudited archive writer', grants: [{ entity: 'contracts', operation: 'update', scope: 'company' }] }), 400);
   const prv = await preview(role);
   assert.deepEqual(prv.affectedUsers, []);
-  await expectStatus(save({ ...role, name: 'Different payload' }, prv), 409);
+  assert.equal((await expectStatus(save({ ...role, name: 'Different payload' }, prv), 409)).code, 'PREVIEW_CONTEXT_CHANGED');
   await expectStatus(save(role, prv, otherToken), 409);
   await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'contracting' } }, data: { notes: 'different source revision' } });
-  await expectStatus(save(role, prv), 409);
+  assert.equal((await expectStatus(save(role, prv), 409)).code, 'PREVIEW_CONTEXT_CHANGED');
   const saved = await expectStatus(save(role, await preview(role)), 200);
   const roleId = saved.role.id;
   assert.equal(saved.role.revision, 1);
@@ -59,7 +59,7 @@ try {
   const audit = await db.permissionPilotVersion.findMany({ where: { companyId: companies[0].id, roleId }, orderBy: { revision: 'asc' } });
   assert.deepEqual(audit.map(entry => entry.revision), [1, 2]);
   // A stale form must fail even if it wants its very first preview after the other edit.
-  await expectStatus(call(pilot, 'POST', token, { ...role, roleId, expectedRevision: 1, name: 'Unreviewed stale draft' }), 409);
+  assert.equal((await expectStatus(call(pilot, 'POST', token, { ...role, roleId, expectedRevision: 1, name: 'Unreviewed stale draft' }), 409)).code, 'ROLE_REVISION_CHANGED');
   assert(audit.every(entry => entry.actorId === admin.id));
   assert.equal(await db.userPermission.count({ where: { user: { companyId: companies[0].id } } }), 0);
   const comparisonURL = `/api/permissions-v4/${reviewer.id}?group=crm:reader&group=contracting:reader`;
@@ -76,16 +76,20 @@ try {
   assert.deepEqual(demotions.map(x => x.status).sort(), [200, 409]);
   assert.equal(await db.user.count({ where: { companyId: companies[2].id, role: 'admin', active: true } }), 1);
   if (process.env.PERMISSIONS_V4_LOCAL_CRM_PILOT === '1') {
+    const participant = await create('pilot_crm_participant', 'crm_read_pilot_local', 0);
+    let pilotToken = await login(participant);
+    await expectStatus(call('/api/opportunities', 'GET', pilotToken), 403);
+    await expectStatus(call(`/api/users/${participant.id}`, 'PATCH', token, { role: 'secretary' }), 404);
     const version = await db.permissionPilotRole.findUniqueOrThrow({ where: { companyId_id: { companyId: companies[0].id, id: roleId } } });
-    await db.permissionPilotCrmAccount.create({ data: { userId: reviewer.id, companyId: companies[0].id, roleId, revision: version.revision } });
+    await db.permissionPilotCrmAccount.create({ data: { userId: participant.id, companyId: companies[0].id, roleId, revision: version.revision } });
     const [own, peer, foreign] = await Promise.all([
-      db.opportunity.create({ data: { companyId: companies[0].id, createdBy: reviewer.id, opportunityNumber: 'V4-OWN', name: 'Own CRM opportunity', expectedAmount: 123, notes: 'Private note fixture' } }),
+      db.opportunity.create({ data: { companyId: companies[0].id, createdBy: participant.id, opportunityNumber: 'V4-OWN', name: 'Own CRM opportunity', expectedAmount: 123, notes: 'Private note fixture' } }),
       db.opportunity.create({ data: { companyId: companies[0].id, createdBy: admin.id, opportunityNumber: 'V4-PEER', name: 'Peer CRM opportunity', expectedAmount: 456 } }),
-      db.opportunity.create({ data: { companyId: companies[1].id, createdBy: reviewer.id, opportunityNumber: 'V4-FOREIGN', name: 'Foreign CRM opportunity', expectedAmount: 789 } }),
+      db.opportunity.create({ data: { companyId: companies[1].id, createdBy: participant.id, opportunityNumber: 'V4-FOREIGN', name: 'Foreign CRM opportunity', expectedAmount: 789 } }),
     ]);
     const listPath = '/api/opportunities';
-    await expectStatus(call('/api/auth/me', 'GET', reviewerToken), 200);
-    const listResponse = await call(listPath, 'GET', reviewerToken);
+    await expectStatus(call('/api/auth/me', 'GET', pilotToken), 200);
+    const listResponse = await call(listPath, 'GET', pilotToken);
     assert.equal(listResponse.headers.get('cache-control'), 'private, no-store');
     const list = await expectStatus(listResponse, 200);
     assert.deepEqual(list.opportunities.map(row => row.id), [own.id]);
@@ -94,28 +98,41 @@ try {
     assert.equal(Object.hasOwn(list.opportunities[0], 'quotation'), false);
     assert.equal(Object.hasOwn(list.opportunities[0], 'notes'), false);
     assert.equal(Object.hasOwn(list.opportunities[0], 'lostReason'), false);
-    assert.deepEqual((await expectStatus(call(`${listPath}?q=Private`, 'GET', reviewerToken), 200)).opportunities, []);
-    assert.deepEqual((await expectStatus(call(`${listPath}?q=Peer`, 'GET', reviewerToken), 200)).opportunities, []);
-    assert.deepEqual((await expectStatus(call(`${listPath}?q=Foreign`, 'GET', reviewerToken), 200)).opportunities, []);
-    for (const [path, method] of [[`${listPath}/summary`, 'GET'], [`${listPath}/${peer.id}`, 'GET'], [`${listPath}/${foreign.id}`, 'GET'], [`${listPath}/${own.id}/quotation`, 'POST'], [listPath, 'POST'], [`${listPath}/${own.id}`, 'PATCH'], ['/api/reports/leads', 'GET'], ['/api/reports/export', 'POST']]) {
-      await expectStatus(call(path, method, reviewerToken, method === 'GET' ? undefined : path === '/api/reports/export' ? { report: 'leads' } : { name: 'Dummy change' }), 403);
+    assert.deepEqual((await expectStatus(call(`${listPath}?q=Private`, 'GET', pilotToken), 200)).opportunities, []);
+    assert.deepEqual((await expectStatus(call(`${listPath}?q=Peer`, 'GET', pilotToken), 200)).opportunities, []);
+    assert.deepEqual((await expectStatus(call(`${listPath}?q=Foreign`, 'GET', pilotToken), 200)).opportunities, []);
+    for (const [path, method] of [[`${listPath}/summary`, 'GET'], [`${listPath}/${peer.id}`, 'GET'], [`${listPath}/${foreign.id}`, 'GET'], [`${listPath}/${own.id}/quotation`, 'POST'], [listPath, 'POST'], [`${listPath}/${own.id}`, 'PATCH'], ['/api/reports/leads', 'GET'], ['/api/reports/export', 'POST'], ['/api/quotes', 'GET'], ['/api/quotes', 'POST'], ['/api/search?q=Own', 'GET'], ['/api/backup', 'GET']]) {
+      await expectStatus(call(path, method, pilotToken, method === 'GET' ? undefined : path === '/api/reports/export' ? { report: 'leads' } : { name: 'Dummy change' }), 403);
     }
     const fieldRole = { name: 'Local coordinator with amount', grants: [...role.grants, { ...role.grants[0], field: 'expectedAmount' }] };
     const savedFieldRole = (await expectStatus(save(fieldRole, await preview(fieldRole)), 200)).role;
-    await db.permissionPilotCrmAccount.update({ where: { companyId_userId: { companyId: companies[0].id, userId: reviewer.id } }, data: { roleId: savedFieldRole.id, revision: 1 } });
-    const fieldList = await expectStatus(call(listPath, 'GET', reviewerToken), 200);
+    await db.permissionPilotCrmAccount.update({ where: { companyId_userId: { companyId: companies[0].id, userId: participant.id } }, data: { roleId: savedFieldRole.id, revision: 1 } });
+    const fieldList = await expectStatus(call(listPath, 'GET', pilotToken), 200);
     assert.deepEqual(fieldList.opportunities.map(row => row.id), [own.id]);
     assert.equal(Number(fieldList.opportunities[0].expectedAmount), 123);
     await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'crm' } }, data: { status: 'disabled' } });
-    await expectStatus(call(listPath, 'GET', reviewerToken), 403);
+    await expectStatus(call(listPath, 'GET', pilotToken), 403);
     await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'crm' } }, data: { status: 'active' } });
-    await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_opportunities', allowed: false } });
-    await expectStatus(call(listPath, 'GET', reviewerToken), 403);
+    await db.userPermission.create({ data: { userId: participant.id, permKey: 'screen_opportunities', allowed: false } });
+    await expectStatus(call(listPath, 'GET', pilotToken), 403);
+    await db.userPermission.delete({ where: { userId_permKey: { userId: participant.id, permKey: 'screen_opportunities' } } });
+    await db.user.update({ where: { id: participant.id }, data: { active: false, tokenVersion: { increment: 1 } } });
+    await expectStatus(call(listPath, 'GET', pilotToken), 401);
+    await db.user.update({ where: { id: participant.id }, data: { active: true } });
+    await expectStatus(call(listPath, 'GET', pilotToken), 401);
+    pilotToken = await login(participant);
+    await expectStatus(call(listPath, 'GET', pilotToken), 200);
+    await db.permissionPilotCrmAccount.delete({ where: { companyId_userId: { companyId: companies[0].id, userId: participant.id } } });
+    await expectStatus(call(listPath, 'GET', pilotToken), 403);
+    await expectStatus(call('/api/search?q=Own', 'GET', pilotToken), 403);
     const legacy = await expectStatus(call(listPath, 'GET', token), 200);
     assert.equal(legacy.pilot, undefined);
     assert.equal(legacy.opportunities.find(row => row.id === own.id).notes, 'Private note fixture');
     assert.deepEqual(legacy.opportunities.map(row => row.id).sort(), [own.id, peer.id].sort());
-    console.log('Local CRM pilot passed: own rows only, independent amount projection, legacy denial, no writes/detail or reports/exports.');
+    console.log('Local CRM pilot passed: own rows only, independent amount projection, legacy denial, no writes/detail or reports/exports, and no fallback after suspension or revocation.');
+  } else {
+    const participant = await create('pilot_crm_disabled', 'crm_read_pilot_local', 0);
+    await expectStatus(call('/api/auth/login', 'POST', null, { username: participant.username, password }), 403);
   }
   console.log('Local integration passed: tenant and read/write limits, stale preview, isolated version/audit, server comparison, and concurrent last-admin protection.');
 } finally {

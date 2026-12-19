@@ -3,7 +3,9 @@ import { BUNDLE_LEVELS, BUNDLE_MODULES, canOpenPermissionsPreview, legacyConfigu
 import { bundleGrants, V4_CATALOG } from "../src/lib/permissions-v4-catalog";
 import { authorizeOperation, diffGrants, operationEditImpact, unionGrants, validPolicyGrant } from "../src/lib/permissions-v4-policy";
 import { computePermissionsComparison } from "../src/lib/permissions-v4-compare";
-import { roleDraftSchema, rolePilotEnvironment, validateRoleDraft } from "../src/lib/permissions-v4-role-drafts";
+import { roleDraftSchema, rolePilotEnvironment, rolePreviewTokenStatus, validateRoleDraft } from "../src/lib/permissions-v4-role-drafts";
+import { CRM_PILOT_READ_KEY, CRM_PILOT_ROLE, crmPilotEnvironment } from "../src/lib/permissions-v4-pilot-config";
+import { roleDefaultAllowed } from "../src/lib/permissions-catalog";
 import type { CompanyPolicy, Grant, Member, PolicyCatalog, Source } from "../src/lib/permissions-v4-policy";
 
 const catalog: PolicyCatalog = { ...V4_CATALOG, workOrders: { module: "maintenance", label: "work orders", operations: { read: ["company", "assigned"], update: ["assigned"], export: ["company", "assigned"] }, fields: { cost: "cost" } } };
@@ -74,6 +76,21 @@ describe("v4 permission planner", () => {
     expect(rolePilotEnvironment({ ...valid, DIRECT_URL: "postgresql://contrack@database.example/contrack_permissions_pilot" })).toBe(false);
     expect(rolePilotEnvironment({ ...valid, DATABASE_URL: "postgresql://contrack@127.0.0.1:5433/contrack" })).toBe(false);
     expect(rolePilotEnvironment({ ...valid, DATABASE_URL: `${valid.DATABASE_URL}?host=db.example` })).toBe(false);
+    expect(crmPilotEnvironment(valid)).toBe(false);
+    expect(crmPilotEnvironment({ ...valid, PERMISSIONS_V4_LOCAL_CRM_PILOT: "1" })).toBe(true);
+    expect(crmPilotEnvironment({ ...valid, NODE_ENV: "production", PERMISSIONS_V4_LOCAL_CRM_PILOT: "1" })).toBe(false);
+    expect(roleDefaultAllowed(CRM_PILOT_ROLE, CRM_PILOT_READ_KEY)).toBe(true);
+    expect(roleDefaultAllowed(CRM_PILOT_ROLE, "report_prospects")).toBe(false);
+    expect(roleDefaultAllowed(CRM_PILOT_ROLE, "screen_unknown")).toBe(false);
+  });
+  test("an authentic expired preview is distinct from a context change or invalid token", () => {
+    const now = 1797660600;
+    const signed = (expires: number) => `${expires}.${"a".repeat(64)}`;
+    expect(rolePreviewTokenStatus(signed(now - 1), now, 300, () => true)).toBe("expired");
+    expect(rolePreviewTokenStatus(signed(now + 1), now, 300, () => true)).toBe("valid");
+    expect(rolePreviewTokenStatus(signed(now - 1), now, 300, () => false)).toBe("changed");
+    expect(rolePreviewTokenStatus(signed(now + 301), now, 300, () => true)).toBe("changed");
+    expect(rolePreviewTokenStatus(`${now + 1}.invalid`, now, 300, () => true)).toBe("changed");
   });
   test("role drafts reject protected permissions, archive writes and unaccompanied field access", () => {
     const states = moduleStates([{ code: "contracting", status: "disabled" }]);

@@ -13,6 +13,8 @@
 //     screen_claims/screen_forms/report_customer_profitability/action_print_statement/
 //     action_view_financial/action_whatsapp/action_delete/action_supervision_waive/
 //     action_form_design/action_change_status/action_edit_voucher/action_add_subcontractor.
+import { CRM_PILOT_READ_KEY, CRM_PILOT_ROLE } from "./permissions-v4-pilot-config";
+
 export const PERMISSIONS: { key: string; label: string; group: string; secretary: boolean; desktop?: string }[] = [
   // ---------- الشاشات ----------
   { key: "screen_customers", label: "شاشة العملاء والعقود", group: "الشاشات", secretary: true, desktop: "screen_customers" },
@@ -183,6 +185,7 @@ const PERM_BY_KEY = new Map(PERMISSIONS.map((p) => [p.key, p]));
  *  فعندئذٍ فقط يعود قابلًا للكتابة بقراره المعلم.) */
 export function roleDefaultAllowed(role: string, permKey: string): boolean {
   if (isSuperRole(role)) return true;
+  if (role === CRM_PILOT_ROLE) return permKey === CRM_PILOT_READ_KEY;
   if (role === "secretary") return PERM_BY_KEY.get(permKey)?.secretary ?? true; // المفتاح المجهول لا يُقيّد (كالمصدر)
   if (role === "auditor") return !permKey.startsWith("action_"); // المراجع للقراءة فقط — صفر إجراءات
   return true;

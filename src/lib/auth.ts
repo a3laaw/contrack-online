@@ -9,6 +9,7 @@ import {
 } from "@/lib/permissions-catalog";
 import { parseToken, SESSION_COOKIE, issueToken } from "@/lib/session-token";
 import { enabledModuleCodes } from "@/lib/modules-server";
+import { CRM_PILOT_READ_KEY, CRM_PILOT_ROLE, crmPilotEnvironment } from "@/lib/permissions-v4-pilot-config";
 
 export { PERMISSIONS, roleDefaultAllowed, isSuperRole } from "@/lib/permissions-catalog";
 export type { PermissionSpec } from "@/lib/permissions-catalog";
@@ -62,7 +63,7 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
   const parsed = parseToken(token);
   if (!parsed) return null;
   const user = await db.user.findUnique({ where: { id: parsed.userId } });
-  if (!user || !user.active) return null;
+  if (!user || !user.active || (user.role === CRM_PILOT_ROLE && !crmPilotEnvironment(process.env))) return null;
   // (M8-ب) إبطال الجلسات: نسخة التوكن يجب أن تطابق نسخة المستخدم الحالية —
   // تغيير كلمة المرور يرفع النسخة فتموت كل التوكنات القديمة للمستخدم
   if ((user.tokenVersion ?? 0) !== parsed.tokenVersion) return null;
@@ -123,6 +124,7 @@ export function forbidden(message = "لا تملك صلاحية لهذا الإ�
 
 
 export async function hasPermission(userId: number, role: string, permKey: string): Promise<boolean> {
+  if (role === CRM_PILOT_ROLE && permKey !== CRM_PILOT_READ_KEY) return false;
   if (isSuperRole(role)) return true;
   const row = await db.userPermission.findUnique({
     where: { userId_permKey: { userId, permKey } },
@@ -139,7 +141,7 @@ export async function permsForUser(userId: number, role: string): Promise<Record
   const rows = await db.userPermission.findMany({ where: { userId }, select: { permKey: true, allowed: true } });
   const custom = new Map(rows.map((r) => [r.permKey, r.allowed]));
   return Object.fromEntries(
-    PERMISSIONS.map((p) => [p.key, custom.has(p.key) ? (custom.get(p.key) as boolean) : roleDefaultAllowed(role, p.key)])
+    PERMISSIONS.map((p) => [p.key, role === CRM_PILOT_ROLE && p.key !== CRM_PILOT_READ_KEY ? false : custom.has(p.key) ? (custom.get(p.key) as boolean) : roleDefaultAllowed(role, p.key)])
   );
 }
 

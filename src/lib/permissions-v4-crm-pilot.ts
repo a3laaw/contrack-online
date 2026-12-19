@@ -4,22 +4,24 @@ import { sysDb } from "./db";
 import { V4_CATALOG } from "./permissions-v4-catalog";
 import { moduleStates } from "./permissions-v4-bundles";
 import { authorizeOperation } from "./permissions-v4-policy";
-import { roleDraftSchema, rolePilotEnvironment } from "./permissions-v4-role-drafts";
+import { roleDraftSchema } from "./permissions-v4-role-drafts";
+import { CRM_PILOT_ROLE, crmPilotEnvironment } from "./permissions-v4-pilot-config";
 
 export type CrmPilot = { where: { companyId: number; createdBy?: number }; amount: boolean; allowed: boolean };
 
 /** No enrollment from an inbound request. Only the disposable fixture can bind a dummy user to a specific version. */
 export async function loadLocalCrmPilot(actor: SessionUser): Promise<CrmPilot | undefined> {
-  if (process.env.PERMISSIONS_V4_LOCAL_CRM_PILOT !== "1" || !rolePilotEnvironment(process.env) || actor.role === "admin" || actor.role === "developer" || actor.companyId <= 0 || actor.homeCompanyId !== actor.companyId) return undefined;
+  if (actor.role !== CRM_PILOT_ROLE) return undefined;
+  const blocked: CrmPilot = { where: { companyId: actor.companyId, createdBy: actor.id }, amount: false, allowed: false };
+  if (!crmPilotEnvironment(process.env) || actor.companyId <= 0 || actor.homeCompanyId !== actor.companyId) return blocked;
   const enrollment = await sysDb.permissionPilotCrmAccount.findFirst({ where: {
     companyId: actor.companyId, userId: actor.id,
-    user: { active: true, companyId: actor.companyId }, company: { isActive: true },
+    user: { active: true, companyId: actor.companyId, role: CRM_PILOT_ROLE, tokenVersion: actor.tokenVersion }, company: { isActive: true },
   }, select: {
     roleId: true, revision: true, version: { select: { name: true, grants: true } },
     company: { select: { modules: { select: { code: true, status: true } } } },
   } });
-  if (!enrollment) return undefined;
-  const blocked: CrmPilot = { where: { companyId: actor.companyId, createdBy: actor.id }, amount: false, allowed: false };
+  if (!enrollment) return blocked;
   const parsed = roleDraftSchema.safeParse(enrollment.version);
   if (!parsed.success) return blocked;
   const policy = { companyId: actor.companyId, active: true, modules: moduleStates(enrollment.company.modules) };

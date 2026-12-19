@@ -7,7 +7,7 @@ import type { SessionUser } from "@/lib/auth";
 import { sysDb } from "@/lib/db";
 import { canOpenPermissionsPreview, moduleStates } from "@/lib/permissions-v4-bundles";
 import { diffGrants, grantId } from "@/lib/permissions-v4-policy";
-import { normalizeRoleName, roleDraftSchema, rolePilotEnvironment, validateRoleDraft } from "@/lib/permissions-v4-role-drafts";
+import { normalizeRoleName, roleDraftSchema, rolePilotEnvironment, rolePreviewTokenStatus, validateRoleDraft } from "@/lib/permissions-v4-role-drafts";
 import type { RoleDraft } from "@/lib/permissions-v4-role-drafts";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -16,7 +16,7 @@ const shared = globalThis as typeof globalThis & { __v4PilotSecret?: Buffer };
 const secret = shared.__v4PilotSecret ??= randomBytes(32);
 const checkedPreviewSeconds = 5 * 60;
 const maxBodyBytes = 48 * 1024;
-class PilotError extends Error { constructor(public status: number, message: string) { super(message); } }
+class PilotError extends Error { constructor(public status: number, message: string, public code?: string) { super(message); } }
 
 async function actorFor(req: NextRequest) {
   if (!rolePilotEnvironment(process.env)) return { response: jsonError("تجربة الأدوار غير متاحة", 404) } as const;
@@ -41,12 +41,12 @@ async function inspect(tx: Prisma.TransactionClient, actor: SessionUser, draft: 
   const nameKey = normalizeRoleName(name);
   const states = moduleStates(company.modules);
   const grants = validateRoleDraft(draft, states);
-  if (!grants) throw new PilotError(400, "بعض المنح غير متاحة في سياق الشركة أو لا تدعم هذا النطاق");
+  if (!grants) throw new PilotError(400, "بعض المنح غير متاحة في سياق الشركة أو لا تدعم هذا النطاق", "ROLE_GRANTS_UNAVAILABLE");
   const current = draft.roleId ? await tx.permissionPilotRole.findUnique({
     where: { companyId_id: { companyId: company.id, id: draft.roleId } },
   }) : null;
   if (draft.roleId && !current) throw new PilotError(404, "الدور التجريبي غير موجود في شركتك");
-  if (current && draft.expectedRevision !== current.revision) throw new PilotError(409, "تغيّر إصدار الدور منذ فتح المسودة. لم تتغير مسودتك. قارنها بالإصدار الأحدث قبل بدء تعديل جديد.");
+  if (current && draft.expectedRevision !== current.revision) throw new PilotError(409, "تغيّر إصدار الدور منذ فتح المسودة. لم تتغير مسودتك. قارنها بالإصدار الأحدث قبل بدء تعديل جديد.", "ROLE_REVISION_CHANGED");
   if (current && await tx.permissionPilotCrmAccount.count({ where: { companyId: company.id, roleId: current.id } })) {
     throw new PilotError(409, "الدور مرتبط بحساب الاختبار. لا يُعدل قبل مراجعة أثر التعيين.");
   }
@@ -65,19 +65,17 @@ function digest(fingerprint: unknown, expires: number) {
   return createHmac("sha256", secret).update(JSON.stringify([expires, fingerprint])).digest("hex");
 }
 
-function approved(token: string, fingerprint: unknown): boolean {
-  const [expiresStr, signature, ...other] = token.split(".");
-  if (other.length || !/^\d{10,14}$/.test(expiresStr) || !/^[a-f0-9]{64}$/.test(signature ?? "")) return false;
-  const now = Math.floor(Date.now() / 1000);
-  const expires = Number(expiresStr);
-  if (expires < now || expires > now + checkedPreviewSeconds) return false;
-  return timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(digest(fingerprint, expires), "hex"));
+function checkPreviewToken(token: string, fingerprint: unknown) {
+  const status = rolePreviewTokenStatus(token, Math.floor(Date.now() / 1000), checkedPreviewSeconds, (expires, signature) =>
+    timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(digest(fingerprint, expires), "hex")));
+  if (status === "changed") throw new PilotError(409, "المعاينة لا تطابق البيانات أو حالة الموديولات الحالية. راجع الأثر من جديد.", "PREVIEW_CONTEXT_CHANGED");
+  if (status === "expired") throw new PilotError(409, "انتهت صلاحية المعاينة. أنشئ معاينة جديدة قبل التأكيد.", "PREVIEW_EXPIRED");
 }
 
 function responseFor(error: unknown) {
-  if (error instanceof PilotError) return jsonError(error.message, error.status);
+  if (error instanceof PilotError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status, headers });
   if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
-    return jsonError("تغيّرت المسودة في جلسة أخرى. راجع الأثر مرة أخرى.", 409);
+    return NextResponse.json({ error: "تعارض الحفظ. راجع بيانات الدور وحالة الموديولات ثم أنشئ معاينة جديدة.", code: "ROLE_WRITE_CONFLICT" }, { status: 409, headers });
   }
   console.error("permissions v4 role pilot failed", error instanceof Error ? error.name : "unknown");
   return jsonError("تعذّرت تجربة الأدوار", 500);
@@ -140,7 +138,7 @@ export async function PUT(req: NextRequest) {
     const { draft, previewToken } = body.data;
     const result = await sysDb.$transaction(async tx => {
       const state = await inspect(tx, guard.user, draft);
-      if (!approved(previewToken, state.fingerprint)) throw new PilotError(409, "تغيّرت البيانات أو انتهت المعاينة. راجع الأثر مرة أخرى.");
+      checkPreviewToken(previewToken, state.fingerprint);
       const companyId = guard.user.companyId;
       if (!state.current && await tx.permissionPilotRole.count({ where: { companyId } }) >= 100) throw new PilotError(409, "وصلت الشركة إلى حد الأدوار التجريبية");
       const row = state.current ? await tx.permissionPilotRole.update({

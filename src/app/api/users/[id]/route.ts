@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { sysDb } from "@/lib/db";
 import { hashPassword, type SessionUser } from "@/lib/auth";
 import { adminGuard, audit, jsonError, ok } from "@/lib/api-utils";
+import { CRM_PILOT_ROLE } from "@/lib/permissions-v4-pilot-config";
 
 type P = { params: Promise<{ id: string }> };
 class CompanyUserError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -29,7 +30,7 @@ async function companyUserTransaction<T>(actor: SessionUser, id: number, run: (t
       ...(actor.role === "developer" ? { companyId: null } : { companyId: actor.companyId, role: "admin" }),
     }, select: { id: true } });
     if (!authorized) throw new CompanyUserError(403, "لم تعد تملك صلاحية إدارة المستخدمين في هذه الشركة");
-    const target = await tx.user.findFirst({ where: { id, companyId: actor.companyId, role: { not: "developer" } }, select: { id: true, username: true, role: true, active: true } });
+    const target = await tx.user.findFirst({ where: { id, companyId: actor.companyId, role: { notIn: ["developer", CRM_PILOT_ROLE] } }, select: { id: true, username: true, role: true, active: true } });
     if (!target) throw new CompanyUserError(404, "المستخدم غير موجود في شركتك");
     return run(tx, target);
   });

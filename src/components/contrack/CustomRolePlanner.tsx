@@ -95,7 +95,7 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
     setReview(false);
   }
   const delta = diffGrants(mode === "copy" ? accountant() : editingRole?.grants ?? [], grants);
-  const conflict = [server.error, publish.error].some(error => error instanceof ApiError && error.status === 409);
+  const conflict = [server.error, publish.error].some(error => error instanceof ApiError && error.body?.code === "ROLE_REVISION_CHANGED");
   const staleDraft = conflict && editingRole && pilots.data?.roles.find(role => role.id === editingRole.id && role.revision > editingRole.revision);
   const shownPreview = review && (!pilot || Boolean(checked));
   return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 pb-8" aria-label="محرر الدور المخصص">

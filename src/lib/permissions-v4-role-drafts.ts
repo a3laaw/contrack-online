@@ -40,14 +40,12 @@ export function validateRoleDraft(draft: RoleDraft, states: Readonly<Record<Bund
   return [...result.entries()].sort(([left], [right]) => left.localeCompare(right, "en")).map(([, grant]) => grant);
 }
 
-export function rolePilotEnvironment(env: Readonly<Record<string, string | undefined>>): boolean {
-  if (env.NODE_ENV !== "development" || env.NEXT_PUBLIC_PERMISSIONS_V4_PREVIEW !== "1" || env.PERMISSIONS_V4_LOCAL_ROLE_PILOT !== "1") return false;
-  const local = (value?: string) => {
-    if (!value) return false;
-    try {
-      const url = new URL(value);
-      return (url.protocol === "postgresql:" || url.protocol === "postgres:") && url.hostname === "127.0.0.1" && url.pathname === "/contrack_permissions_pilot" && !url.search;
-    } catch { return false; }
-  };
-  return local(env.DATABASE_URL) && local(env.DIRECT_URL);
+export function rolePreviewTokenStatus(token: string, now: number, ttl: number, matches: (expires: number, signature: string) => boolean): "valid" | "expired" | "changed" {
+  const [expiresText, signature, ...remainder] = token.split(".");
+  if (remainder.length || !/^\d{10,14}$/.test(expiresText) || !/^[a-f0-9]{64}$/.test(signature ?? "")) return "changed";
+  const expires = Number(expiresText);
+  if (expires > now + ttl || !matches(expires, signature)) return "changed";
+  return expires <= now ? "expired" : "valid";
 }
+
+export { rolePilotEnvironment } from "./permissions-v4-pilot-config";
