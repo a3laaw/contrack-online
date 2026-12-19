@@ -93,15 +93,24 @@ try {
     const contract = await db.contract.create({ data: { companyId, customerId, contractNumber: `V4-A-${key}-${label}`, contractType: 'Fixture contracting', amount: 100 } });
     const payment = await db.paymentPlanItem.create({ data: { companyId, contractId: contract.id, title: `Archive payment fixture ${label}`, dueDate: '2027-01-10', amount: 18.125 } });
     const claim = await db.claim.create({ data: { companyId, contractId: contract.id, custLineId: payment.id, claimNumber: `V4-A-${key}`, title: `Archive claim fixture ${label}`, direction: 'out', amount: 17.125 } });
-    const item = await db.boqItem.create({ data: { companyId, contractId: contract.id, description: `Archive BOQ fixture ${label}`, qty: 2, unitPrice: 7, amount: 14 } });
-    return { contract, payment, claim, item };
+    const item = await db.boqItem.create({ data: { companyId, contractId: contract.id, description: `Archive BOQ fixture ${label}`, qty: 2, unit: 'm', unitPrice: 7, amount: 14 } });
+    const subcontractor = await db.subcontractor.create({ data: { companyId, subCode: `V4-S-${key}`, name: `Archive trade fixture ${label}` } });
+    const subContract = await db.subContract.create({ data: { companyId, subcontractorId: subcontractor.id, contractId: contract.id, amount: 9.375 } });
+    const subPayment = await db.subPaymentPlanItem.create({ data: { companyId, subContractId: subContract.id, title: `Archive trade payment ${label}`, dueDate: '2027-01-11', amount: 9.375 } });
+    await db.subContractItem.create({ data: { companyId, subContractId: subContract.id, boqItemId: item.id, qty: 2, unitPrice: 1.5, amount: 3 } });
+    await db.voucher.createMany({ data: [
+      { companyId, contractId: contract.id, voucherNumber: `V4-R-${key}`, vtype: 'receipt', vdate: '2026-12-01', amount: 4.125 },
+      { companyId, subContractId: subContract.id, voucherNumber: `V4-P-${key}`, vtype: 'payment', vdate: '2026-12-02', amount: 2.25 },
+    ] });
+    return { contract, payment, claim, item, subcontractor, subContract, subPayment };
   };
   const archive = await archiveFixture(companies[0].id, localContract.customerId, 'own');
   const outsideArchive = await archiveFixture(companies[1].id, outsideContract.customerId, 'outside');
   const archiveReadPaths = ({ contract, claim }) => [
     `/api/contracts/${contract.id}`, `/api/claims/${claim.id}`,
-    `/api/contracts/${contract.id}/boq`, `/api/contracts/${contract.id}/pay-export`,
+    `/api/contracts/${contract.id}/boq`, `/api/contracts/${contract.id}/pay-export`, `/api/contracts/${contract.id}/pay-export?format=xlsx`,
   ];
+  const archiveDeniedPaths = fixture => [...archiveReadPaths(fixture), `/api/claims?contractId=${fixture.contract.id}`];
   const [archivePath, claimPath, boqPath, exportPath] = archiveReadPaths(archive);
   await expectStatus(call(archivePath, 'GET', token), 200);
   const claimRead = (await expectStatus(call(claimPath, 'GET', token), 200)).claim;
@@ -109,20 +118,42 @@ try {
   assert.equal(claimRead.amount, 17.125);
   assert.equal(claimRead.contract.id, archive.contract.id);
   const claimList = await expectStatus(call(`/api/claims?contractId=${archive.contract.id}`, 'GET', token), 200);
-  assert.deepEqual(claimList.claims.map(row => row.id), [archive.claim.id]);
+  assert.deepEqual(claimList.claims.map(row => [row.id, row.amount]), [[archive.claim.id, 17.125]]);
+  assert.equal(claimList.totals.openAmount, 17.125);
   const noForeignClaims = await expectStatus(call(`/api/claims?contractId=${outsideArchive.contract.id}`, 'GET', token), 200);
   assert.deepEqual(noForeignClaims.claims, []);
   assert.equal(noForeignClaims.totals.count, 0);
   const boq = (await expectStatus(call(boqPath, 'GET', token), 200)).items;
-  assert.deepEqual(boq.map(row => [row.id, row.contractId, row.amount]), [[archive.item.id, archive.contract.id, 14]]);
+  assert.deepEqual(boq.map(row => [row.id, row.contractId, row.qty, row.unitPrice, row.amount, row.subQty, row.subAmount]),
+    [[archive.item.id, archive.contract.id, 2, 7, 14, 2, 3]]);
   const csv = await call(`${exportPath}?format=csv`, 'GET', token);
   assert.equal(csv.status, 200);
   assert.match(csv.headers.get('content-type'), /^text\/csv(?:;|$)/);
   assert.match(csv.headers.get('content-disposition'), /^attachment;/);
   assert.equal(csv.headers.get('cache-control'), 'no-store');
   const csvText = await csv.text();
-  assert(csvText.includes(archive.contract.contractNumber) && csvText.includes(archive.payment.title));
-  assert(!csvText.includes(outsideArchive.payment.title));
+  const csvRows = csvText.replace(/^\uFEFF/, '').split('\n').filter(Boolean).map(line => line.split(','));
+  const planHeads = ['العنوان', 'الاستحقاق', 'المبلغ', 'المغطى', 'المتبقي', 'الحالة'];
+  const boqHeads = ['الوصف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'];
+  const clientLine = [archive.payment.title, archive.payment.dueDate, '18.125 د.ك', '4.125 د.ك', '14.000 د.ك'];
+  const subLine = [archive.subPayment.title, archive.subPayment.dueDate, '9.375 د.ك', '2.250 د.ك', '7.125 د.ك'];
+  const clientCsvTotal = ['الإجمالي', '', ...clientLine.slice(2), ''];
+  const subCsvTotal = ['الإجمالي', '', ...subLine.slice(2), ''];
+  const subTitle = `${archive.subcontractor.name} (${archive.subcontractor.subCode})`;
+  assert.equal(csvRows.length, 12);
+  assert.deepEqual(csvRows[0], [`دفعاتنا على العميل — ${archive.contract.contractNumber}`]);
+  assert.deepEqual(csvRows[1], planHeads);
+  assert.deepEqual(csvRows[2].slice(0, 5), clientLine);
+  assert.deepEqual(csvRows[3], clientCsvTotal);
+  assert.deepEqual(csvRows[4], [`${subTitle} · بنود: 1 · قيمة العقد 9.375 د.ك · نشط`]);
+  assert.deepEqual(csvRows[5], planHeads);
+  assert.deepEqual(csvRows[6].slice(0, 5), subLine);
+  assert.deepEqual(csvRows[7], subCsvTotal);
+  assert.deepEqual(csvRows[8], [`بنود ${subTitle}`]);
+  assert.deepEqual(csvRows[9], boqHeads);
+  assert.deepEqual(csvRows[10], [archive.item.description, '2', 'm', '1.500 د.ك', '3.000 د.ك']);
+  assert.deepEqual(csvRows[11], ['إجمالي المقاولين', '', ...subLine.slice(2), '']);
+  assert(!csvText.includes(outsideArchive.payment.title) && !csvText.includes(outsideArchive.subcontractor.name));
   const xlsx = await call(`${exportPath}?format=xlsx`, 'GET', token);
   assert.equal(xlsx.status, 200);
   assert.equal(xlsx.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -131,14 +162,23 @@ try {
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(await xlsx.arrayBuffer()));
-  const sheet = workbook.worksheets[0];
-  assert(sheet.name.includes(archive.contract.contractNumber.slice(0, 10)));
-  const exportedCells = JSON.stringify(sheet.getSheetValues());
-  assert(exportedCells.includes(archive.payment.title));
-  assert(!exportedCells.includes(outsideArchive.payment.title));
+  const rowsOf = (sheet, count) => Array.from({ length: sheet.rowCount }, (_, i) =>
+    Array.from({ length: count }, (_, j) => sheet.getRow(i + 1).getCell(j + 1).value ?? ''));
+  const [clientSheet, subSheet, boqSheet, totalsSheet] = workbook.worksheets;
+  assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), [
+    `دفعات العميل ${archive.contract.contractNumber}`.slice(0, 28), `دفعات ${subTitle}`.slice(0, 28), `بنود ${subTitle}`.slice(0, 28), 'الإجماليات',
+  ]);
+  assert.deepEqual(rowsOf(clientSheet, 6), [planHeads, [...clientLine, csvRows[2][5]], ['الإجمالي', '', 18.125, 4.125, 14, '']]);
+  assert.deepEqual(rowsOf(subSheet, 6), [planHeads, [...subLine, csvRows[6][5]], ['الإجمالي', '', 9.375, 2.25, 7.125, '']]);
+  assert.deepEqual(rowsOf(boqSheet, 5), [boqHeads, [archive.item.description, 2, 'm', 1.5, 3]]);
+  assert.deepEqual(rowsOf(totalsSheet, 4), [
+    ['البيان', 'المبلغ', 'المغطى', 'المتبقي'], ['دفعاتنا على العميل', 18.125, 4.125, 14],
+    [`${archive.subcontractor.name} (SB-${archive.subContract.id})`, 9.375, 2.25, 7.125], ['إجمالي المقاولين', 9.375, 2.25, 7.125],
+  ]);
+  assert(!JSON.stringify(workbook.worksheets.map(sheet => sheet.getSheetValues())).includes(outsideArchive.subcontractor.name));
   for (const path of archiveReadPaths(outsideArchive)) await expectStatus(call(path, 'GET', token), 404);
   await db.userPermission.create({ data: { userId: reviewer.id, permKey: 'screen_contracts', allowed: false } });
-  for (const path of archiveReadPaths(archive)) await expectStatus(call(path, 'GET', reviewerToken), 403);
+  for (const path of archiveDeniedPaths(archive)) await expectStatus(call(path, 'GET', reviewerToken), 403);
   await db.userPermission.delete({ where: { userId_permKey: { userId: reviewer.id, permKey: 'screen_contracts' } } });
   await expectStatus(call(archivePath, 'PATCH', token, { description: 'Archive must not change' }), 403);
   await expectStatus(call(`${archivePath}/forecast`, 'GET', token), 403);
@@ -147,7 +187,7 @@ try {
   await expectStatus(call(archivePath, 'GET', token), 200);
   await db.companyModule.update({ where: { companyId_code: { companyId: companies[0].id, code: 'contracting' } }, data: { status: 'disabled' } });
   await db.companyModule.delete({ where: { companyId_code: { companyId: companies[1].id, code: 'contracting' } } });
-  for (const path of archiveReadPaths(outsideArchive)) await expectStatus(call(path, 'GET', otherToken), 403);
+  for (const path of archiveDeniedPaths(outsideArchive)) await expectStatus(call(path, 'GET', otherToken), 403);
   await db.companyModule.create({ data: { companyId: companies[1].id, code: 'contracting', status: 'disabled' } });
   console.log('Contracting archive baseline passed: claims, BOQ, CSV/XLSX payment export, same-tenant and legacy gate, denied writes and never-enabled reads.');
   const olderOrder = await db.workOrder.create({ data: { companyId: companies[0].id, contractId: localContract.id, docNumber: 'V4-M-OLD', title: 'Older maintenance fixture', notes: 'Detail compatibility fixture' } });
