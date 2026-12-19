@@ -660,12 +660,23 @@ export interface SubcontractorStatementResult {
   undatedMovementCount: number;
 }
 
+type SubcontractorStatementPeriod = { from: string; to: string; asOf: string };
+
 /** كشف مقاول الباطن (statement_service.build_subcontractor_statement — A.3) */
-export async function buildSubcontractorStatement(
-  subId: number,
-  { from, to, asOf }: { from: string; to: string; asOf: string }
+export function buildSubcontractorStatement(
+  subId: number, period: SubcontractorStatementPeriod,
 ): Promise<SubcontractorStatementResult | null> {
-  const sub = await db.subcontractor.findUnique({
+  // All reads share one snapshot, so a posting or edit cannot land between
+  // validation of journal dates, the retention sum, and the warning checks.
+  return db.$transaction((tx) => readSubcontractorStatement(tx, subId, period), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  });
+}
+
+async function readSubcontractorStatement(
+  tx: Prisma.TransactionClient, subId: number, { from, to, asOf }: SubcontractorStatementPeriod,
+): Promise<SubcontractorStatementResult | null> {
+  const sub = await tx.subcontractor.findUnique({
     where: { id: subId },
     select: { id: true, subCode: true, name: true, phone: true, companyId: true },
   });
@@ -673,17 +684,17 @@ export async function buildSubcontractorStatement(
 
   const lineScope = subcontractorRetentionLineScope(sub.companyId);
   const [subContracts, pays, retentionDates] = await Promise.all([
-    db.subContract.findMany({
+    tx.subContract.findMany({
       where: { subcontractorId: subId },
       select: { id: true, status: true, amount: true, startDate: true, description: true, contract: { select: { contractNumber: true, contractDate: true } } },
       orderBy: [{ startDate: "asc" }, { id: "asc" }],
     }),
-    db.voucher.findMany({
+    tx.voucher.findMany({
       where: { vtype: "payment", partyType: "subcontractor", partyId: subId, cancelled: false },
       select: { voucherNumber: true, vdate: true, amount: true, description: true },
       orderBy: [{ vdate: "asc" }, { id: "asc" }],
     }),
-    db.journalEntry.groupBy({
+    tx.journalEntry.groupBy({
       by: ["entryDate"],
       where: { companyId: sub.companyId, status: "posted", lines: { some: lineScope } },
     }),
@@ -726,12 +737,12 @@ export async function buildSubcontractorStatement(
   // from the sum and check its dimensions even if it sorts after the cutoff.
   const invalidDates = retentionDates.map(({ entryDate }) => entryDate).filter((date) => !isSubcontractorStatementDay(date));
   const [retentionGroups, invalidGroups] = await Promise.all([
-    db.journalLine.groupBy({
+    tx.journalLine.groupBy({
       by: ["subContractId"],
       where: subcontractorRetentionWhere(sub.companyId, asOf, invalidDates),
       _sum: { debit: true, credit: true },
     }),
-    invalidDates.length ? db.journalLine.groupBy({
+    invalidDates.length ? tx.journalLine.groupBy({
       by: ["subContractId"],
       where: {
         ...lineScope,
@@ -742,7 +753,7 @@ export async function buildSubcontractorStatement(
   ]);
   const otherIds = [...new Set([...retentionGroups, ...invalidGroups].flatMap(({ subContractId: id }) =>
     id === null || activeIds.has(id) || cancelledIds.has(id) ? [] : [id]))];
-  const otherContracts = otherIds.length ? await db.subContract.findMany({
+  const otherContracts = otherIds.length ? await tx.subContract.findMany({
     where: { id: { in: otherIds } }, select: { id: true },
   }) : [];
   const otherContractIds = new Set(otherContracts.map(({ id }) => id));
