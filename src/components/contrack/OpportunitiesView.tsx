@@ -282,13 +282,13 @@ export function OpportunitiesView({ user, onAuthError, onIssueQuote }: Opportuni
     <header className="space-y-2"><Badge variant="secondary">اختبار محلي · قراءة فقط</Badge><h1 className="text-2xl font-bold">فرص البيع</h1>
       <p className="text-sm text-muted-foreground">{pilot.scope === "own" ? "تظهر الفرص التي أنشأها هذا الحساب فقط." : "تظهر فرص الشركة فقط."} {!pilot.amountVisible && "المبالغ المتوقعة غير ممنوحة."}</p>
     </header>
-    <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة أو الملاحظات" /></label>
+    <label className="block max-w-xs space-y-1 text-sm">البحث في الفرص المعروضة<Input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="اسم الفرصة" /></label>
     <ul className="grid gap-2 sm:grid-cols-2">{rows.map(row => <li key={row.id} className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap justify-between gap-2"><span className="text-xs text-muted-foreground" dir="ltr">{row.opportunityNumber}</span><Badge variant="outline">{row.stage}</Badge></div>
       <p className="mt-1 font-semibold">{row.name}</p>{pilot.amountVisible && <p className="text-sm text-muted-foreground">المبلغ المتوقع: {formatKWD(row.expectedAmount)}</p>}
     </li>)}</ul>
     {rows.length === 0 && <p className="text-sm text-muted-foreground">لا توجد فرص في النطاق المسموح.</p>}
-    <p className="text-xs text-muted-foreground">التعديل والإنشاء والعروض والتصدير غير متاحة لهذا الحساب التجريبي.</p>
+    <p className="text-xs text-muted-foreground">الملاحظات والتفاصيل والعروض والتعديل والإنشاء والتصدير غير متاحة لهذا الحساب التجريبي.</p>
   </section>;
 
   return (

@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     if (Object.keys(range).length > 0) where.expectedCloseDate = range;
   }
   if (q) {
-    where.OR = [{ name: { contains: q } }, { notes: { contains: q } }, ...(guard.localCrmPilot ? [] : [{ customer: { name: { contains: q } } }])];
+    where.OR = guard.localCrmPilot ? [{ name: { contains: q } }] : [{ name: { contains: q } }, { notes: { contains: q } }, { customer: { name: { contains: q } } }];
   }
 
   if (guard.localCrmPilot) {
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       where: { AND: [where, scope.where] },
       select: {
         id: true, opportunityNumber: true, name: true, stage: true, expectedCloseDate: true, source: true,
-        lostReason: true, notes: true, createdAt: true, expectedAmount: scope.amount,
+        createdAt: true, expectedAmount: scope.amount,
       },
       orderBy: { createdAt: "desc" }, take: 200,
     });

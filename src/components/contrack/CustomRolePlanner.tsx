@@ -95,7 +95,8 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
     setReview(false);
   }
   const delta = diffGrants(mode === "copy" ? accountant() : editingRole?.grants ?? [], grants);
-  const staleDraft = server.error instanceof ApiError && server.error.status === 409 && editingRole && pilots.data?.roles.find(role => role.id === editingRole.id && role.revision > editingRole.revision);
+  const conflict = [server.error, publish.error].some(error => error instanceof ApiError && error.status === 409);
+  const staleDraft = conflict && editingRole && pilots.data?.roles.find(role => role.id === editingRole.id && role.revision > editingRole.revision);
   const shownPreview = review && (!pilot || Boolean(checked));
   return <section dir="rtl" className="mx-auto max-w-5xl space-y-4 pb-8" aria-label="محرر الدور المخصص">
     <Button variant="ghost" size="sm" onClick={onBack}><ArrowRight className="size-4" /> مراجعة الصلاحيات</Button>
@@ -163,8 +164,7 @@ export function CustomRolePlanner({ companyId, companyName, states, pilot, onBac
         if (shownPreview) { setReview(false); server.reset(); return; }
         if (pilot) { publish.reset(); server.mutate(payload); } else setReview(true);
       }}>{shownPreview ? "رجوع للتعديل" : server.isPending ? "جارٍ إعداد المعاينة…" : "معاينة قبل النشر"}</Button></div></div>
-      {server.isError && <div className="space-y-2 rounded-md border p-3 text-sm"><p role="alert">{errMessage(server.error)}</p>{editingRole && <Button variant="outline" size="sm" onClick={() => { void pilots.refetch(); }}>جلب أحدث إصدار للمقارنة</Button>}{staleDraft && <><p>مسودتك محفوظة على هذه الشاشة ولم تُدمج تلقائياً.</p><RoleChanges title={`منح الإصدار الأحدث (${staleDraft.revision})`} grants={staleDraft.grants} /></>}</div>}
-      {publish.isError && <p role="alert" className="rounded-md border p-3 text-sm">{errMessage(publish.error)}</p>}
+      {(server.isError || publish.isError) && <div className="space-y-2 rounded-md border p-3 text-sm"><p role="alert">{errMessage(server.error ?? publish.error)}</p>{editingRole && conflict && <Button variant="outline" size="sm" onClick={() => { void pilots.refetch(); }}>جلب أحدث إصدار للمقارنة</Button>}{staleDraft && <><p>مسودتك محفوظة على هذه الشاشة ولم تُدمج تلقائياً.</p><RoleChanges title={`منح الإصدار الأحدث (${staleDraft.revision})`} grants={staleDraft.grants} /></>}</div>}
       {shownPreview && <Card className="gap-2 p-4" aria-label="معاينة الدور"><Badge variant="secondary" className="w-fit">لم يُعيّن لأحد</Badge><h2 className="text-lg font-bold">معاينة: {name.trim()}</h2>
         <div className="grid gap-3 sm:grid-cols-2"><RoleChanges title="سيُضاف" grants={checked?.preview.change.added ?? delta.added} /><RoleChanges title="سيُزال" grants={checked?.preview.change.removed ?? delta.removed} /></div>
         <RoleChanges title="كل المنح المقترحة" grants={grants} />

@@ -79,7 +79,7 @@ try {
     const version = await db.permissionPilotRole.findUniqueOrThrow({ where: { companyId_id: { companyId: companies[0].id, id: roleId } } });
     await db.permissionPilotCrmAccount.create({ data: { userId: reviewer.id, companyId: companies[0].id, roleId, revision: version.revision } });
     const [own, peer, foreign] = await Promise.all([
-      db.opportunity.create({ data: { companyId: companies[0].id, createdBy: reviewer.id, opportunityNumber: 'V4-OWN', name: 'Own CRM opportunity', expectedAmount: 123 } }),
+      db.opportunity.create({ data: { companyId: companies[0].id, createdBy: reviewer.id, opportunityNumber: 'V4-OWN', name: 'Own CRM opportunity', expectedAmount: 123, notes: 'Private note fixture' } }),
       db.opportunity.create({ data: { companyId: companies[0].id, createdBy: admin.id, opportunityNumber: 'V4-PEER', name: 'Peer CRM opportunity', expectedAmount: 456 } }),
       db.opportunity.create({ data: { companyId: companies[1].id, createdBy: reviewer.id, opportunityNumber: 'V4-FOREIGN', name: 'Foreign CRM opportunity', expectedAmount: 789 } }),
     ]);
@@ -92,6 +92,9 @@ try {
     assert.equal(list.pilot.amountVisible, false);
     assert.equal(Object.hasOwn(list.opportunities[0], 'expectedAmount'), false);
     assert.equal(Object.hasOwn(list.opportunities[0], 'quotation'), false);
+    assert.equal(Object.hasOwn(list.opportunities[0], 'notes'), false);
+    assert.equal(Object.hasOwn(list.opportunities[0], 'lostReason'), false);
+    assert.deepEqual((await expectStatus(call(`${listPath}?q=Private`, 'GET', reviewerToken), 200)).opportunities, []);
     assert.deepEqual((await expectStatus(call(`${listPath}?q=Peer`, 'GET', reviewerToken), 200)).opportunities, []);
     assert.deepEqual((await expectStatus(call(`${listPath}?q=Foreign`, 'GET', reviewerToken), 200)).opportunities, []);
     for (const [path, method] of [[`${listPath}/summary`, 'GET'], [`${listPath}/${peer.id}`, 'GET'], [`${listPath}/${foreign.id}`, 'GET'], [`${listPath}/${own.id}/quotation`, 'POST'], [listPath, 'POST'], [`${listPath}/${own.id}`, 'PATCH'], ['/api/reports/leads', 'GET'], ['/api/reports/export', 'POST']]) {
@@ -110,6 +113,7 @@ try {
     await expectStatus(call(listPath, 'GET', reviewerToken), 403);
     const legacy = await expectStatus(call(listPath, 'GET', token), 200);
     assert.equal(legacy.pilot, undefined);
+    assert.equal(legacy.opportunities.find(row => row.id === own.id).notes, 'Private note fixture');
     assert.deepEqual(legacy.opportunities.map(row => row.id).sort(), [own.id, peer.id].sort());
     console.log('Local CRM pilot passed: own rows only, independent amount projection, legacy denial, no writes/detail or reports/exports.');
   }
