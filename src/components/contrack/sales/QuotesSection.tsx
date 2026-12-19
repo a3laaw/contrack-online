@@ -99,6 +99,10 @@ interface QuoteFormState {
   validUntil: string;
   notes: string;
   items: ItemFormRow[];
+  /** (إصلاح تعديل عرض السعر) التعديل: true بعد جلب بنود العرض كاملة من الخادم — لا حفظ قبلها */
+  itemsLoaded: boolean;
+  /** (إصلاح تعديل عرض السعر) true بعد أي لمسة على البنود ⇒ الحفظ يرسلها للاستبدال؛ وإلا لا حقل items أصلًا */
+  itemsDirty: boolean;
 }
 
 const EMPTY_ITEM: ItemFormRow = { description: "", unit: "", quantity: "1", unitPrice: "0" };
@@ -109,6 +113,8 @@ const EMPTY_FORM: QuoteFormState = {
   validUntil: "",
   notes: "",
   items: [{ ...EMPTY_ITEM }],
+  itemsLoaded: true, // الإنشاء يرسل بنوده دائمًا
+  itemsDirty: true,
 };
 
 export function QuotesSection({
@@ -161,6 +167,54 @@ export function QuotesSection({
       ),
   });
 
+  // (إصلاح تعديل عرض السعر) صفوف القائمة بلا بنود — فتح التعديل يجلب العرض ببنوده
+  // الكاملة من GET /api/quotes/[id] قبل السماح بالحفظ، فالبنود تتحمّل كاملة.
+  const editQuoteQuery = useQuery<{ quotation: QuotationRow }>({
+    queryKey: ["quote", form?.id],
+    queryFn: () => apiGet<{ quotation: QuotationRow }>(`/api/quotes/${form?.id}`),
+    enabled: !!form?.id,
+  });
+
+  React.useEffect(() => {
+    const q = editQuoteQuery.data?.quotation;
+    if (!q || form?.id !== q.id) return;
+    // (جولة 4) رد بلا بنود ⇒ لا يُفتح الحفظ — يبقى مقفولًا مع بانر المشكلة وإعادة المحاولة
+    const loadedItems = q.items && q.items.length > 0 ? q.items : null;
+    if (!loadedItems) return;
+    // (جولة 5) تحميل ناقص: وصل عدد بنود أقل من العدد المعلن في الرد نفسه (itemsCount) ⇒
+    // لا تعبئة ولا فتح للحفظ — بانر «التحميل ناقص» مع إعادة محاولة متاحة.
+    const declaredCount = typeof q.itemsCount === "number" ? q.itemsCount : null;
+    if (declaredCount != null && loadedItems.length < declaredCount) return;
+    setForm((f) =>
+      f && f.id === q.id
+        ? {
+            ...f,
+            items: loadedItems.map((it) => ({
+              description: it.description,
+              unit: it.unit || "",
+              quantity: String(it.quantity ?? 0),
+              unitPrice: String(it.unitPrice ?? 0),
+            })),
+            itemsLoaded: true,
+            itemsDirty: false, // أي لمسات ما قبل الجلب تُستبدل بالقيم المحمّلة من الخادم
+          }
+        : f
+    );
+  }, [editQuoteQuery.data, form?.id]);
+
+  // (جولة 4/5) حالة تحميل بنود التعديل: انتظار ⇢ إشعار؛ فشل أو رد بلا بنود أو تحميل
+  // ناقص ⇢ بانر + إعادة محاولة، وزر الحفظ يبقى مقفولًا حتى يكتمل التحميل فعليًا.
+  const editLoadPending = !!form?.id && editQuoteQuery.isPending;
+  const editRow = editQuoteQuery.data?.quotation;
+  const editItemsMissing =
+    !!form?.id && !!editRow && (!editRow.items || editRow.items.length === 0);
+  const editItemsPartial =
+    !!form?.id &&
+    !!editRow &&
+    typeof editRow.itemsCount === "number" &&
+    (editRow.items?.length ?? 0) < editRow.itemsCount;
+  const editLoadFailed = !!form?.id && (editQuoteQuery.isError || editItemsMissing || editItemsPartial);
+
   const customersQuery = useQuery<CustomersResponse>({
     queryKey: ["customers", ""],
     queryFn: () => apiGet<CustomersResponse>("/api/customers?q="),
@@ -212,12 +266,18 @@ export function QuotesSection({
         description: f.description,
         validUntil: f.validUntil,
         notes: f.notes,
-        items: f.items.map((it) => ({
-          description: it.description,
-          unit: it.unit,
-          quantity: Number(it.quantity) || 0,
-          unitPrice: Number(it.unitPrice) || 0,
-        })),
+        // (إصلاح تعديل عرض السعر) تعديل بلا لمس البنود ⇒ لا حقل items أصلًا —
+        // الخادم يحدّث الترويسة حصرًا فلا تُمس البنود أو الأسعار أو الإجمالي.
+        ...(f.id && !f.itemsDirty
+          ? {}
+          : {
+              items: f.items.map((it) => ({
+                description: it.description,
+                unit: it.unit,
+                quantity: Number(it.quantity) || 0,
+                unitPrice: Number(it.unitPrice) || 0,
+              })),
+            }),
         // ر3 — ربط العرض بالفرصة في معاملة الإصدار نفسها (د4) — للإنشاء الجديد من فرصة حصرًا
         ...(f.id || !opportunityId ? {} : { opportunityId }),
       };
@@ -315,19 +375,16 @@ export function QuotesSection({
       description: row.description || "",
       validUntil: row.validUntil || "",
       notes: row.notes || "",
-      items: (row.items && row.items.length > 0
-        ? row.items.map((it) => ({
-            description: it.description,
-            unit: it.unit || "",
-            quantity: String(it.quantity ?? 0),
-            unitPrice: String(it.unitPrice ?? 0),
-          }))
-        : [{ ...EMPTY_ITEM }]),
+      // (إصلاح تعديل عرض السعر) بنود صف القائمة فارغة أصلًا — تُحمّل كاملة من
+      // الخادم (editQuoteQuery أعلاه) ولا يُسمح بالحفظ قبل اكتمال التحميل.
+      items: [],
+      itemsLoaded: false,
+      itemsDirty: false,
     });
 
   const setItem = (idx: number, patch: Partial<ItemFormRow>) => {
     if (!form) return;
-    setForm({ ...form, items: form.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
+    setForm({ ...form, items: form.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)), itemsDirty: true });
   };
 
   const alreadyConverted = (row: QuotationRow) => (row.notes || "").includes(QUOTE_CONVERT_MARKER);
@@ -576,7 +633,14 @@ export function QuotesSection({
                   toast({ variant: "destructive", title: "خطأ", description: QUOTATION_CUSTOMER_REQUIRED });
                   return;
                 }
-                if (!form.items.some((it) => it.description.trim())) {
+                // (إصلاح تعديل عرض السعر) التعديل: لا حفظ قبل اكتمال تحميل بنود العرض
+                if (form.id && !form.itemsLoaded) {
+                  toast({ variant: "destructive", title: "خطأ", description: "جارٍ تحميل بنود العرض…" });
+                  return;
+                }
+                // البنود تُطلب فقط إن كان الحفظ سيرسلها (إنشاء، أو تعديل لمس البنود)
+                const touchesItems = !form.id || form.itemsDirty;
+                if (touchesItems && !form.items.some((it) => it.description.trim())) {
                   toast({ variant: "destructive", title: "خطأ", description: QUOTATION_ITEMS_REQUIRED });
                   return;
                 }
@@ -636,12 +700,37 @@ export function QuotesSection({
                     variant="outline"
                     size="sm"
                     className="h-8 gap-1"
-                    onClick={() => setForm({ ...form, items: [...form.items, { ...EMPTY_ITEM }] })}
+                    onClick={() => setForm({ ...form, items: [...form.items, { ...EMPTY_ITEM }], itemsDirty: true })}
                   >
                     <Plus className="size-3.5" />
                     بند
                   </Button>
                 </div>
+                {editLoadPending ? (
+                  <div className="rounded-md border p-2 text-sm text-muted-foreground" role="status">
+                    جارٍ تحميل بنود العرض…
+                  </div>
+                ) : null}
+                {editLoadFailed ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
+                    <span>
+                      {editQuoteQuery.isError
+                        ? `تعذر تحميل بنود العرض: ${errMessage(editQuoteQuery.error) || "خطأ غير متوقع"} — الحفظ مقفول حتى يكتمل التحميل.`
+                        : editItemsPartial
+                          ? `التحميل ناقص: وصل ${(editRow?.items?.length ?? 0)} من ${editRow?.itemsCount} بندًا — الحفظ مقفول حتى يكتمل التحميل.`
+                          : "الرد من الخادم وصل بلا بنود — تعذر تحميل بنود العرض، والحفظ مقفول حتى يكتمل."}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8"
+                      onClick={() => editQuoteQuery.refetch()}
+                    >
+                      إعادة المحاولة
+                    </Button>
+                  </div>
+                ) : null}
                 <div className="max-h-52 space-y-2 overflow-y-auto rounded-lg border p-2">
                   {form.items.map((it, idx) => {
                     const lineTotal = round3((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0));
@@ -696,7 +785,7 @@ export function QuotesSection({
                           size="icon"
                           className="size-9 text-destructive hover:text-destructive"
                           disabled={form.items.length === 1}
-                          onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })}
+                          onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx), itemsDirty: true })}
                           aria-label="إزالة البند"
                         >
                           <Trash2 className="size-4" />
@@ -706,7 +795,11 @@ export function QuotesSection({
                   })}
                 </div>
                 <div className="text-left text-sm font-medium">
-                  الإجمالي: <span className="tabular-nums" dir="ltr">{formatKWD(itemsTotal)}</span> د.ك
+                  الإجمالي: {form.id && !form.itemsLoaded ? (
+                    <span>غير متاح</span>
+                  ) : (
+                    <><span className="tabular-nums" dir="ltr">{formatKWD(itemsTotal)}</span> د.ك</>
+                  )}
                 </div>
               </div>
 
@@ -723,7 +816,12 @@ export function QuotesSection({
                 <Button type="button" variant="outline" className="h-9" onClick={() => setForm(null)}>
                   إلغاء
                 </Button>
-                <Button type="submit" className="h-9" disabled={saveMutation.isPending}>
+                <Button
+                  type="submit"
+                  className="h-9"
+                  disabled={saveMutation.isPending || (!!form.id && !form.itemsLoaded)}
+                  title={form.id && !form.itemsLoaded ? "مقفول حتى يكتمل تحميل بنود العرض" : undefined}
+                >
                   {saveMutation.isPending ? "جارٍ الحفظ…" : form.id ? "حفظ التعديل" : "إنشاء العرض"}
                 </Button>
               </DialogFooter>

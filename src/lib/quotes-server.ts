@@ -1,8 +1,18 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { normalizeArabic } from "@/lib/api-utils";
+import { audit, normalizeArabic } from "@/lib/api-utils";
 import type { Prisma } from "@prisma/client";
 import type { QuotationItemRow, QuotationRow } from "@/lib/quotes-core";
+import {
+  cleanQuotationCustomerId,
+  cleanQuotationDate,
+  cleanQuotationItems,
+  cleanQuotationProjectId,
+  cleanQuotationText,
+  computeItemsTotal,
+  QUOTATION_CUSTOMER_REQUIRED,
+  QUOTATION_ITEMS_REQUIRED,
+} from "@/lib/quotes-core";
 
 /**
  * عروض الأسعار — طبقة الخادم (بند 12).
@@ -124,4 +134,92 @@ export async function getQuotationRow(id: number): Promise<QuotationRow | null> 
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
   });
   return toQuotationRow(q, items.map(toQuotationItemRow));
+}
+
+// ==================== تعديل العرض (منطق PUT المستخرج للاختبار — إصلاح تعديل عرض السعر) ====================
+
+/** خطأ تعديل عرض السعر برسالة/حالة جاهزة للـroute (نمط VoucherError) */
+export class QuotationError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "QuotationError";
+    this.status = status;
+  }
+}
+
+/**
+ * تعديل عرض + استبدال بنوده — نفس منطق PUT /api/quotes/[id] حرفيًا مع إصلاح واحد:
+ * **غِياب حقل items في الجسم كليًا ⇒ تعديل ترويسة حصرًا** — البنود لا تُمس (حتى
+ * معرّفاتها، بلا delete/create) ولا totalAmount، فتعديل الملاحظات/الوصف/التاريخ
+ * لا يغيّر البنود أو الأسعار أو الإجمالي. مصفوفة صريحة (حتى []) ⇒ استبدال كامل
+ * كما كان، والمصفوفة الفارغة تُرفض (بنود مطلوبة). الحالة لا تُعدَّل هنا — لمسار
+ * الانتقال المخصص وحده (مرآة انفصال set_quotation_status).
+ */
+export async function updateQuotation(
+  id: number,
+  body: Record<string, unknown>,
+  username: string
+): Promise<{ id: number; quotationNumber: string }> {
+  const existing = await db.quotation.findUnique({ where: { id } });
+  if (!existing) throw new QuotationError("عرض السعر غير موجود", 404);
+
+  const customerId = cleanQuotationCustomerId(body.customerId);
+  if (!customerId) throw new QuotationError(QUOTATION_CUSTOMER_REQUIRED);
+  const customer = await db.customer.findUnique({ where: { id: customerId }, select: { id: true } });
+  if (!customer) throw new QuotationError("العميل غير موجود.");
+
+  const projectId = cleanQuotationProjectId(body.projectId);
+  if (projectId) {
+    const project = await db.project.findUnique({ where: { id: projectId }, select: { id: true } });
+    if (!project) throw new QuotationError("المشروع غير موجود.");
+  }
+
+  const headerData = {
+    customerId,
+    projectId,
+    description: cleanQuotationText(body.description),
+    validUntil: cleanQuotationDate(body.validUntil),
+    notes: cleanQuotationText(body.notes),
+  };
+
+  const hasItemsField = body.items !== undefined;
+  const items = hasItemsField ? cleanQuotationItems(body.items) : null;
+  if (items && items.length === 0) throw new QuotationError(QUOTATION_ITEMS_REQUIRED);
+
+  return db.$transaction(async (tx) => {
+    if (items) {
+      // (إصلاح م2/3 — الجلسة 42) نمط م4: البنود createMany على المستوى الأعلى حصرًا —
+      // الـcreate المتداخل كان يبني بنود العرض بـcompany_id الافتراضي 1 لأي شركة أخرى.
+      await tx.quotationItem.deleteMany({ where: { quotationId: id } });
+    }
+    const row = await tx.quotation.update({
+      where: { id },
+      data: items ? { ...headerData, totalAmount: computeItemsTotal(items) } : headerData,
+      select: { id: true, quotationNumber: true },
+    });
+    if (items) {
+      await tx.quotationItem.createMany({
+        data: items.map((it) => ({
+          quotationId: id,
+          description: it.description,
+          unit: it.unit,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          totalPrice: it.totalPrice,
+          sortOrder: it.sortOrder,
+        })),
+      });
+    }
+    await audit(tx, {
+      username,
+      action: "تعديل عرض سعر",
+      entityType: "quotation",
+      entityId: row.id,
+      entityName: row.quotationNumber,
+      oldStatus: existing.status,
+      newStatus: existing.status,
+    });
+    return row;
+  });
 }
