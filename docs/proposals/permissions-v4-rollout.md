@@ -170,3 +170,45 @@ The unconnected preview helper signs actor and target session versions, role and
 4. Before any test assignment, add versioned atomic assignment and audit plus scope-limited delegation. Role-definition preview/publish, last-active-admin serialization and a scoped CRM list/summary/detail read pilot are present, but no app-managed user assignment is present. Role administration, activity activation and operational access remain separate. Test first in a designated company with no production users on the new policy. Review the change with the team before planning production rollout.
 
 The approved staging order is read-only comparison, then an isolated grant/revoke pilot, then reversible cohorts. A role definition or draft alone does not grant access.
+
+## Review checklist and handoff
+
+Use this checklist for the exact branch commit under review. Mark each item **verified**, **blocked** or **not run** with a commit, test record and reviewer. A local or component-only pass does not change a launch gate. Nothing below grants authority to use a live account, run a production migration, deploy or enable access.
+
+| Gate | Current evidence | Required before moving on |
+| --- | --- | --- |
+| Read-only review | The central comparison covers representative entries for all nine modules. Module shortcuts open the same filtered screen. Fixtures cover module state, explicit legacy denies, blocked activation and no unintended setup on the comparison route. | Confirm each affected route and its legacy model separately. Keep unmatched keys and explicit denies visible; never call a mixed mapping equivalent or turn an unknown into an automatic grant. |
+| Isolated role and lifecycle | Disposable HTTP tests cover immutable role revisions and audit, stale preview, last-admin serialization, CRM fixtures, lifecycle rollback, marker/no fallback and tenant checks. Initial-assignment helpers remain unconnected. | No new test assignment until the full-root smoke test passes, delegation owner is agreed, and atomic one-effect assignment covers a pinned role, audit, session change and preview consumption. No test account can be a real user. |
+| Full-root Chromium | **Blocked in the local environment.** Compiling the `/` route did not serve the root page. The component harness passed with real fixture APIs, but did not test root dispatch or the actual login form. | Run the checked-in Chromium script in default root mode on a provisioned lane: sign in via the login form, verify the CRM-only view and absence of any transient legacy shell, reload to restore the same session, sign out, then confirm that browser receives 401 from the session endpoint. Record desktop/mobile artifacts and the exact commit. A full production build must be checked separately before a release review; no green full build is claimed. |
+| Per-user live reconciliation | **Not run.** No production role, document or permission was inspected or changed for this review. | Obtain separate authority first. For each proposed user, record before/after module state, exact operation, record/field scope, explicit denies, unexplained expansions or losses, and disposition. Reconcile every exception before moving the user; if data is unavailable, hold that user. |
+| Reversible cohort and rollout | **Not enabled.** No deployment, migration or role assignment is part of the branch review. | Agree on cohort, rollback owner, audit visibility/retention and the way to stop assignment or access. Exercise rollback with isolated fixtures, including already-delivered data limits, session invalidation and no fallback; obtain separate approval before any live cohort. |
+
+### Module review matrix
+
+For every row, verify an allowed and denied same-tenant account and foreign/missing records. Exercise list/detail, sensitive fields, nested IDs, aggregate source rows and applicable files. Check what the server actually returns, including denial; hidden UI controls are not proof. For writes with effects beyond the primary record, prove no partial record, journal, voucher, stock or audit change on failure. None of these rows is marked cutover-ready.
+
+| Module | Boundary that must be settled before widening |
+| --- | --- |
+| Accounting | Customer and invoice records, linked Treasury data and separate file rights. Unknown approval state fails closed before journal/bank quick-post effects. Do not use fiscal initialization from a read-only path. |
+| Contracting | Distinguish active, archived and never enabled. Verify old payment files and claims independently from write generation. Keep the single-contract statement and the comprehensive archived subcontractor report as separate decisions; preserve independent Accounting settlement and Maintenance. |
+| Consulting | Verify login/engineer assignment before using own or assigned scope. Separate project fees, team personal data, time aggregates, radar and leave/revision decisions. |
+| HR | Explicit employee, custody and audit-history projections; protect salary/identity while preserving permitted advances. Separate attendance and leave outcomes, reports/print and payroll financial actions. |
+| Warehouses | Prove warehouse membership and each side of a transfer. Independently project cost, totals and Contracting deviation; separate stock posting and its effect from an edit. |
+| Sales | Decide source and scope for shared quotations. Split POS operational fields from cost/history, initialization from selling, and conversion from posting with a one-effect guard. |
+| Maintenance | Verify record ownership without translating `VisitStaff` into login scope. Keep initializer outside read-only loader; add linked customers, amounts, invoices and materials only with their own checks. |
+| CRM | Keep current fixture limited to list, counts and detail, with sensitive amount checked independently. No write, quote, report, export or real enrollment follows from the current pilot. |
+| Purchase | Review supplier identity, balances and linked vouchers separately from prices and PDF. Verify request decision, award, receipt, reversal and cancellation independently, with rollback across linked records. |
+
+### Disposable evidence commands
+
+Default root and fallback are different evidence. Run only after creating an empty isolated Postgres database addressed as exactly `postgresql://contrack@127.0.0.1:5433/contrack_permissions_pilot`, with no live credentials or data present. Build its baseline schema from `31de941e54cf39dcc001460418b7f2025b815058`; apply only the three v4 proposed SQL files in timestamp order. The existing Company Settings proposal is not a v4 migration. Generate Prisma for the review commit and compare the isolated schema to it before running the integration tests. Keep the flags off for other environments. With the documented local-only flags and both database URLs set, run the fixture scripts sequentially:
+
+```sh
+bun test tests
+node scripts/test-permissions-v4-pilot.mjs
+bun --conditions react-server scripts/test-permissions-v4-maintenance-read.ts
+# Bind the server only to 127.0.0.1:3174. Leave CONTRACK_PILOT_BROWSER_HARNESS unset for the root gate.
+node scripts/test-permissions-v4-crm-browser.mjs
+```
+
+Record whether the root check ran in default mode, the exact commit, and which fixtures passed. If the full app fails to compile or the route is not served, record it as blocked; do not substitute a screenshot or a page mounted by the fallback as root evidence.
