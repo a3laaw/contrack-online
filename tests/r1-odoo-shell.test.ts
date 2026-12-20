@@ -95,6 +95,7 @@ describe("R1 المهمة 1 — المجالات المنتقلة تظهر في 
 
   test("لوحة مجال وحدة للمدير بمربعاتها الكاملة بترتيب الكتالوج — والسكرتير محجوب", () => {
     expect(moduleSettingsPanel("accounting", MANAGER)!.boxes.map((b) => b.key)).toEqual([
+      "accounting.localization",
       "accounting.financial",
       "accounting.payment-methods",
       "accounting.posting-rules",
@@ -322,6 +323,12 @@ describe("R1 المهمة 1ب — البحث الموحد يجد المنتقل�
     // والسكرتير لا يجد شيئًا من المنتقلة — كما كان لا يجد المحاسبة قبل R1
     expect(searchSettingsCatalog("قواعد الترحيل", SECRETARY)).toEqual([]);
     expect(searchSettingsCatalog("EVM", SECRETARY)).toEqual([]);
+    for (const role of [MANAGER, DEVELOPER]) {
+      const timezone = searchSettingsCatalog("المنطقة الزمنية", role).find((g) => g.domain.id === "accounting");
+      expect(timezone?.domain.ownerModule).toBe("accounting");
+      expect(timezone?.hits.map((hit) => hit.box.key)).toContain("accounting.localization");
+    }
+    expect(searchSettingsCatalog("المنطقة الزمنية", SECRETARY)).toEqual([]);
     // ولا البحث يعيد مربعات المجالين المخفيين لأي دور
     for (const roles of [SECRETARY, MANAGER, DEVELOPER]) {
       expect(searchSettingsCatalog("الحضور والإجازات", roles)).toEqual([]);
@@ -329,12 +336,13 @@ describe("R1 المهمة 1ب — البحث الموحد يجد المنتقل�
     }
   });
 
-  test("مربعات الكتالوج الثلاثة عشر كلها داخل نطاق البحث الموحد للأدوار المرئية لها", () => {
-    // المدير يرى 11 مربعًا (بلا المطورية) وكلها في searchableDomains
-    expect(visibleBoxes(MANAGER).length).toBe(11);
+  test("مربعات الكتالوج الأربعة عشر كلها داخل نطاق البحث الموحد للأدوار المرئية لها", () => {
+    // المدير يرى 12 مربعًا (بلا المطورية) وكلها في searchableDomains
+    expect(visibleBoxes(MANAGER).length).toBe(12);
     expect(searchableDomains(MANAGER).flatMap((g) => g.boxes.map((b) => b.key)).sort())
       .toEqual(visibleBoxes(MANAGER).map((b) => b.key).sort());
-    // والمطور يرى الثلاثة عشر كلها — لوحات الإعدادات فقط (لا سجلات دليل/يوميات)
+    // والمطور يرى الأربعة عشر كلها — لوحات الإعدادات فقط (لا سجلات دليل/يوميات)
+    expect(visibleBoxes(DEVELOPER).length).toBe(14);
     expect(searchableDomains(DEVELOPER).flatMap((g) => g.boxes.map((b) => b.key)).sort())
       .toEqual(SETTINGS_BOXES.map((b) => b.key).sort());
   });
