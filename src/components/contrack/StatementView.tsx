@@ -226,7 +226,9 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
     customersQuery.data?.customers.find((c) => String(c.id) === customerId)?.name ||
     "";
 
+  const canPrintSelection = canPrint || (kind === "subcontractor" && effectiveContractId === null);
   const onPrint = () => {
+    if (!canPrintSelection) return;
     if (!hasSelection) {
       toast({ title: "اختر طرفًا أولًا", description: "حدد العميل/المقاول ثم اطبع الكشف" });
       return;
@@ -241,7 +243,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
     (kind === "customer" && customerId !== "" && contractId === "all" && directContractId === null);
 
   const onPdfExport = async () => {
-    if (!pdfSupported || pdfBusy) return;
+    if (!canPrint || !pdfSupported || pdfBusy) return;
     const isContract = effectiveContractId !== null;
     const url = isContract
       ? `/api/statement/contract/${effectiveContractId}/pdf${periodQs ? `?${periodQs}` : ""}`
@@ -281,7 +283,7 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
           </div>
         </div>
         <div className="flex items-center gap-1.5 print-hidden">
-          {pdfSupported && (
+          {canPrint && pdfSupported && (
             <Button
               variant="outline"
               size="sm"
@@ -293,10 +295,12 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               {pdfBusy ? "جارٍ إنشاء PDF…" : "▦ كشف PDF"}
             </Button>
           )}
-          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onPrint}>
-            <Printer className="size-4" />
-            طباعة
-          </Button>
+          {canPrintSelection && (
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onPrint}>
+              <Printer className="size-4" />
+              طباعة
+            </Button>
+          )}
         </div>
       </div>
 

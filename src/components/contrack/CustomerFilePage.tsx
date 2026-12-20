@@ -69,7 +69,7 @@ import { errMessage } from "./contrack-types";
 import { formatKWD } from "@/lib/format";
 import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_CLOSED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
 import { ContractingArchive } from "./ContractingArchive";
-import { contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
+import { canPrintStatementPerms, contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
 
 // ==================== أدوات محلية ====================
 
@@ -634,6 +634,7 @@ export function CustomerFilePage({
           <CustomerStatementPanel
             customerId={customerId}
             customerName={customer?.name || ""}
+            canPrint={canPrintStatementPerms(perms, manager)}
             onAuthError={onAuthError}
           />
           {/* ر5 — بوابة العميل: روابط كشف مؤقتة (docs/customer-portal-design.md د8) */}

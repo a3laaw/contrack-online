@@ -56,10 +56,12 @@ function FinCards({ cards }: { cards: FinCardDef[] }) {
 export function CustomerStatementPanel({
   customerId,
   customerName,
+  canPrint,
   onAuthError,
 }: {
   customerId: number;
   customerName: string;
+  canPrint: boolean;
   onAuthError: () => void;
 }) {
   const [from, setFrom] = React.useState("");
@@ -92,7 +94,7 @@ export function CustomerStatementPanel({
   const totals = statementQuery.data?.totals ?? null;
 
   const onPdfExport = async () => {
-    if (pdfBusy) return;
+    if (!canPrint || pdfBusy) return;
     const base = `كشف حساب شامل ${customerName || customerId}`;
     try {
       setPdfBusy(true);
@@ -135,22 +137,24 @@ export function CustomerStatementPanel({
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5"
-              disabled={pdfBusy || statementQuery.isLoading || rows.length === 0}
-              onClick={onPdfExport}
-            >
-              {pdfBusy ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
-              {pdfBusy ? "جارٍ إنشاء PDF…" : "▦ كشف PDF"}
-            </Button>
-            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => window.print()}>
-              <Printer className="size-4" />
-              طباعة
-            </Button>
-          </div>
+          {canPrint && (
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5"
+                disabled={pdfBusy || statementQuery.isLoading || rows.length === 0}
+                onClick={onPdfExport}
+              >
+                {pdfBusy ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
+                {pdfBusy ? "جارٍ إنشاء PDF…" : "▦ كشف PDF"}
+              </Button>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => window.print()}>
+                <Printer className="size-4" />
+                طباعة
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

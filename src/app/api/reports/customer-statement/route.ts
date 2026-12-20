@@ -9,7 +9,8 @@
 //          إجمالي لكل عقد (subtotal) + الإجمالي العام (total)
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { authGuard, jsonError, parseDay } from '@/lib/api-utils'
+import { authGuard, forbidden, jsonError, parseDay } from '@/lib/api-utils'
+import { hasPermission } from '@/lib/auth'
 import { round3 } from '@/lib/format'
 import {
   EPS, addMonths, isSupervisionContract, supervisionStatus, todayNoon,
@@ -143,10 +144,14 @@ async function buildStatement(contractId: number): Promise<{
 }
 
 export async function GET(req: NextRequest) {
-  const g = await authGuard(req)
+  const g = await authGuard(req, 'screen_customers')
   if ('response' in g) return g.response
+  const { id, role } = g.user
+  if (!(await hasPermission(id, role, 'screen_statement'))) return forbidden()
 
   const sp = req.nextUrl.searchParams
+  const contractIdParam = Number(sp.get('contractId') ?? '') || null
+  if (contractIdParam && !(await hasPermission(id, role, 'screen_contracts'))) return forbidden()
   const customerId = Number(sp.get('customerId') ?? '')
   if (!Number.isInteger(customerId) || customerId <= 0) {
     return jsonError('اختيار العميل مطلوب لعرض كشف الحساب', 400)
@@ -154,7 +159,6 @@ export async function GET(req: NextRequest) {
   const customer = await db.customer.findUnique({ where: { id: customerId } })
   if (!customer) return jsonError('العميل غير موجود', 404)
 
-  const contractIdParam = Number(sp.get('contractId') ?? '') || null
   const from = sp.get('from')?.trim() ?? ''
   const to = sp.get('to')?.trim() ?? ''
   const validFrom = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : ''

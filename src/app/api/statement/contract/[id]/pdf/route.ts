@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { authGuard, jsonError, parseDay } from "@/lib/api-utils";
+import { authGuard, forbidden, jsonError, parseDay } from "@/lib/api-utils";
+import { hasPermission } from "@/lib/auth";
 import { buildContractStatement } from "@/lib/report-server";
 import { getSettingsRow } from "@/lib/contrack-server";
 import { buildStatementHtml } from "@/lib/pdf/statement-html";
@@ -19,6 +20,8 @@ type P = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_contracts");
   if ("response" in guard) return guard.response;
+  const { id: userId, role } = guard.user;
+  if (!(await hasPermission(userId, role, "action_print_statement"))) return forbidden();
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isFinite(id) || id <= 0) return jsonError("معرف العقد غير صالح");
