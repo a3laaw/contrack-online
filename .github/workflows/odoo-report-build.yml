@@ -14,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Treasury on live Ledger base
-            commit: 230dcbc5169ca406a88b0a90442e117a16b04480
-            tree: 4058fece8e4465ed661a26f83a6c68dd7403fd34
+          - name: Treasury voucher-type filter
+            commit: 8d2c7f70cf3b91b20f40248ff395c84ca74200a0
+            tree: 9e8302555eb24ad2f1eeb0d7558941f240ede218
     env:
       CI: 'true'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -36,12 +36,12 @@ jobs:
         env:
           CANDIDATE: ${{ matrix.commit }}
           EXPECT_TREE: ${{ matrix.tree }}
-          BASE: 89552afae62e78da40daa54b7f47634c4e3184a3
+          BASE: 230dcbc5169ca406a88b0a90442e117a16b04480
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 35c13094e7764f3777c967744efd235beb0a7128
+          test "$(git rev-parse HEAD^1)" = 51d1b1ed882faa656570ddc6c02eb7f91099afe5
           test "$(git rev-parse HEAD^2)" = "$CANDIDATE"
           git merge-base --is-ancestor "$CANDIDATE" HEAD
           test "$(git rev-parse "$CANDIDATE^")" = "$BASE"
