@@ -16,10 +16,7 @@ jobs:
         include:
           - name: Ledger and Customer Statement
             commit: 89552afae62e78da40daa54b7f47634c4e3184a3
-            tree: 4980ffb226b0b1b9f09b030cff0d10d752f96
-          - name: Treasury
-            commit: 1ba5b5e5ee9f6388db7de7b0e5ab4677d5eaaec2
-            tree: d16b89282dff8b3a49179d060bbc48479d464fbd
+            tree: 4980ffb226b0b1b9f09b030cff0d10d90d752f96
     env:
       CI: 'true'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -44,8 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 89552afae62e78da40daa54b7f47634c4e3184a3
-          test "$(git rev-parse HEAD^2)" = 1ba5b5e5ee9f6388db7de7b0e5ab4677d5eaaec2
+          test "$(git rev-parse HEAD^)" = 156865e7e713b4ae901ee263188d02ac4d1c91ba
           git merge-base --is-ancestor "$CANDIDATE" HEAD
           test "$(git rev-parse "$CANDIDATE^")" = "$BASE"
           test "$(git rev-parse "$CANDIDATE^{tree}")" = "$EXPECT_TREE"
