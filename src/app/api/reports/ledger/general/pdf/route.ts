@@ -4,7 +4,6 @@ import { buildGeneralLedger } from "@/lib/accounting-reports-server";
 import { getSettingsRow } from "@/lib/contrack-server";
 import { buildGeneralLedgerHtml } from "@/lib/pdf/gl-html";
 import { renderHtmlToPdf } from "@/lib/pdf/render-pdf";
-import { reportPeriodText } from "@/lib/report-period";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -46,7 +45,10 @@ export async function GET(req: NextRequest) {
   const html = buildGeneralLedgerHtml(
     {
       account: { code: result.account.code, name: result.account.name, nature: result.account.nature, type: result.account.type },
-      periodText: reportPeriodText(from, to, "كامل الدفتر"),
+      periodText:
+        from || to
+          ? `${from || "بداية الدفتر"} ← ${to || "آخر الدفتر"}`
+          : "كامل الدفتر",
       filtersText: filterParts.length ? `الفلاتر: ${filterParts.join(" · ")}` : undefined,
       opening: result.opening,
       rows: result.rows.map((r) => ({

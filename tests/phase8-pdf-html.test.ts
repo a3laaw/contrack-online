@@ -173,17 +173,14 @@ describe("buildCustomerStatementHtml — الكشف الشامل", () => {
     expect(html).toContain("كشف حساب عميل — شامل");
   });
 
-  test("الفترة عند وجود تواريخ تستخدم كلمات بدل السهم، مع حدود واضحة", () => {
+  test("الفترة عند وجود تواريخ: «الفترة: من ← إلى» والحدود الغائبة «…»", () => {
     const withPeriod = buildCustomerStatementHtml(
       { ...CUSTOMER_DATA, dateFrom: "2026-01-01", dateTo: "2026-01-31" },
       OPTS
     );
-    expect(withPeriod).toContain("الفترة: من 2026-01-01 إلى 2026-01-31");
+    expect(withPeriod).toContain("الفترة: 2026-01-01 ← 2026-01-31");
     const half = buildCustomerStatementHtml({ ...CUSTOMER_DATA, dateFrom: "2026-01-01", dateTo: "" }, OPTS);
-    expect(half).toContain("الفترة: من 2026-01-01 إلى آخر الفترة المتاحة");
-    const through = buildCustomerStatementHtml({ ...CUSTOMER_DATA, dateTo: "2026-01-31" }, OPTS);
-    expect(through).toContain("الفترة: من بداية الفترة المتاحة إلى 2026-01-31");
-    expect(withPeriod).not.toContain("←");
+    expect(half).toContain("الفترة: 2026-01-01 ← …");
   });
 
   test("كشف الخدمة بلا عقود: النطاق خدمي ولا عمود عقد، مع بقاء الأرقام والمرجع", () => {

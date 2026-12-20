@@ -46,7 +46,6 @@ import type {
 import { errMessage, isManagerRole } from "./contrack-types";
 import { canPrintStatementPerms, contractingEnabledPerms, permAllows, type PermsMap } from "./nav-perms";
 import { formatKWD } from "@/lib/format";
-import { reportPeriodText } from "@/lib/report-period";
 
 interface StatementViewProps {
   user: User;
@@ -522,11 +521,6 @@ export function StatementView({ user, onAuthError, perms, presetTarget, onConsum
               <p className="text-xs text-muted-foreground">
                 الكشف الشامل للعميل: <span className="font-medium text-foreground">{selectedCustomerName}</span>
                 {(contractingOn || (customerStatementQuery.data?.contractsCount ?? 0) > 0) && <> · {customerStatementQuery.data?.contractsCount ?? 0} عقد</>}
-              </p>
-            )}
-            {customerStatementQuery.data && (
-              <p className="hidden text-sm print:block">
-                الفترة: {reportPeriodText(customerStatementQuery.data.dateFrom, customerStatementQuery.data.dateTo)}
               </p>
             )}
             <StatementTable

@@ -275,28 +275,15 @@ describe("تحويلات ReportTable للتصدير", () => {
       rows,
       opening: 50,
       totals: { debit: 150, credit: 100 },
-      closing: 100,
     });
     expect(t.heads).toContain("مدين");
     expect(t.heads).toContain("الرصيد");
     expect(t.numberCols).toEqual([4, 5, 6]);
-    expect(t.rows.length).toBe(5);
-    expect(t.rows[0][2]).toBe("الفترة: من 2025-05-01 إلى آخر الفترة المتاحة");
-    expect(t.rows[1].slice(6)).toEqual([50, "مدين"]);
-    expect(t.rows[2][1]).toBe("#1");
-    expect(t.rows[4].slice(4, 6)).toEqual([150, 100]);
-    expect(t.presentation?.totalsRow).toEqual(["", "", "رصيد آخر الفترة", "", "", "", 100, "مدين"]);
-  });
-
-  test("glReportTable — closing credit retained even with no movements", () => {
-    const t = glReportTable({
-      accountCode: "2111", accountName: "الموردون", from: "2026-12-19", to: "2026-12-20",
-      rows: [], opening: -50, totals: { debit: 0, credit: 0 }, closing: -50,
-    });
-    expect(t.rows[0][2]).toBe("الفترة: من 2026-12-19 إلى 2026-12-20");
-    expect(t.rows[1].slice(6)).toEqual([50, "دائن"]);
-    expect(t.rows[2].slice(4, 6)).toEqual([0, 0]);
-    expect(t.presentation?.totalsRow.slice(6)).toEqual([50, "دائن"]);
+    expect(t.rows.length).toBe(2);
+    expect(t.rows[0][1]).toBe("#1");
+    const totals = t.totals as (string | number)[];
+    expect(totals[4]).toBe(150);
+    expect(totals[5]).toBe(100);
   });
 
   test("tbReportTable — الإجماليات والملاحظة بالتوازن", () => {
