@@ -14,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Ledger and Customer Statement
-            commit: 89552afae62e78da40daa54b7f47634c4e3184a3
-            tree: 4980ffb226b0b1b9f09b030cff0d10d90d752f96
+          - name: Treasury on live Ledger base
+            commit: 230dcbc5169ca406a88b0a90442e117a16b04480
+            tree: 4058fece8e4465ed661a26f83a6c68dd7403fd34
     env:
       CI: 'true'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -36,12 +36,13 @@ jobs:
         env:
           CANDIDATE: ${{ matrix.commit }}
           EXPECT_TREE: ${{ matrix.tree }}
-          BASE: f4d1952552651d085dd4f2501b953d2af0516699
+          BASE: 89552afae62e78da40daa54b7f47634c4e3184a3
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 156865e7e713b4ae901ee263188d02ac4d1c91ba
+          test "$(git rev-parse HEAD^1)" = 35c13094e7764f3777c967744efd235beb0a7128
+          test "$(git rev-parse HEAD^2)" = "$CANDIDATE"
           git merge-base --is-ancestor "$CANDIDATE" HEAD
           test "$(git rev-parse "$CANDIDATE^")" = "$BASE"
           test "$(git rev-parse "$CANDIDATE^{tree}")" = "$EXPECT_TREE"
