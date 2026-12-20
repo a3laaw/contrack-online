@@ -1,4 +1,5 @@
 import type { ReportPresentation } from "@/lib/report-presentation";
+import { treasuryVoucherTypes } from "@/lib/report-voucher-filter";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -1332,10 +1333,9 @@ export async function reportSubcontractors(): Promise<ReportTable> {
 export async function reportVouchers(opts: { from?: string; to?: string; option?: string }): Promise<ReportTable> {
   const from = opts.from || "";
   const to = opts.to || "";
-  const option = opts.option || "all";
   const where: Prisma.VoucherWhereInput = {
     cancelled: false,
-    vtype: { in: ["receipt", "payment", "custody_return", "salary_deduction"] },
+    vtype: { in: treasuryVoucherTypes(opts.option) },
   };
   if (from || to) where.vdate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
   const rows0 = await db.voucher.findMany({
@@ -1366,8 +1366,6 @@ export async function reportVouchers(opts: { from?: string; to?: string; option?
     const isPartner = v.partyType === "partner";
     const isSettlement = Boolean(v.custodyAccountId) && Boolean(v.expenseGroupRef);
     const amount = Number(v.amount);
-    if (option === "income" && v.vtype !== "receipt") continue;
-    if (option === "expenses" && !(v.vtype === "payment" || v.vtype === "custody_return" || v.vtype === "salary_deduction")) continue;
     rows.push([
       idx++, v.vdate, v.voucherNumber, typeLabel[v.vtype] || v.vtype,
       v.party || (v.partyType === "customer" ? "عميل" : "") || "",

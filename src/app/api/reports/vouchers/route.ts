@@ -3,7 +3,7 @@ import { authGuard, ok, parseDay, featureGuard } from "@/lib/api-utils";
 import { REPORT_FEATURE } from "@/lib/report-features";
 import { reportVouchers } from "@/lib/report-server";
 
-/** إيرادات ومصروفات — GET /api/reports/vouchers?from&to&vtype=income|expenses|all (يُقبل option بدلًا من vtype) */
+/** vtype: receipt | payment | custody_return | salary_deduction | all. Legacy income/expenses and option remain accepted. */
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req, "report_vouchers");
   if ("response" in guard) return guard.response;
