@@ -45,7 +45,10 @@ mock.module("@/lib/report-server", () => ({
   buildCustomerStatement: async () => { financialReads.push("customer statement"); return fileStatement; },
   buildContractStatement: async () => { financialReads.push("contract statement"); return fileStatement; },
 }));
-mock.module("@/lib/contrack-server", () => ({ getSettingsRow: async () => ({}) }));
+mock.module("@/lib/contrack-server", () => ({
+  getSettingsRow: async () => ({}),
+  loadContractCore: async () => { financialReads.push("contract summary"); return null; },
+}));
 mock.module("@/lib/pdf/statement-html", () => ({
   buildCustomerStatementHtml: () => "customer statement",
   buildStatementHtml: () => "contract statement",
@@ -55,6 +58,7 @@ const { issueToken } = await import("@/lib/session-token");
 const { GET: report } = await import("@/app/api/reports/customer-statement/route");
 const { GET: readCustomer } = await import("@/app/api/statement/customer/[id]/route");
 const { GET: readContract } = await import("@/app/api/statement/contract/[id]/route");
+const { GET: bulkPrint } = await import("@/app/api/customer-file/[id]/print/route");
 const { GET: customerPdf } = await import("@/app/api/statement/customer/[id]/pdf/route");
 const { GET: contractPdf } = await import("@/app/api/statement/contract/[id]/pdf/route");
 const byId = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -63,6 +67,8 @@ const request = (path: string, signedIn = true) => new NextRequest(`http://local
 });
 const legacy = (filter = "", signedIn = true) => report(request(`/api/reports/customer-statement?customerId=1${filter}`, signedIn));
 const callCustomerPdf = () => customerPdf(request("/api/statement/customer/1/pdf"), byId("1"));
+const callFilteredCustomerPdf = () => customerPdf(request("/api/statement/customer/1/pdf?contractId=2"), byId("1"));
+const callBulkPrint = () => bulkPrint(request("/api/customer-file/1/print"), byId("1"));
 const callContractPdf = () => contractPdf(request("/api/statement/contract/2/pdf"), byId("2"));
 const beforeReadDenial = async (call: () => Promise<Response>, status: number) => {
   financialReads.length = 0;
@@ -89,7 +95,9 @@ assert.equal((await legacy("&contractId=2")).status, 200);
 
 overrides.set("action_print_statement", false);
 await beforeReadDenial(callCustomerPdf, 403);
+await beforeReadDenial(callFilteredCustomerPdf, 403);
 await beforeReadDenial(callContractPdf, 403);
+await beforeReadDenial(callBulkPrint, 403);
 assert.equal((await readCustomer(request("/api/statement/customer/1"), byId("1"))).status, 200);
 assert.equal((await readContract(request("/api/statement/contract/2"), byId("2"))).status, 200);
 
@@ -102,7 +110,20 @@ for (const [key, pdf] of [["screen_customers", callCustomerPdf], ["screen_contra
   assert.equal(allowed.status, 200);
   assert.match(allowed.headers.get("content-type") ?? "", /^application\/pdf/);
 }
+overrides.set("screen_contracts", false);
+await beforeReadDenial(callFilteredCustomerPdf, 403);
+assert.equal((await callCustomerPdf()).status, 200);
+overrides.delete("screen_contracts");
+assert.equal((await callFilteredCustomerPdf()).status, 200);
+overrides.set("screen_customers", false);
+await beforeReadDenial(callBulkPrint, 403);
+overrides.delete("screen_customers");
+const bulk = await callBulkPrint();
+assert.equal(bulk.status, 200);
+assert.match(bulk.headers.get("content-type") ?? "", /^text\/html/);
+assert.match(await bulk.text(), /Fixture customer/);
 role = "admin";
 overrides.set("action_print_statement", false);
 assert.equal((await callCustomerPdf()).status, 200);
 assert.equal((await callContractPdf()).status, 200);
+assert.equal((await callBulkPrint()).status, 200);

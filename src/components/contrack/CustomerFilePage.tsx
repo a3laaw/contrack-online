@@ -149,6 +149,7 @@ export function CustomerFilePage({
   const { toast } = useToast();
   const qc = useQueryClient();
   const manager = user.role === "admin" || user.role === "developer";
+  const canPrint = canPrintStatementPerms(perms, manager);
   // بند الدفعة 2 — عناصر المقاولات على نطاق الموديولات من مصدر الحالة المركزي (الجلسة)
   const contractingOn = contractingEnabledPerms(user.modules);
 
@@ -328,9 +329,11 @@ export function CustomerFilePage({
               <FileText className="size-4" />
               كشف حساب
             </Button>
-            <Button variant="outline" className="h-9 gap-1.5" onClick={() => window.open(`/api/customer-file/${customerId}/print`, "_blank")} title="طباعة كل المستندات">
-              🖨 طباعة
-            </Button>
+            {canPrint && (
+              <Button variant="outline" className="h-9 gap-1.5" onClick={() => window.open(`/api/customer-file/${customerId}/print`, "_blank")} title="طباعة كل المستندات">
+                🖨 طباعة
+              </Button>
+            )}
             {!(canOpenArchive && page === "contracts") && <>
               <Button variant="outline" className="h-9 gap-1.5" onClick={() => setEditPage(true)} title="تعديل البيانات">
                 <Pencil className="size-4" />
@@ -634,7 +637,7 @@ export function CustomerFilePage({
           <CustomerStatementPanel
             customerId={customerId}
             customerName={customer?.name || ""}
-            canPrint={canPrintStatementPerms(perms, manager)}
+            canPrint={canPrint}
             onAuthError={onAuthError}
           />
           {/* ر5 — بوابة العميل: روابط كشف مؤقتة (docs/customer-portal-design.md د8) */}

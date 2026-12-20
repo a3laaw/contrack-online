@@ -25,18 +25,20 @@ export async function GET(req: NextRequest, { params }: P) {
   if (!Number.isFinite(id) || id <= 0) return jsonError("معرف العميل غير صالح");
 
   const sp = req.nextUrl.searchParams;
-  const contractId = Number(sp.get("contractId") || 0);
+  const requestedContractId = Number(sp.get("contractId") || 0);
+  const contractId = Number.isFinite(requestedContractId) && requestedContractId > 0 ? requestedContractId : undefined;
+  if (contractId !== undefined && !(await hasPermission(userId, role, "screen_contracts"))) return forbidden();
   const from = parseDay(sp.get("from"));
   const to = parseDay(sp.get("to"));
 
   const data = await buildCustomerStatement(id, {
-    contractId: Number.isFinite(contractId) && contractId > 0 ? contractId : undefined,
+    contractId,
     from,
     to,
   });
   if (!data) {
     return jsonError(
-      Number.isFinite(contractId) && contractId > 0
+      contractId !== undefined
         ? "العميل أو العقد غير موجود (أو العقد تابع لعميل آخر/ملغى)"
         : "العميل غير موجود",
       404

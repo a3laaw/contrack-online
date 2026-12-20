@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { authGuard } from "@/lib/api-utils";
+import { authGuard, forbidden } from "@/lib/api-utils";
+import { hasPermission } from "@/lib/auth";
 import { EPS, r3, todayStr } from "@/lib/contrack-core";
 import { loadContractCore } from "@/lib/contrack-server";
 import { CONTRACT_STATUS_CANCELLED, CONTRACT_STATUS_DRAFT } from "@/lib/contract-status-constants";
@@ -31,6 +32,8 @@ const VT_LABEL: Record<string, string> = {
 export async function GET(req: NextRequest, { params }: P) {
   const guard = await authGuard(req, "screen_customers");
   if ("response" in guard) return guard.response;
+  const { id: userId, role } = guard.user;
+  if (!(await hasPermission(userId, role, "action_print_statement"))) return forbidden();
 
   const { id: idStr } = await params;
   const id = Number(idStr);
