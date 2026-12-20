@@ -334,7 +334,8 @@ describe("الأدوار — السكرتير والمدير والمطور", ()
 
   test("المدير يرى كل شيء بلا الشركات وأدوات المطور (Task 97)", () => {
     const keys = visibleBoxes(MANAGER).map((b) => b.key);
-    expect(keys).toHaveLength(11); // S3-1: كانت 12 — مربع general.print-options الميت حُذف
+    expect(keys).toHaveLength(12); // R4.1 adds the company timezone box.
+    expect(keys).toContain("accounting.localization");
     expect(keys.every((k) => !k.startsWith("developer."))).toBe(true);
     expect(keys).toContain("general.company-identity");
     expect(keys).toContain("accounting.posting-rules");

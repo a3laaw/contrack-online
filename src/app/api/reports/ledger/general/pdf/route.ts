@@ -4,6 +4,8 @@ import { buildGeneralLedger } from "@/lib/accounting-reports-server";
 import { getSettingsRow } from "@/lib/contrack-server";
 import { buildGeneralLedgerHtml } from "@/lib/pdf/gl-html";
 import { renderHtmlToPdf } from "@/lib/pdf/render-pdf";
+import { formatCompanyIssueStamp } from "@/lib/company-localization";
+import { readCompanyTimeZone } from "@/lib/settings-store-server";
 import { reportPeriodText } from "@/lib/report-period";
 
 export const runtime = "nodejs";
@@ -32,7 +34,7 @@ export async function GET(req: NextRequest) {
   const result = await buildGeneralLedger({ accountId, from, to, customerId, contractId, subContractId, costCenter });
   if (!result) return jsonError("الحساب غير موجود في دليل الشركة.", 404);
 
-  const settings = await getSettingsRow();
+  const [settings, timeZone] = await Promise.all([getSettingsRow(), readCompanyTimeZone(guard.user.companyId)]);
   const s = settings as unknown as Record<string, unknown>;
   const hexColor = (v: unknown) =>
     typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : undefined;
@@ -74,6 +76,7 @@ export async function GET(req: NextRequest) {
         email: settings.companyEmail,
       },
       currency: settings.currency || "د.ك",
+      issuedAt: formatCompanyIssueStamp(new Date(), timeZone),
       primary: hexColor(s.invoice_primary ?? s.invoicePrimary),
       accent: hexColor(s.invoice_accent ?? s.invoiceAccent),
     }

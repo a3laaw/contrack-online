@@ -753,6 +753,7 @@ function AppRoot() {
       )}
       {view === "settings" && (
         <SettingsView
+          key={user.companyId}
           user={user}
           onAuthError={onAuthError}
           initialSection={settingsSection}

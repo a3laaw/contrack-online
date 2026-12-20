@@ -5,6 +5,7 @@
  * الوحدة نقية (بلا server-only) لتُستخدم في الاختبارات والمسارات معًا.
  */
 
+import { DEFAULT_COMPANY_TIME_ZONE, formatCompanyIssueStamp } from "../company-localization";
 import { ARABIC_FONT_FACE_CSS, ARABIC_TEXT_SHAPE_CSS } from "./font-data";
 import { DEFAULT_PRIMARY, DEFAULT_ACCENT, fmt3 } from "./statement-html";
 
@@ -60,13 +61,6 @@ function lightTint(hex: string): string {
   const g = Math.round(((n >> 8) & 255) * 0.12 + 255 * 0.88);
   const b = Math.round((n & 255) * 0.12 + 255 * 0.88);
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0").toUpperCase()}`;
-}
-
-function nowStamp(): string {
-  // بند الدفعة 4 — توقيت الكويت صراحةً (كانت ساعة الخادم المحلية) — YYYY-MM-DD HH:MM
-  const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const hm = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuwait", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-  return `${d} ${hm}`;
 }
 
 function moneyCell(v: number, cls: string): string {
@@ -198,7 +192,7 @@ export function buildGeneralLedgerHtml(data: GlPdfData, opts: GlPdfOpts): string
   <div class="tot-row"><span class="tot-label">رصيد آخر الفترة</span><span class="tot-value ${data.closing >= 0 ? "pos" : "neg"}">${fmt3(Math.abs(data.closing))} ${esc(currency)} ${closingSideTxt}</span></div>
 </div>
 <div class="footer">
-  الحركات من القيود المنشورة حصرًا — الأستاذ العام مصدر الحقيقة · أُصدر ${esc(opts.issuedAt || nowStamp())}
+  الحركات من القيود المنشورة حصرًا — الأستاذ العام مصدر الحقيقة · أُصدر ${esc(opts.issuedAt || formatCompanyIssueStamp(new Date(), DEFAULT_COMPANY_TIME_ZONE))}
 </div>`;
 
   return `<!DOCTYPE html>

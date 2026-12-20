@@ -44,12 +44,14 @@ export function clearStoredToken() {
 }
 
 interface RequestOptions {
+  expectedCompanyId?: number;
   method?: string;
   body?: unknown;
 }
 
 export async function apiFetch<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (opts.expectedCompanyId !== undefined) headers["X-Expected-Company-Id"] = String(opts.expectedCompanyId);
   const token = getStoredToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(path, {

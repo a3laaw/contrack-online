@@ -135,6 +135,16 @@ export const SETTINGS_BOXES: SettingsBoxDef[] = [
 
   // ===== المحاسبة =====
   {
+    key: "accounting.localization",
+    domain: "accounting",
+    section: "إعدادات الشركة المحلية",
+    title: "المنطقة الزمنية للشركة",
+    description: "توقيت إصدار PDF دفتر الأستاذ دون تغيير أي تاريخ محاسبي",
+    keywords: ["المنطقة الزمنية", "توقيت الشركة", "التوطين", "Asia/Kuwait"],
+    roles: "manager",
+    kind: "group",
+  },
+  {
     key: "accounting.financial",
     domain: "accounting",
     section: "الإعدادات المالية",

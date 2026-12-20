@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 
+import { COMPANY_TIME_ZONE_KEY } from "@/lib/company-localization";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { validateAccountDefaultChange } from "@/lib/default-accounts-server";
 import { readCompanySettingsResolved, writeCompanySettings } from "@/lib/settings-store-server";
@@ -15,11 +16,28 @@ import { readCompanySettingsResolved, writeCompanySettings } from "@/lib/setting
  *          صريح في الاستجابة عند تغيير حساب عليه حركة (بلا أثر رجعي) — وسجل تدقيق
  *          قبل/بعد داخل المعاملة نفسها. الجدول غير المُطبَّق ⇒ 503 برسالة عربية صريحة.
  */
+function sessionCompanyError(req: NextRequest, companyId: number) {
+  if (companyId <= 0) return jsonError("اختر شركة أولًا.", 400);
+  const expected = req.headers.get("x-expected-company-id");
+  // This is only a precondition for a stale page, never a way to select the company.
+  if (expected !== null && expected !== String(companyId)) {
+    return jsonError("تغيّرت الشركة المفتوحة. أعد تحميل الصفحة.", 409);
+  }
+}
+
+function settingMap(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
 export async function GET(req: NextRequest) {
   const guard = await authGuard(req);
   if ("response" in guard) return guard.response;
-  const result = await readCompanySettingsResolved();
-  return ok(result);
+  const companyId = guard.user.companyId;
+  const contextError = sessionCompanyError(req, companyId);
+  if (contextError) return contextError;
+  const response = ok({ companyId, ...await readCompanySettingsResolved(companyId) });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }
 
 export async function PUT(req: NextRequest) {
@@ -28,31 +46,38 @@ export async function PUT(req: NextRequest) {
   if (guard.user.role !== "admin" && guard.user.role !== "developer") {
     return jsonError("حفظ الإعدادات الموحدة للمدير والمطور فقط", 403);
   }
+  const companyId = guard.user.companyId;
+  const contextError = sessionCompanyError(req, companyId);
+  if (contextError) return contextError;
   let body: unknown;
   try {
     body = await req.json();
   } catch {
     return jsonError("جسم الطلب ليس JSON صالحًا", 400);
   }
-  const changes = (body as { changes?: unknown })?.changes;
-  if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+  const { changes, expected } = (body ?? {}) as { changes?: unknown; expected?: unknown };
+  if (!settingMap(body) || Object.hasOwn(body, "companyId")
+    || !settingMap(changes) || (expected !== undefined && !settingMap(expected))) {
     return jsonError("أرسل التغييرات بالشكل { changes: { المفتاح: القيمة } }", 400);
   }
-  const changeMap = changes as Record<string, unknown>;
+  if (Object.hasOwn(changes, COMPANY_TIME_ZONE_KEY)
+    && (!expected || !Object.hasOwn(expected, COMPANY_TIME_ZONE_KEY) || !req.headers.has("x-expected-company-id"))) {
+    return jsonError("أعد تحميل المنطقة الزمنية للشركة قبل تعديلها.", 400);
+  }
   // تحقق مفاتيح الحسابات الحقلي (S2-2) قبل أي كتابة — أي رفق يرفض الدفعة كلها
   const warnings: string[] = [];
-  for (const [key, raw] of Object.entries(changeMap)) {
+  for (const [key, raw] of Object.entries(changes)) {
     const v = await validateAccountDefaultChange(key, raw);
     if (!v.ok) return jsonError(v.error || `قيمة غير صالحة للمفتاح «${key}»`, 400);
     warnings.push(...v.warnings);
   }
   try {
-    const result = await writeCompanySettings(changeMap, guard.user.username);
-    const after = await readCompanySettingsResolved();
-    return ok({ written: result.written, warnings, audits: result.audits, ...after });
+    const result = await writeCompanySettings(companyId, changes, guard.user.username, expected);
+    return ok({ companyId, warnings, ...result });
   } catch (e) {
     const status = (e as { status?: number })?.status;
     if (status) return jsonError(e instanceof Error ? e.message : "خطأ في حفظ الإعدادات", status);
-    return jsonError(e instanceof Error ? e.message : "خطأ في حفظ الإعدادات", 500);
+    console.error("[company-settings] فشل حفظ إعدادات الشركة:", e);
+    return jsonError("تعذر حفظ إعدادات الشركة.", 500);
   }
 }

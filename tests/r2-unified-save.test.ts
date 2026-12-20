@@ -60,7 +60,8 @@ describe("R2 المهمة 1 — عقود نقاط النهاية والعناو�
     expect(SAVE_ENDPOINTS[SAVE_PANEL_IDS.settings]).toBe("/api/settings");
     expect(SAVE_ENDPOINTS[SAVE_PANEL_IDS.postingRules]).toBe("/api/posting-rules");
     expect(SAVE_ENDPOINTS[SAVE_PANEL_IDS.visitsConfig]).toBe("/api/visits/config");
-    expect(Object.keys(SAVE_ENDPOINTS).sort()).toEqual(["posting-rules", "settings", "visits-config"]);
+    expect(SAVE_ENDPOINTS[SAVE_PANEL_IDS.companySettings]).toBe("/api/company-settings");
+    expect(Object.keys(SAVE_ENDPOINTS).sort()).toEqual(["company-settings", "posting-rules", "settings", "visits-config"]);
   });
 
   test("عناوين فشل الحفظ حرفية كما كانت أزرار اللوحات — «تعذر حفظ القواعد» للقواعد", () => {

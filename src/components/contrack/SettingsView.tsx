@@ -33,7 +33,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { ApiError, apiGet, apiPut } from "./api";
+import { ApiError, apiFetch, apiGet, apiPut } from "./api";
 import type { PaymentMethodsResponse, SettingsResponse, User } from "./contrack-types";
 import { errMessage } from "./contrack-types";
 import {
@@ -78,7 +78,17 @@ import { CompaniesTab } from "./settings/companies-tab";
 import { VisitsTab, type VisitConfigDTO } from "./settings/visits-tab";
 import { PostingRulesTab, type PostingRulesResponse } from "./settings/posting-rules-tab";
 import { DeveloperTab } from "./settings/developer-tab";
+import { CompanyLocalizationCard } from "./settings/company-localization-card";
+import { COMPANY_TIME_ZONE_KEY, validateCompanyTimeZone } from "@/lib/company-localization";
+import type { CompanySettingsResolved } from "@/lib/settings-store-core";
 import type { SettingsFormDTO } from "./settings/shared";
+
+type CompanySettingsResponse = CompanySettingsResolved & { companyId: number; written?: number };
+
+function zoneSource(data: CompanySettingsResponse | undefined) {
+  const setting = data?.settings.find((row) => row.key === COMPANY_TIME_ZONE_KEY);
+  return typeof setting?.value === "string" ? { timeZone: setting.value, source: setting.source } : null;
+}
 
 interface SettingsViewProps {
   user: User;
@@ -199,6 +209,15 @@ export function SettingsView({
     enabled: manager && visitsBoxShown,
   });
 
+  const companyId = user.companyId ?? 0;
+  const companySettingsQueryKey = ["company-settings", companyId] as const;
+  const localizationBoxShown = panelsRendered && !!shownGroup?.boxes.some((b) => b.key === "accounting.localization");
+  const companySettingsQuery = useQuery<CompanySettingsResponse>({
+    queryKey: companySettingsQueryKey,
+    queryFn: () => apiFetch<CompanySettingsResponse>("/api/company-settings", { expectedCompanyId: companyId }),
+    enabled: manager && localizationBoxShown && companyId > 0,
+  });
+
   const [form, setForm] = React.useState<SettingsFormDTO | null>(null);
   React.useEffect(() => {
     if (settingsQuery.data?.settings) setForm(settingsQuery.data.settings as SettingsFormDTO);
@@ -218,7 +237,13 @@ export function SettingsView({
   const posting = resolvePostingEdits(postingRulesQuery.data?.rules ?? [], postingEdits);
   const visitsServer = visitsDraftFromData(visitsConfigQuery.data);
   const visits = visitsServer ? resolveFieldEdits(visitsServer, visitsEdits) : null;
-  const conflict = posting.conflict || visits?.conflict;
+  const [zoneEdits, setZoneEdits] = React.useState<FieldEdits<{ timeZone: string }>>({});
+  const zoneServer = zoneSource(companySettingsQuery.data);
+  const zoneDraft = zoneServer ? resolveFieldEdits({ timeZone: zoneServer.timeZone }, zoneEdits) : null;
+  const zoneEditable = companySettingsQuery.data?.companyId === companyId && companySettingsQuery.data.applied;
+  const zone = validateCompanyTimeZone(zoneDraft?.value.timeZone);
+  const zoneEdit = zoneEdits.timeZone;
+  const conflict = posting.conflict || visits?.conflict || zoneDraft?.conflict;
   const unified = buildUnifiedSaveState([
     { id: SAVE_PANEL_IDS.settings, ready: !!form, changedCount, payload: changed },
     {
@@ -232,6 +257,12 @@ export function SettingsView({
       ready: !visits?.conflict && !!visitsConfigQuery.data?.editable && !visitsConfigQuery.isError && !!visits && isVisitsConfigValid(visits.value),
       changedCount: visits?.count ?? Object.keys(visitsEdits).length,
       payload: null,
+    },
+    {
+      id: SAVE_PANEL_IDS.companySettings,
+      ready: zoneEditable && !companySettingsQuery.isError && !zoneDraft?.conflict && !!zone && !!zoneEdit,
+      changedCount: zoneDraft?.count ?? Object.keys(zoneEdits).length,
+      payload: zone && zoneEdit ? { changes: { [COMPANY_TIME_ZONE_KEY]: zone }, expected: { [COMPANY_TIME_ZONE_KEY]: zoneEdit.before } } : null,
     },
   ]);
   const dirty = unified.dirty;
@@ -302,7 +333,7 @@ export function SettingsView({
                 fail(error, "حُفظت القواعد، لكن تعذر تحميلها من الخادم");
               }
             } else setPostingEdits({});
-          } else {
+          } else if (entry.id === SAVE_PANEL_IDS.visitsConfig) {
             await qc.cancelQueries({ queryKey: ["visits-config"], exact: true });
             const fresh = await apiGet<VisitConfigDTO>(entry.endpoint);
             qc.setQueryData(["visits-config"], fresh);
@@ -320,8 +351,24 @@ export function SettingsView({
               savedFields += pending.count;
             }
             setVisitsEdits({});
+          } else if (entry.id === SAVE_PANEL_IDS.companySettings) {
+            if (!zone || !zoneEdit) continue;
+            const response = await apiFetch<CompanySettingsResponse>(entry.endpoint, {
+              method: "PUT",
+              expectedCompanyId: companyId,
+              body: entry.payload,
+            });
+            await qc.cancelQueries({ queryKey: companySettingsQueryKey, exact: true });
+            qc.setQueryData(companySettingsQueryKey, response);
+            // Preserve edits typed while the request was in flight.
+            setZoneEdits((pending) => !pending.timeZone || pending.timeZone === zoneEdit
+              ? {} : editFields({ timeZone: zone }, {}, "timeZone", pending.timeZone.after));
+            savedFields += response.written ?? 0;
           }
         } catch (e) {
+          if (entry.id === SAVE_PANEL_IDS.companySettings && e instanceof ApiError && (e.status === 409 || e.status === 503)) {
+            void qc.invalidateQueries({ queryKey: companySettingsQueryKey, exact: true });
+          }
           fail(e, SAVE_FAIL_TITLES[entry.id]);
           if (e instanceof ApiError && e.status === 401) break;
         }
@@ -339,10 +386,11 @@ export function SettingsView({
   );
 
   const discard = React.useCallback(() => {
-    // R2 — التجاهل يصفّر مسودات اللوحات الثلاث: النموذج ولوحة القواعد ولوحة الزيارات
+    // Clear all unsaved panel drafts.
     if (original) setForm(original);
     setPostingEdits({});
     setVisitsEdits({});
+    setZoneEdits({});
   }, [original]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
@@ -404,6 +452,19 @@ export function SettingsView({
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <CompanyIdentityCard form={form!} upd={upd} /> : formBox;
       case "general.print-identity":
         return <PrintIdentityCard />;
+      case "accounting.localization":
+        if (!companyId) return <p className="text-sm text-muted-foreground">اختر شركة لعرض إعدادات المنطقة الزمنية.</p>;
+        if (companySettingsQuery.isError && !zoneServer) return <FormErrorCard error={companySettingsQuery.error} />;
+        return zoneServer && zoneDraft ? (
+          <CompanyLocalizationCard
+            timeZone={zoneDraft.value.timeZone}
+            source={zoneServer.source}
+            editable={zoneEditable}
+            valid={zone !== null}
+            conflict={zoneDraft.conflict}
+            onChange={(value) => setZoneEdits((prev) => editFields({ timeZone: zoneServer.timeZone }, prev, "timeZone", value))}
+          />
+        ) : formBox;
       case "accounting.financial":
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <FinancialSettingsCard form={form!} upd={upd} methodsQuery={methodsQuery} /> : formBox;
       case "accounting.payment-methods":

@@ -9,14 +9,17 @@
  * كل الاستعلامات عبر غلاف db محصورة بالشركة من الجلسة (درس T111).
  */
 
-import { db } from "@/lib/db";
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { db, forCompany } from "@/lib/db";
+import { COMPANY_TIME_ZONE_KEY, DEFAULT_COMPANY_TIME_ZONE } from "./company-localization";
 import {
-  type ResolvedStoreValue,
+  type CompanySettingsResolved,
   type SettingsAuditRecord,
   buildAuditRecord,
   COMPANY_SETTING_DEFS,
-  COMPANY_SETTING_DEFS_BY_KEY,
   resolveAllStoreValues,
+  resolveStoreValue,
   validateStoreValue,
 } from "./settings-store-core";
 
@@ -69,103 +72,119 @@ export function storedRowsToMap(rows: StoredSettingRow[]): Record<string, unknow
   return out;
 }
 
-/**
- * كل المفاتيح المعلنة بحسمها (مخزن يفوز وإلا الافتراضي) + بيانات التطبيق:
- * applied=false ⇒ الجدول غير مُطبَّق والواجهة تعرض القيم الافتراضية بشارة صريحة.
- */
-export async function readCompanySettingsResolved(): Promise<{
-  applied: boolean;
-  settings: (ResolvedStoreValue & { updatedBy: string; updatedAt: string | null })[];
-}> {
-  let rows: StoredSettingRow[];
-  let applied = true;
-  try {
-    rows = await db.companySetting.findMany({
-      select: { key: true, value: true, updatedBy: true, updatedAt: true },
-    });
-  } catch (e) {
-    if (!isStoreNotApplied(e)) throw e;
-    rows = [];
-    applied = false;
-  }
-  const map = storedRowsToMap(rows);
+type SettingValue = string | boolean | number;
+type SettingsClient = Pick<Prisma.TransactionClient, "companySetting" | "settingsAudit">;
+
+function resolvedResponse(rows: StoredSettingRow[], applied: boolean): CompanySettingsResolved {
   const meta = new Map(rows.map((r) => [r.key, r]));
-  const settings = resolveAllStoreValues(map).map((s) => ({
+  const settings = resolveAllStoreValues(storedRowsToMap(rows)).map((s) => ({
     ...s,
     updatedBy: s.source === "stored" ? (meta.get(s.key)?.updatedBy ?? "") : "",
-    updatedAt:
-      s.source === "stored" && meta.get(s.key)?.updatedAt
-        ? (meta.get(s.key)!.updatedAt as Date).toISOString()
-        : null,
+    updatedAt: s.source === "stored" ? (meta.get(s.key)?.updatedAt.toISOString() ?? null) : null,
   }));
   return { applied, settings };
 }
 
-/**
- * كتابة دفعة واحدة: تحقق شكلي لكل مفتاح ثم معاملة واحدة تُقرأ القيم السابقة
- * وتُكتب الصفوف وتسجَّل التدقيق (قبل/بعد) — أي مفتاح غير معلن أو قيمة مخالفة
- * يرفض الكل قبل أي كتابة. الجدول غير مُطبَّق ⇒ خطأ صريح بلا حفظ صامت.
- */
-export async function writeCompanySettings(
-  changes: Record<string, unknown>,
-  by: string
-): Promise<{ written: number; audits: SettingsAuditRecord[] }> {
-  const entries = Object.entries(changes);
-  if (entries.length === 0) return { written: 0, audits: [] };
+async function readRows(client: SettingsClient, key?: string): Promise<StoredSettingRow[]> {
+  return client.companySetting.findMany({
+    where: key ? { key } : undefined,
+    select: { key: true, value: true, updatedBy: true, updatedAt: true },
+  });
+}
 
-  // 1) التحقق الشكلي كله أولًا — لا كتابة جزئية عند أي رفض
-  const validated: { key: string; value: string | boolean | number }[] = [];
-  for (const [key, raw] of entries) {
-    const res = validateStoreValue(key, raw);
-    if (!res.ok) {
-      const err = new Error(res.error) as Error & { status?: number };
-      err.status = 400;
-      throw err;
-    }
-    // الدور المسموح — كل مفاتيح الجولة manager (الحارس الخادمي هنا حتى لو تغير المخطط لاحقًا)
-    const def = COMPANY_SETTING_DEFS_BY_KEY.get(key)!;
-    if (def.allowedRole !== "manager" && def.allowedRole !== "developer" && def.allowedRole !== "all") {
-      const err = new Error(`«${def.label}» ليس مسموحًا لحفظ دورك.`) as Error & { status?: number };
-      err.status = 403;
-      throw err;
-    }
-    validated.push({ key, value: res.value });
-  }
+async function requireAuditSchema(client: SettingsClient) {
+  // Select every column because the existence of the table alone does not make saving safe.
+  await client.settingsAudit.findFirst({ select: { id: true, companyId: true, key: true, before: true, after: true, by: true, at: true } });
+}
 
-  // 2) المعاملة: قراءة قبل → create/update (نمط ui-prefs — الغلاف المحمي لا يمرر upsert
-  //    بمفتاح شركة) → تدقيق قبل/بعد داخل المعاملة نفسها
-  const at = new Date();
-  const audits: SettingsAuditRecord[] = [];
+/** No company setting is shown as editable until both tables are available. */
+export async function readCompanySettingsResolved(companyId: number): Promise<CompanySettingsResolved> {
+  const client = forCompany(companyId);
   try {
-    await db.$transaction(async (tx) => {
-      for (const { key, value } of validated) {
-        const existing = await tx.companySetting.findFirst({
-          where: { key },
-          select: { value: true },
-        });
-        const before = existing ? (existing.value as string | boolean | number) : null;
-        if (existing) {
-          await tx.companySetting.updateMany({ where: { key }, data: { value, updatedBy: by, updatedAt: at } });
-        } else {
-          await tx.companySetting.create({ data: { key, value, updatedBy: by } });
-        }
-        audits.push(buildAuditRecord(0, key, before, value, by, at)); // companyId يُعاد تعبئته بعد المعاملة
-      }
-    });
+    await requireAuditSchema(client);
+    return resolvedResponse(await readRows(client), true);
   } catch (e) {
-    if (isStoreNotApplied(e)) {
-      const err = new Error(STORE_NOT_APPLIED_MESSAGE) as Error & { status?: number };
-      err.status = 503;
-      throw err;
-    }
-    throw e;
+    if (!isStoreNotApplied(e)) throw e;
+    return resolvedResponse([], false);
+  }
+}
+
+/** Same availability/default rules as the settings card, but only read the timezone row. */
+export async function readCompanyTimeZone(companyId: number): Promise<string> {
+  const client = forCompany(companyId);
+  try {
+    await requireAuditSchema(client);
+    const rows = await readRows(client, COMPANY_TIME_ZONE_KEY);
+    const zone = resolveStoreValue(COMPANY_TIME_ZONE_KEY, storedRowsToMap(rows))?.value;
+    return typeof zone === "string" ? zone : DEFAULT_COMPANY_TIME_ZONE;
+  } catch (e) {
+    if (!isStoreNotApplied(e)) throw e;
+    return DEFAULT_COMPANY_TIME_ZONE;
+  }
+}
+
+function settingsError(message: string, status: number) {
+  return Object.assign(new Error(message), { status });
+}
+
+/** Settings, audit and the saved snapshot are one company-scoped transaction. */
+export async function writeCompanySettings(
+  companyId: number,
+  changes: Record<string, unknown>,
+  by: string,
+  expected: Record<string, unknown> = {},
+): Promise<{ written: number; audits: SettingsAuditRecord[] } & CompanySettingsResolved> {
+  const validated = new Map<string, SettingValue>();
+  const preconditions = new Map<string, SettingValue>();
+  for (const [key, raw] of Object.entries(changes)) {
+    const res = validateStoreValue(key, raw);
+    if (!res.ok) throw settingsError(res.error, 400);
+    validated.set(key, res.value);
+  }
+  for (const [key, raw] of Object.entries(expected)) {
+    if (!validated.has(key)) throw settingsError("القيمة السابقة يجب أن تخص إعدادًا في الدفعة نفسها.", 400);
+    const res = validateStoreValue(key, raw);
+    if (!res.ok) throw settingsError(res.error, 400);
+    preconditions.set(key, res.value);
   }
 
-  // 3) تعبئة companyId الحقيقي من الجلسة في سجلات التدقيق المرجَعة (الغلاف حقنه في الصفوف)
-  const { currentCompanyId } = await import("@/lib/db");
-  const companyId = (await currentCompanyId()) ?? 0;
-  for (const a of audits) a.companyId = companyId;
-  return { written: validated.length, audits };
+  const client = forCompany(companyId);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await client.$transaction(async (tx) => {
+        await requireAuditSchema(tx);
+        const rows = await readRows(tx);
+        const stored = storedRowsToMap(rows);
+        const at = new Date();
+        const audits: SettingsAuditRecord[] = [];
+        for (const [key, value] of validated) {
+          const effective = resolveStoreValue(key, stored)?.value;
+          const expectedValue = preconditions.get(key);
+          if (expectedValue !== undefined && expectedValue !== effective && value !== effective) {
+            throw settingsError("تغيّر الإعداد في جلسة أخرى. راجع القيمة الحالية قبل إعادة الحفظ.", 409);
+          }
+          const existing = rows.find((row) => row.key === key);
+          if (existing?.value === value || (expectedValue !== undefined && effective === value)) continue;
+          if (existing) {
+            await tx.companySetting.updateMany({ where: { key }, data: { value, updatedBy: by, updatedAt: at } });
+          } else {
+            await tx.companySetting.create({ data: { key, value, updatedBy: by, updatedAt: at } });
+          }
+          await tx.settingsAudit.create({
+            data: { key, before: existing?.value == null ? Prisma.DbNull : existing.value as Prisma.InputJsonValue, after: value, by, at },
+          });
+          audits.push(buildAuditRecord(companyId, key, existing?.value, value, by, at));
+        }
+        return { written: audits.length, audits, ...resolvedResponse(audits.length ? await readRows(tx) : rows, true) };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (e) {
+      if (isStoreNotApplied(e)) throw settingsError(STORE_NOT_APPLIED_MESSAGE, 503);
+      const code = (e as { code?: string })?.code;
+      if (code !== "P2034" && code !== "P2002") throw e;
+      if (attempt >= 2) throw settingsError("تعارض حفظ الإعدادات. أعد تحميل القيم وحاول مرة أخرى.", 409);
+      // Re-read committed state on contention, including a competing first insert.
+    }
+  }
 }
 
 /** القيم الافتراضية المعلنة — للاستجابة قبل التطبيق والاختبارات */

@@ -13,6 +13,8 @@
  *     رسالة عربية صريحة (لا حفظ صامت) — settings-store-server.ts.
  */
 
+import { COMPANY_TIME_ZONE_KEY, DEFAULT_COMPANY_TIME_ZONE, validateCompanyTimeZone } from "./company-localization";
+
 // ==================== أنواع المخطط ====================
 
 export type CompanySettingType = "string" | "boolean" | "number";
@@ -125,6 +127,15 @@ const ACCOUNT_CODE_PATTERN = "^\\d{3,8}$";
  *   - accounts.* = الأكواد الثابتة الحالية (ACCOUNT_FALLBACK_CODES).
  */
 export const COMPANY_SETTING_DEFS: CompanySettingDef[] = [
+  {
+    key: COMPANY_TIME_ZONE_KEY,
+    type: "string",
+    defaultValue: DEFAULT_COMPANY_TIME_ZONE,
+    domain: "accounting",
+    allowedRole: "manager",
+    label: "المنطقة الزمنية للشركة",
+    description: "تُستخدم حاليًا في توقيت إصدار PDF دفتر الأستاذ فقط. لا تغيّر تواريخ القيود أو الفترات.",
+  },
   // ===== الحسابات الافتراضية — المحاسبة (S2-2/S2-3) =====
   ...ACCOUNT_DEFAULT_ROLES.map((role) => ({
     key: accountSettingKey(role),
@@ -201,11 +212,21 @@ export interface ResolvedStoreValue {
   def: CompanySettingDef;
 }
 
+export interface CompanySettingsResolved {
+  applied: boolean;
+  settings: (ResolvedStoreValue & { updatedBy: string; updatedAt: string | null })[];
+}
+
 /** حسم قيمة مفتاح من صفوف مخزنة — المفتاح غير المعلن لا يعود أبدًا (نقي) */
 export function resolveStoreValue(key: string, stored: Record<string, unknown>): ResolvedStoreValue | null {
   const def = COMPANY_SETTING_DEFS_BY_KEY.get(key);
   if (!def) return null;
   const v = stored[key];
+  if (key === COMPANY_TIME_ZONE_KEY) {
+    const zone = validateCompanyTimeZone(v);
+    if (zone) return { key, value: zone, source: "stored", def };
+    return { key, value: def.defaultValue, source: "default", def };
+  }
   if (v !== undefined && v !== null && typeof v === def.type) {
     return { key, value: v as string | boolean | number, source: "stored", def };
   }
@@ -231,6 +252,12 @@ export type ValidateResult =
 export function validateStoreValue(key: string, value: unknown): ValidateResult {
   const def = COMPANY_SETTING_DEFS_BY_KEY.get(key);
   if (!def) return { ok: false, error: `مفتاح إعدادات غير معلن: «${key}» — المفاتيح المعلنة فقط تُحفظ.` };
+  if (key === COMPANY_TIME_ZONE_KEY) {
+    const zone = validateCompanyTimeZone(value);
+    return zone
+      ? { ok: true, value: zone }
+      : { ok: false, error: "أدخل اسم منطقة زمنية صالحًا مثل Asia/Kuwait أو UTC، وليس فرق ساعات." };
+  }
   if (def.type === "boolean") {
     if (typeof value !== "boolean") {
       return { ok: false, error: `قيمة «${def.label}» يجب أن تكون تشغيل/إيقاف (boolean) — الوارد ليس ذلك.` };
