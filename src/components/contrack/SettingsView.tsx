@@ -51,6 +51,7 @@ import {
   buildUnifiedSaveState,
   isVisitsConfigValid,
   SAVE_FAIL_TITLES,
+  SAVE_ENDPOINTS,
   SAVE_PANEL_IDS,
   editFields,
   resolveFieldEdits,
@@ -71,6 +72,8 @@ import {
 } from "./settings/settings-parts";
 import { navModuleLabel } from "./nav-structure";
 import { CompanyIdentityCard, EvmThresholdsCard, FinancialSettingsCard, PaymentMethodsCard } from "./settings/company-tab";
+import { CompanyIdentifiersCard } from "./settings/company-identifiers-card";
+import { parseCompanyIdentifiers, type CompanyIdentifiers, type CompanyIdentifiersResponse } from "@/lib/company-profile-identifiers-core";
 import { PrintIdentityCard } from "./settings/appearance-tab";
 import { AutoBackupCard } from "./settings/backup-tab";
 import { PasswordChangeCard } from "./settings/security-tab";
@@ -219,6 +222,19 @@ export function SettingsView({
     enabled: manager && localizationBoxShown && companyId > 0,
   });
 
+  const identifiersEditable = user.role === "admin" && companyId > 0 && user.homeCompanyId === companyId;
+  const identifiersBoxShown = panelsRendered && !!shownGroup?.boxes.some((b) => b.key === "general.company-identity");
+  const identifiersKey = ["company-profile-identifiers", companyId, user.id] as const;
+  const identifiersQuery = useQuery<CompanyIdentifiersResponse>({
+    queryKey: identifiersKey,
+    queryFn: () => apiFetch<CompanyIdentifiersResponse>(SAVE_ENDPOINTS[SAVE_PANEL_IDS.companyIdentifiers], { expectedCompanyId: companyId }),
+    enabled: identifiersEditable && identifiersBoxShown,
+  });
+  const [identifierEdits, setIdentifierEdits] = React.useState<FieldEdits<CompanyIdentifiers>>({});
+  const storedIdentifiers = identifiersEditable && identifiersQuery.data?.companyId === companyId ? identifiersQuery.data.snapshot : undefined;
+  const identifierDraft = storedIdentifiers && resolveFieldEdits(storedIdentifiers.identifiers, identifierEdits);
+  const validIdentifiers = identifierDraft && parseCompanyIdentifiers(identifierDraft.value);
+
   const [form, setForm] = React.useState<SettingsFormDTO | null>(null);
   React.useEffect(() => {
     if (settingsQuery.data?.settings) setForm(settingsQuery.data.settings as SettingsFormDTO);
@@ -261,9 +277,15 @@ export function SettingsView({
     companyExpected[FISCAL_START_MONTH_KEY] = fiscalEdit.before;
   }
   const fiscalConflict = !!fiscalDirty && (!fiscalServer?.editable || !!fiscalDraft?.conflict);
-  const conflict = posting.conflict || visits?.conflict || zoneDraft?.conflict || fiscalConflict;
+  const conflict = posting.conflict || visits?.conflict || zoneDraft?.conflict || fiscalConflict || identifierDraft?.conflict;
   const unified = buildUnifiedSaveState([
     { id: SAVE_PANEL_IDS.settings, ready: !!form, changedCount, payload: changed },
+    {
+      id: SAVE_PANEL_IDS.companyIdentifiers,
+      ready: identifiersEditable && !identifiersQuery.isError && !!validIdentifiers && !identifierDraft?.conflict,
+      changedCount: identifierDraft?.count ?? Object.keys(identifierEdits).length,
+      payload: { expectedVersion: storedIdentifiers?.version, identifiers: validIdentifiers },
+    },
     {
       id: SAVE_PANEL_IDS.postingRules,
       ready: !posting.conflict && !!postingRulesQuery.data && !postingRulesQuery.isError,
@@ -329,6 +351,14 @@ export function SettingsView({
             qc.setQueryData(["settings"], response);
             setForm(response.settings as SettingsFormDTO);
             savedFields += entry.changedCount;
+          } else if (entry.id === SAVE_PANEL_IDS.companyIdentifiers) {
+            const response = await apiFetch<CompanyIdentifiersResponse>(entry.endpoint, {
+              method: "PUT", expectedCompanyId: companyId, body: entry.payload,
+            });
+            await qc.cancelQueries({ queryKey: identifiersKey, exact: true });
+            qc.setQueryData(identifiersKey, response);
+            setIdentifierEdits({});
+            savedFields += response.written ?? 0;
           } else if (entry.id === SAVE_PANEL_IDS.postingRules) {
             // Fetch explicitly, even when the panel's useQuery observer is disabled/off screen.
             await qc.cancelQueries({ queryKey: ["posting-rules"], exact: true });
@@ -394,6 +424,9 @@ export function SettingsView({
           if (entry.id === SAVE_PANEL_IDS.companySettings && e instanceof ApiError && (e.status === 409 || e.status === 503)) {
             void qc.invalidateQueries({ queryKey: companySettingsQueryKey, exact: true });
           }
+          if (entry.id === SAVE_PANEL_IDS.companyIdentifiers && e instanceof ApiError && (e.status === 409 || e.status === 503)) {
+            void qc.invalidateQueries({ queryKey: identifiersKey, exact: true });
+          }
           fail(e, SAVE_FAIL_TITLES[entry.id]);
           if (e instanceof ApiError && e.status === 401) break;
         }
@@ -417,6 +450,7 @@ export function SettingsView({
     setVisitsEdits({});
     setZoneEdits({});
     setFiscalEdits({});
+    setIdentifierEdits({});
   }, [original]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
@@ -475,7 +509,13 @@ export function SettingsView({
     const formBox = <BoxSkeleton />;
     switch (box.key) {
       case "general.company-identity":
-        return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <CompanyIdentityCard form={form!} upd={upd} /> : formBox;
+        return <div className="space-y-3">
+          {formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <CompanyIdentityCard form={form!} upd={upd} /> : formBox}
+          {identifiersEditable && (identifiersQuery.isError ? <FormErrorCard error={identifiersQuery.error} /> : storedIdentifiers && identifierDraft ? (
+            <CompanyIdentifiersCard values={identifierDraft.value} invalid={!validIdentifiers} disabled={saving}
+              onChange={(key, value) => setIdentifierEdits((edits) => editFields(storedIdentifiers.identifiers, edits, key, value))} />
+          ) : formBox)}
+        </div>;
       case "general.print-identity":
         return <PrintIdentityCard />;
       case "accounting.localization":

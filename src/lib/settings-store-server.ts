@@ -15,6 +15,7 @@ import { FISCAL_START_MONTH_KEY, DEFAULT_FISCAL_START_MONTH, validFiscalStartMon
 import { FISCAL_CONFIG_LOCKED, lockFiscalCalendar, readFiscalCalendarConfig } from "./fiscal-calendar-server";
 import { db, forCompany } from "@/lib/db";
 import { ANNUAL_OBLIGATIONS_KEY } from "./annual-obligations-core";
+import { COMPANY_PROFILE_IDENTIFIERS_KEY } from "./company-profile-identifiers-core";
 import { COMPANY_TIME_ZONE_KEY, DEFAULT_COMPANY_TIME_ZONE } from "./company-localization";
 import {
   type CompanySettingsResolved,
@@ -58,7 +59,7 @@ export interface StoredSettingRow {
 export async function readStoredSettingRows(): Promise<StoredSettingRow[]> {
   try {
     const rows = await db.companySetting.findMany({
-      where: { key: { not: ANNUAL_OBLIGATIONS_KEY } },
+      where: { key: { notIn: [ANNUAL_OBLIGATIONS_KEY, COMPANY_PROFILE_IDENTIFIERS_KEY] } },
       select: { key: true, value: true, updatedBy: true, updatedAt: true },
     });
     return rows;
@@ -94,7 +95,7 @@ function resolvedResponse(rows: StoredSettingRow[], applied: boolean, fiscal?: C
 
 async function readRows(client: SettingsClient, key?: string): Promise<StoredSettingRow[]> {
   return client.companySetting.findMany({
-    where: { key: key ?? { not: ANNUAL_OBLIGATIONS_KEY } },
+    where: { key: key ?? { notIn: [ANNUAL_OBLIGATIONS_KEY, COMPANY_PROFILE_IDENTIFIERS_KEY] } },
     select: { key: true, value: true, updatedBy: true, updatedAt: true },
   });
 }

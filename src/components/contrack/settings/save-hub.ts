@@ -21,6 +21,7 @@ export const SAVE_PANEL_IDS = {
   postingRules: "posting-rules",
   visitsConfig: "visits-config",
   companySettings: "company-settings",
+  companyIdentifiers: "company-profile-identifiers",
 } as const;
 
 export type SavePanelId = (typeof SAVE_PANEL_IDS)[keyof typeof SAVE_PANEL_IDS];
@@ -31,6 +32,7 @@ export const SAVE_ENDPOINTS: Record<SavePanelId, string> = {
   [SAVE_PANEL_IDS.postingRules]: "/api/posting-rules",
   [SAVE_PANEL_IDS.visitsConfig]: "/api/visits/config",
   [SAVE_PANEL_IDS.companySettings]: "/api/company-settings",
+  [SAVE_PANEL_IDS.companyIdentifiers]: "/api/company-profile-identifiers",
 };
 
 /** عناوين فشل الحفظ لكل لوحة — حرفية كما كانت أزرار اللوحات قبل التوحيد */
@@ -39,6 +41,7 @@ export const SAVE_FAIL_TITLES: Record<SavePanelId, string> = {
   [SAVE_PANEL_IDS.postingRules]: "تعذر حفظ القواعد",
   [SAVE_PANEL_IDS.visitsConfig]: "تعذر حفظ الإعدادات",
   [SAVE_PANEL_IDS.companySettings]: "تعذر حفظ إعدادات الشركة المحلية",
+  [SAVE_PANEL_IDS.companyIdentifiers]: "تعذر حفظ أرقام تسجيل الشركة",
 };
 
 // ==================== مسودة قواعد الترحيل ====================
