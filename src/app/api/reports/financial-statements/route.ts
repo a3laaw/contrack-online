@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
-import { fiscalPeriodForDate } from "@/lib/fiscal-calendar";
+import { financialStatementAsOfError } from "@/lib/fiscal-calendar";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
 
 export const runtime = "nodejs";
@@ -19,9 +19,8 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const asOf = (sp.get("asOf") || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !fiscalPeriodForDate(asOf)) {
-    return jsonError("تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD.", 400);
-  }
+  const asOfError = financialStatementAsOfError(asOf);
+  if (asOfError) return jsonError(asOfError, 400);
   const from = (sp.get("from") || "").trim();
 
   const result = await buildFinancialStatements({ asOf, from: from || undefined });

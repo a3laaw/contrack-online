@@ -44,3 +44,9 @@ export function fiscalPeriodForDate(date: string, startMonth = DEFAULT_FISCAL_ST
   if (fiscalYear < 2 || fiscalYear > 9998) return null;
   return { periodKey: `${month[1]}-${month[2]}`, window: fiscalWindow(fiscalYear, startMonth) };
 }
+
+/** Common validation for all statement/XBRL entry points before the builder runs. */
+export function financialStatementAsOfError(date: string): string | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && fiscalPeriodForDate(date)
+    ? null : "تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD.";
+}

@@ -22,6 +22,7 @@ import {
   reportVouchers,
 } from "@/lib/report-server";
 import { buildGeneralLedger, buildTrialBalance, buildPeriodTrialBalanceServer, buildAging } from "@/lib/accounting-reports-server";
+import { financialStatementAsOfError } from "@/lib/fiscal-calendar";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
 import { reportBankReconciliation } from "@/lib/bank-recon-server";
 import {
@@ -142,7 +143,6 @@ const REPORT_BUILDERS: Record<
       const kindRaw = (p.kind || "bs").trim() as FsStatementKind;
       if (!["bs", "is", "eq", "cf"].includes(kindRaw)) throw new Error("نوع القائمة: bs أو is أو eq أو cf.");
       const asOf = (p.asOf || "").trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD.");
       const from = (p.from || "").trim();
       const fs = await buildFinancialStatements({ asOf, from: from || undefined });
       const pick = (k: FsStatementKind) =>
@@ -193,6 +193,10 @@ export async function POST(req: NextRequest) {
   const rawParams = body?.params || {};
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawParams)) params[k] = typeof v === "string" ? v : String(v ?? "");
+  if (report === "financial-statements") {
+    const asOfError = financialStatementAsOfError((params.asOf || "").trim());
+    if (asOfError) return jsonError(asOfError, 400);
+  }
   if (params.from) params.from = parseDay(params.from);
   if (params.to) params.to = parseDay(params.to);
 

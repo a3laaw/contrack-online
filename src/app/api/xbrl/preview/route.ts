@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit, authGuard, jsonError } from "@/lib/api-utils";
+import { financialStatementAsOfError } from "@/lib/fiscal-calendar";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
 import { db } from "@/lib/db";
 import { getSettingsRow } from "@/lib/contrack-server";
@@ -17,7 +18,8 @@ export async function GET(req: NextRequest) {
   if ("response" in guard) return guard.response;
   const sp = req.nextUrl.searchParams;
   const asOf = (sp.get("asOf") || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return jsonError("تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD.", 400);
+  const asOfError = financialStatementAsOfError(asOf);
+  if (asOfError) return jsonError(asOfError, 400);
   const from = (sp.get("from") || "").trim();
   const download = sp.get("download") === "1";
   const force = sp.get("force") === "1";

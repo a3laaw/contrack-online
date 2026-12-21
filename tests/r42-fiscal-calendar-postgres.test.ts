@@ -76,4 +76,33 @@ suite("Fiscal calendar: real posting and closing against existing year/period ta
     expect((await fiscal.computeYearPnl(a, 2026)).net).toBe(7.250);
     expect(await b.journalEntry.count()).toBe(0);
   });
+
+  test("mistyped statement dates return 400 consistently on all five authenticated routes", async () => {
+    const { NextRequest } = await import("next/server");
+    const { issueToken } = await import("@/lib/auth");
+    const company = await db.sysDb.company.create({ data: { name: "R42 HTTP fixture" } });
+    const manager = await db.sysDb.user.create({ data: { companyId: company.id, role: "admin", username: "r42_http_fixture", passwordHash: "fixture", salt: "fixture" } });
+    const headers = { Authorization: `Bearer ${issueToken(manager.id, company.id)}`, "Content-Type": "application/json" };
+    const handlers = await Promise.all([
+      import("@/app/api/reports/financial-statements/route"),
+      import("@/app/api/reports/financial-statements/pdf/route"),
+      import("@/app/api/xbrl/preview/route"),
+      import("@/app/api/xbrl/completeness/route"),
+    ]);
+    const generic = await import("@/app/api/reports/export/route");
+    for (const asOf of ["2026-13-01", "2026-00-01", "0000-12-31"]) {
+      const outside = "http://127.0.0.1";
+      for (const [i, path] of ["/api/reports/financial-statements", "/api/reports/financial-statements/pdf", "/api/xbrl/preview", "/api/xbrl/completeness"].entries()) {
+        const res = await handlers[i].GET(new NextRequest(`${outside}${path}?kind=bs&asOf=${asOf}`, { headers }));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD." });
+      }
+      const res = await generic.POST(new NextRequest(`${outside}/api/reports/export?format=csv`, {
+        method: "POST", headers,
+        body: JSON.stringify({ report: "financial-statements", params: { kind: "bs", asOf } }),
+      }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD." });
+    }
+  });
 });

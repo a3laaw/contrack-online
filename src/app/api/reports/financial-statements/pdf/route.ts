@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authGuard, jsonError } from "@/lib/api-utils";
-import { fiscalPeriodForDate } from "@/lib/fiscal-calendar";
+import { financialStatementAsOfError } from "@/lib/fiscal-calendar";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
 import { getSettingsRow } from "@/lib/contrack-server";
 import { buildFinancialStatementHtml, allChecksPass } from "@/lib/pdf/financial-statements-html";
@@ -27,9 +27,8 @@ export async function GET(req: NextRequest) {
     return jsonError("نوع القائمة مطلوب: bs (مركز مالي) | is (دخل) | eq (حقوق ملكية) | cf (تدفقات نقدية).", 400);
   }
   const asOf = (sp.get("asOf") || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !fiscalPeriodForDate(asOf)) {
-    return jsonError("تاريخ القوائم (حتى) مطلوب بصيغة YYYY-MM-DD.", 400);
-  }
+  const asOfError = financialStatementAsOfError(asOf);
+  if (asOfError) return jsonError(asOfError, 400);
   const from = (sp.get("from") || "").trim();
   const force = sp.get("force") === "1";
 
