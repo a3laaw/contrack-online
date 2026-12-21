@@ -28,7 +28,13 @@ export function CompanyIdentifiersCard({ values, onChange, disabled, invalid }: 
           <div className="space-y-1.5" key={key}>
             <Label htmlFor={`company-id-${key}`}>{LABELS[key]} (اختياري)</Label>
             <Input id={`company-id-${key}`} autoComplete="off" spellCheck={false} dir="auto" maxLength={MAX_COMPANY_IDENTIFIER_LENGTH}
-              value={values[key]} onChange={(e) => onChange(key, e.target.value)} disabled={disabled} />
+              value={values[key]} onChange={(e) => onChange(key, e.target.value)} disabled={disabled}
+              aria-describedby={key === "businessCivilNumber" ? "company-id-businessCivilNumber-hint" : undefined} />
+            {key === "businessCivilNumber" && (
+              <p id="company-id-businessCivilNumber-hint" className="text-sm text-muted-foreground">
+                أدخل الرقم المدني للشركة أو الجهة فقط، وليس الرقم المدني لأي شخص.
+              </p>
+            )}
           </div>
         ))}
         {invalid && <p role="alert" className="text-sm text-destructive sm:col-span-2">استخدم أحرفًا أو أرقامًا أو فواصل بسيطة في أرقام التسجيل.</p>}
