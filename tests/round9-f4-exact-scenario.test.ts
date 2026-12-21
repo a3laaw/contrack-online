@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 
 mock.module("server-only", () => ({}));
 
@@ -170,7 +171,10 @@ function makeRound9Db() {
   };
 }
 
-mock.module("@/lib/db", () => ({ db: makeRound9Db(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null }));
+mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
+  db: makeRound9Db(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null,
+}));
 const realApiUtils = await import("@/lib/api-utils");
 mock.module("@/lib/api-utils", () => ({
   ...realApiUtils,

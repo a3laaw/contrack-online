@@ -19,6 +19,8 @@ model Company {
   shortName    String          @default("") @map("short_name")
   isActive     Boolean         @default(true) @map("is_active")
   notes        String          @default("")
+  fiscalYearStartMonth Int @default(1) @map("fiscal_year_start_month")
+  fiscalCalendarSetupOpen Boolean @default(false) @map("fiscal_calendar_setup_open")
   foreignOwned Boolean         @default(false) @map("foreign_owned") // Task 111 — شركة أجنبية ملكية: يفعّل وحدة ضريبة دخل الأجانب 15%
   createdAt    DateTime        @default(now()) @map("created_at")
   // جولة الهوية — قرار المالك 16-12: إيميل وتليفون الشركة مع الصيغة الموحدة للمقارنة.

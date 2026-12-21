@@ -103,6 +103,7 @@ interface FiscalData {
   years: YearDto[];
   currentYear: number;
   currentPeriodKey?: string;
+  setupOpen?: boolean;
 }
 
 interface OpeningRow {
@@ -393,6 +394,7 @@ export function FiscalPeriodsView({ user, onAuthError }: FiscalPeriodsViewProps)
       {/* السنوات المالية */}
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">السنوات المالية</h2>
+        {data?.setupOpen && <p className="text-sm text-muted-foreground" role="status">لم تبدأ الشركة العمل بعد. يمكنك اختيار شهر بدء السنة المالية من إعدادات المحاسبة؛ تظهر الفترات بعد تثبيت الإعداد أو بدء العمل.</p>}
         {years.map((y) => {
           const closed = y.closing?.status === "closed";
           const reverted = y.closing?.status === "reverted";

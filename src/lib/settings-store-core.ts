@@ -13,6 +13,7 @@
  *     رسالة عربية صريحة (لا حفظ صامت) — settings-store-server.ts.
  */
 
+import { DEFAULT_FISCAL_START_MONTH, FISCAL_START_MONTH_KEY, validFiscalStartMonth } from "./fiscal-calendar";
 import { COMPANY_TIME_ZONE_KEY, DEFAULT_COMPANY_TIME_ZONE, validateCompanyTimeZone } from "./company-localization";
 
 // ==================== أنواع المخطط ====================
@@ -128,6 +129,11 @@ const ACCOUNT_CODE_PATTERN = "^\\d{3,8}$";
  */
 export const COMPANY_SETTING_DEFS: CompanySettingDef[] = [
   {
+    key: FISCAL_START_MONTH_KEY, type: "number", defaultValue: DEFAULT_FISCAL_START_MONTH,
+    domain: "accounting", allowedRole: "manager", label: "شهر بداية السنة المالية",
+    description: "تهيئة أولية فقط للشركات التي لم تبدأ العمل.",
+  },
+  {
     key: COMPANY_TIME_ZONE_KEY,
     type: "string",
     defaultValue: DEFAULT_COMPANY_TIME_ZONE,
@@ -214,6 +220,7 @@ export interface ResolvedStoreValue {
 
 export interface CompanySettingsResolved {
   applied: boolean;
+  fiscal?: { value: number; editable: boolean; reason: string };
   settings: (ResolvedStoreValue & { updatedBy: string; updatedAt: string | null })[];
 }
 
@@ -252,6 +259,9 @@ export type ValidateResult =
 export function validateStoreValue(key: string, value: unknown): ValidateResult {
   const def = COMPANY_SETTING_DEFS_BY_KEY.get(key);
   if (!def) return { ok: false, error: `مفتاح إعدادات غير معلن: «${key}» — المفاتيح المعلنة فقط تُحفظ.` };
+  if (key === FISCAL_START_MONTH_KEY) {
+    return validFiscalStartMonth(value) ? { ok: true, value } : { ok: false, error: "اختر شهر بداية صحيحًا من 1 إلى 12." };
+  }
   if (key === COMPANY_TIME_ZONE_KEY) {
     const zone = validateCompanyTimeZone(value);
     return zone

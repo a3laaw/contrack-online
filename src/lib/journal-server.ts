@@ -1,7 +1,8 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { fiscalPeriodForDate, fiscalWindow } from "@/lib/fiscal-calendar";
+import { lockFiscalCalendar } from "@/lib/fiscal-calendar-server";
+import { DEFAULT_FISCAL_START_MONTH, fiscalPeriodForDate, fiscalWindow } from "@/lib/fiscal-calendar";
 import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   buildReversalLines,
@@ -38,13 +39,19 @@ export async function nextEntryNo(tx: DbClient): Promise<number> {
   return (agg._max.entryNo ?? 0) + 1;
 }
 
+/** Drafts count as use but still do not seed periods or change the ledger. */
+export async function reserveDraftEntryNo(tx: Tx): Promise<number> {
+  await lockFiscalCalendar(tx);
+  return nextEntryNo(tx);
+}
+
 // ==================== الفترات المالية ====================
 
 /** بذر سنة مالية كاملة (12 فترة شهرية مفتوحة) إن لم توجد */
-export async function ensureFiscalYear(tx: DbClient, year: number): Promise<void> {
+export async function ensureFiscalYear(tx: DbClient, year: number, startMonth: number): Promise<number> {
   const existing = await tx.fiscalYear.findFirst({ where: { year }, select: { id: true } });
-  if (existing) return;
-  const window = fiscalWindow(year);
+  if (existing) return existing.id;
+  const window = fiscalWindow(year, startMonth);
   const fy = await tx.fiscalYear.create({ data: { year, status: "open" } });
   const periods = window.months.map((periodDate) => ({
     fiscalYearId: fy.id,
@@ -52,6 +59,7 @@ export async function ensureFiscalYear(tx: DbClient, year: number): Promise<void
     status: "open",
   }));
   await tx.fiscalPeriod.createMany({ data: periods });
+  return fy.id;
 }
 
 /** ضمان وجود فترة التاريخ (وإلا تُبذر) وإعادة حالتها — يُستدعى قبل النشر */
@@ -59,13 +67,17 @@ export async function ensurePeriodForDate(
   tx: DbClient,
   entryDate: string
 ): Promise<{ open: boolean }> {
-  const periodDate = fiscalPeriodForDate(entryDate);
+  const startMonth = await lockFiscalCalendar(tx);
+  const periodDate = fiscalPeriodForDate(entryDate, startMonth);
   if (!periodDate) return { open: false };
-  await ensureFiscalYear(tx, periodDate.window.year);
+  const fiscalYearId = await ensureFiscalYear(tx, periodDate.window.year, startMonth);
   const period = await tx.fiscalPeriod.findFirst({
-    where: { periodDate: periodDate.periodKey },
+    where: { periodDate: periodDate.periodKey, fiscalYearId },
     select: { status: true },
   });
+  if (startMonth !== DEFAULT_FISCAL_START_MONTH && !period) {
+    throw new Error("الفترة غير موجودة ضمن السنة المالية للشركة. لا يمكن الترحيل.");
+  }
   return { open: (period?.status ?? "open") !== "closed" };
 }
 

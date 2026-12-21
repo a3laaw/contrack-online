@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 
+import { FISCAL_START_MONTH_KEY } from "@/lib/fiscal-calendar";
 import { COMPANY_TIME_ZONE_KEY } from "@/lib/company-localization";
 import { authGuard, jsonError, ok } from "@/lib/api-utils";
 import { validateAccountDefaultChange } from "@/lib/default-accounts-server";
@@ -60,9 +61,11 @@ export async function PUT(req: NextRequest) {
     || !settingMap(changes) || (expected !== undefined && !settingMap(expected))) {
     return jsonError("أرسل التغييرات بالشكل { changes: { المفتاح: القيمة } }", 400);
   }
-  if (Object.hasOwn(changes, COMPANY_TIME_ZONE_KEY)
-    && (!expected || !Object.hasOwn(expected, COMPANY_TIME_ZONE_KEY) || !req.headers.has("x-expected-company-id"))) {
-    return jsonError("أعد تحميل المنطقة الزمنية للشركة قبل تعديلها.", 400);
+  for (const key of [COMPANY_TIME_ZONE_KEY, FISCAL_START_MONTH_KEY]) {
+    if (Object.hasOwn(changes, key)
+      && (!expected || !Object.hasOwn(expected, key) || !req.headers.has("x-expected-company-id"))) {
+      return jsonError("أعد تحميل إعدادات الشركة قبل تعديلها.", 400);
+    }
   }
   // تحقق مفاتيح الحسابات الحقلي (S2-2) قبل أي كتابة — أي رفق يرفض الدفعة كلها
   const warnings: string[] = [];

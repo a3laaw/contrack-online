@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock } from "bun:test";
+import { fiscalDbMockExports } from "./fiscal-db-mock-exports";
 import { NextRequest } from "next/server";
 
 // Isolate Bun module mocks, as in the existing statement route fixture.
@@ -16,6 +17,7 @@ const fileStatement = {
   rows: [], totals: { debit: 0, credit: 0, remaining: 0, current: 0 },
 };
 mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
   currentCompanyId: async () => company.id,
   sysDb: {
     companyModule: { findMany: async () => [] },

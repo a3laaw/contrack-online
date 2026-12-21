@@ -9,12 +9,14 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 
 // (إصلاح بنية اختبار — جولة 7) الملف يستورد invoice-server (طبقة خادم بـ"server-only")
 // فكان يفشل في كل تشغيل bun test بخطأ Client Component — يُعزل الحارس وتُستورد
 // الوحدة ديناميكيًا؛ الدالة المختبرة invoiceVoidReversalPlan نقية بلا I/O.
 mock.module("server-only", () => ({}));
 mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
   db: {},
   sysDb: {},
   forCompany: () => ({}),

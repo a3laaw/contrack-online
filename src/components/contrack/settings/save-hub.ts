@@ -38,7 +38,7 @@ export const SAVE_FAIL_TITLES: Record<SavePanelId, string> = {
   [SAVE_PANEL_IDS.settings]: "تعذر حفظ الإعدادات",
   [SAVE_PANEL_IDS.postingRules]: "تعذر حفظ القواعد",
   [SAVE_PANEL_IDS.visitsConfig]: "تعذر حفظ الإعدادات",
-  [SAVE_PANEL_IDS.companySettings]: "تعذر حفظ المنطقة الزمنية",
+  [SAVE_PANEL_IDS.companySettings]: "تعذر حفظ إعدادات الشركة المحلية",
 };
 
 // ==================== مسودة قواعد الترحيل ====================

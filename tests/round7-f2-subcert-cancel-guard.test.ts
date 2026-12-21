@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 import { subCertCancelGuard, SUBCERT_APPROVED, SUBCERT_DRAFT, SUBCERT_PAID } from "@/lib/phase-a-core";
 
 // ==================== الحارس النقي ====================
@@ -172,6 +173,7 @@ const fakeTx = {
 };
 
 mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
   db: {
     $transaction: async (cb: (tx: unknown) => unknown) => cb(fakeTx),
     subCertificate: { findUnique: async () => scen.cert },

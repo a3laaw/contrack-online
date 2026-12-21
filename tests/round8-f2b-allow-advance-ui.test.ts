@@ -11,6 +11,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 import { SUBCERT_APPROVED } from "@/lib/phase-a-core";
 
 mock.module("server-only", () => ({}));
@@ -62,6 +63,7 @@ const fakeTx = {
 };
 
 mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
   db: {
     $transaction: async (cb: (tx: unknown) => unknown) => {
       transactionStarted += 1;

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { lockFiscalCalendar, readFiscalStartMonth } from "@/lib/fiscal-calendar-server";
 import { fiscalWindow } from "@/lib/fiscal-calendar";
 import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import { r3 } from "@/lib/accounting-journal";
@@ -71,8 +72,8 @@ export interface YearPnlResult {
  * نتيجة السنة (حركة الدخل داخل السنة حصرًا من القيود posted — قيود الإغلاق الملغاة
  * تُستبعد تلقائيًا بفلتر posted، وقيد الإغلاق الفعلي لسنة سابقة يقع خارج نطاق التاريخ).
  */
-export async function computeYearPnl(client: DbClient, year: number): Promise<YearPnlResult> {
-  const { from, to } = fiscalWindow(year);
+export async function computeYearPnl(client: DbClient, year: number, startMonth?: number): Promise<YearPnlResult> {
+  const { from, to } = fiscalWindow(year, startMonth ?? await readFiscalStartMonth(client));
   const accounts = await client.account.findMany({
     where: { type: { in: ["revenue", "expense"] }, isActive: true },
     select: { id: true, code: true, name: true, type: true },
@@ -125,6 +126,7 @@ export async function closeFiscalYearTx(
   const badYear = validateYearForClose(year);
   if (badYear) throw new Error(badYear);
 
+  const startMonth = await lockFiscalCalendar(tx);
   const existing = await tx.fiscalClosing.findFirst({ where: { year }, select: { id: true, status: true } });
   if (existing && existing.status === "closed") {
     throw new Error(`سنة ${year} مقفلة من قبل — أعد فتحها أولًا إن أردت الإغلاق من جديد.`);
@@ -139,12 +141,12 @@ export async function closeFiscalYearTx(
     throw new Error(`سنة ${year + 1} التالية مقفلة — لا يُقفل تراجعًا؛ أعد فتح السنوات من الأحدث أولًا.`);
   }
 
-  await ensureFiscalYear(tx, year);
+  await ensureFiscalYear(tx, year, startMonth);
   const fy = await tx.fiscalYear.findFirst({ where: { year }, select: { id: true } });
   if (!fy) throw new Error("تعذر تجهيز السنة المالية.");
 
-  const window = fiscalWindow(year);
-  const pnl = await computeYearPnl(tx, year);
+  const window = fiscalWindow(year, startMonth);
+  const pnl = await computeYearPnl(tx, year, startMonth);
 
   // قيد الإغلاق — فقط عند وجود حركة دخل (سنة بلا حركة تُقفل بلا قيد — موثق في السجل)
   let closingEntryId: number | null = null;
@@ -181,7 +183,7 @@ export async function closeFiscalYearTx(
   await tx.fiscalYear.update({ where: { id: fy.id }, data: { status: "closed" } });
 
   // افتتاح السنة الجديدة: سنة + 12 فترة مفتوحة (الأرصدة تُحمل آليًا في الأستاذ المستمر)
-  await ensureFiscalYear(tx, year + 1);
+  await ensureFiscalYear(tx, year + 1, startMonth);
 
   // ميزان الافتتاحية الموثق — أرصدة نهاية السنة بعد الإغلاق (النتيجة صفر والنتج في المحتجزة)
   const openingSnapshot = await buildOpeningSnapshotTx(tx, window.to);
@@ -243,6 +245,7 @@ export async function reopenFiscalYearTx(
   if (!String(reason || "").trim()) {
     throw new Error("سبب إعادة الفتح مطلوب (يُوثق في السجل).");
   }
+  await lockFiscalCalendar(tx);
   const record = await tx.fiscalClosing.findFirst({
     where: { year },
     select: { id: true, status: true, closingEntryId: true },
@@ -326,7 +329,7 @@ export async function buildOpeningTrialBalance(year: number, client: DbClient = 
   priorYearClosed: boolean;
   result: OpeningTrialResult;
 }> {
-  const { openingAsOf: asOf } = fiscalWindow(year);
+  const { openingAsOf: asOf } = fiscalWindow(year, await readFiscalStartMonth(client));
   const prior = await client.fiscalClosing.findFirst({
     where: { year: year - 1 },
     select: { status: true },
@@ -344,6 +347,7 @@ export async function toggleFiscalPeriod(
   actor: string,
   reason: string
 ): Promise<{ periodDate: string; status: string }> {
+  await lockFiscalCalendar(tx);
   const period = await tx.fiscalPeriod.findFirst({
     where: { id: periodId },
     select: { id: true, periodDate: true, status: true, fiscalYear: { select: { year: true, status: true } } },

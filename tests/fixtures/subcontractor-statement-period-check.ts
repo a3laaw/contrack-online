@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { mock, setSystemTime } from "bun:test";
+import { fiscalDbMockExports } from "./fiscal-db-mock-exports";
 import { NextRequest, NextResponse } from "next/server";
 
 // Run in isolation: Bun's module mocks affect every import in the process.
 // Authentication and storage are fixtures; the route, date parser, Kuwait
 // clock, and HTTP response helpers are the real implementations.
 mock.module("server-only", () => ({}));
-mock.module("@/lib/db", () => ({ db: {}, sysDb: {}, currentCompanyId: async () => null }));
+mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
+  db: {}, sysDb: {}, currentCompanyId: async () => null,
+}));
 mock.module("@/lib/auth", () => ({
   getSessionUser: async () => ({ companyId: 0, role: "developer" }),
   isSuperRole: () => true,

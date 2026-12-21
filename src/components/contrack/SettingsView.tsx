@@ -78,7 +78,8 @@ import { CompaniesTab } from "./settings/companies-tab";
 import { VisitsTab, type VisitConfigDTO } from "./settings/visits-tab";
 import { PostingRulesTab, type PostingRulesResponse } from "./settings/posting-rules-tab";
 import { DeveloperTab } from "./settings/developer-tab";
-import { CompanyLocalizationCard } from "./settings/company-localization-card";
+import { CompanyFiscalMonth, CompanyLocalizationCard } from "./settings/company-localization-card";
+import { FISCAL_START_MONTH_KEY } from "@/lib/fiscal-calendar";
 import { COMPANY_TIME_ZONE_KEY, validateCompanyTimeZone } from "@/lib/company-localization";
 import type { CompanySettingsResolved } from "@/lib/settings-store-core";
 import type { SettingsFormDTO } from "./settings/shared";
@@ -243,7 +244,24 @@ export function SettingsView({
   const zoneEditable = companySettingsQuery.data?.companyId === companyId && companySettingsQuery.data.applied;
   const zone = validateCompanyTimeZone(zoneDraft?.value.timeZone);
   const zoneEdit = zoneEdits.timeZone;
-  const conflict = posting.conflict || visits?.conflict || zoneDraft?.conflict;
+  const fiscalServer = companySettingsQuery.data?.fiscal;
+  const [fiscalEdits, setFiscalEdits] = React.useState<FieldEdits<{ month: number }>>({});
+  const fiscalDraft = fiscalServer ? resolveFieldEdits({ month: fiscalServer.value }, fiscalEdits) : null;
+  const fiscalEdit = fiscalEdits.month;
+  const fiscalDirty = fiscalDraft?.count ?? Object.keys(fiscalEdits).length;
+  const zoneDirty = zoneDraft?.count ?? Object.keys(zoneEdits).length;
+  const companyChanges: Record<string, string | number> = {};
+  const companyExpected: Record<string, string | number> = {};
+  if (zoneDirty && zone && zoneEdit) {
+    companyChanges[COMPANY_TIME_ZONE_KEY] = zone;
+    companyExpected[COMPANY_TIME_ZONE_KEY] = zoneEdit.before;
+  }
+  if (fiscalDirty && fiscalDraft && fiscalEdit) {
+    companyChanges[FISCAL_START_MONTH_KEY] = fiscalDraft.value.month;
+    companyExpected[FISCAL_START_MONTH_KEY] = fiscalEdit.before;
+  }
+  const fiscalConflict = !!fiscalDirty && (!fiscalServer?.editable || !!fiscalDraft?.conflict);
+  const conflict = posting.conflict || visits?.conflict || zoneDraft?.conflict || fiscalConflict;
   const unified = buildUnifiedSaveState([
     { id: SAVE_PANEL_IDS.settings, ready: !!form, changedCount, payload: changed },
     {
@@ -260,9 +278,9 @@ export function SettingsView({
     },
     {
       id: SAVE_PANEL_IDS.companySettings,
-      ready: zoneEditable && !companySettingsQuery.isError && !zoneDraft?.conflict && !!zone && !!zoneEdit,
-      changedCount: zoneDraft?.count ?? Object.keys(zoneEdits).length,
-      payload: zone && zoneEdit ? { changes: { [COMPANY_TIME_ZONE_KEY]: zone }, expected: { [COMPANY_TIME_ZONE_KEY]: zoneEdit.before } } : null,
+      ready: zoneEditable && !companySettingsQuery.isError && !zoneDraft?.conflict && !fiscalConflict && (!zoneDirty || !!zone) && Object.keys(companyChanges).length > 0,
+      changedCount: zoneDirty + fiscalDirty,
+      payload: { changes: companyChanges, expected: companyExpected },
     },
   ]);
   const dirty = unified.dirty;
@@ -352,7 +370,6 @@ export function SettingsView({
             }
             setVisitsEdits({});
           } else if (entry.id === SAVE_PANEL_IDS.companySettings) {
-            if (!zone || !zoneEdit) continue;
             const response = await apiFetch<CompanySettingsResponse>(entry.endpoint, {
               method: "PUT",
               expectedCompanyId: companyId,
@@ -361,8 +378,16 @@ export function SettingsView({
             await qc.cancelQueries({ queryKey: companySettingsQueryKey, exact: true });
             qc.setQueryData(companySettingsQueryKey, response);
             // Preserve edits typed while the request was in flight.
-            setZoneEdits((pending) => !pending.timeZone || pending.timeZone === zoneEdit
+            if (zoneDirty && zone) setZoneEdits((pending) => !pending.timeZone || pending.timeZone === zoneEdit
               ? {} : editFields({ timeZone: zone }, {}, "timeZone", pending.timeZone.after));
+            if (fiscalDirty) {
+              setFiscalEdits({});
+              void qc.invalidateQueries({ queryKey: ["fiscal-periods"] });
+              void qc.invalidateQueries({ queryKey: ["fiscal-opening"] });
+              void qc.invalidateQueries({ queryKey: ["financial-statements"] });
+              void qc.invalidateQueries({ queryKey: ["tax-declarations"] });
+              void qc.invalidateQueries({ queryKey: ["xbrl-coverage"] });
+            }
             savedFields += response.written ?? 0;
           }
         } catch (e) {
@@ -391,6 +416,7 @@ export function SettingsView({
     setPostingEdits({});
     setVisitsEdits({});
     setZoneEdits({});
+    setFiscalEdits({});
   }, [original]);
 
   const formReady = manager && !settingsQuery.isLoading && !!form;
@@ -453,9 +479,10 @@ export function SettingsView({
       case "general.print-identity":
         return <PrintIdentityCard />;
       case "accounting.localization":
-        if (!companyId) return <p className="text-sm text-muted-foreground">اختر شركة لعرض إعدادات المنطقة الزمنية.</p>;
+        if (!companyId) return <p className="text-sm text-muted-foreground">اختر شركة لعرض إعدادات المنطقة الزمنية والسنة المالية.</p>;
         if (companySettingsQuery.isError && !zoneServer) return <FormErrorCard error={companySettingsQuery.error} />;
         return zoneServer && zoneDraft ? (
+          <div className="space-y-5">
           <CompanyLocalizationCard
             timeZone={zoneDraft.value.timeZone}
             source={zoneServer.source}
@@ -464,6 +491,12 @@ export function SettingsView({
             conflict={zoneDraft.conflict}
             onChange={(value) => setZoneEdits((prev) => editFields({ timeZone: zoneServer.timeZone }, prev, "timeZone", value))}
           />
+          {fiscalServer && fiscalDraft && (
+            <CompanyFiscalMonth month={fiscalDraft.value.month} editable={zoneEditable && fiscalServer.editable}
+              pending={saving} reason={fiscalServer.reason}
+              onChange={(value) => setFiscalEdits((prev) => editFields({ month: fiscalServer.value }, prev, "month", value))} />
+          )}
+          </div>
         ) : formBox;
       case "accounting.financial":
         return formError ? <FormErrorCard error={settingsQuery.error} /> : formReady ? <FinancialSettingsCard form={form!} upd={upd} methodsQuery={methodsQuery} /> : formBox;

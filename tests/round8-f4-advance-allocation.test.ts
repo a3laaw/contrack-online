@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 import { reportForPresentation } from "@/lib/report-presentation";
 import { reportTableToSheet } from "@/lib/xlsx-core";
 
@@ -193,7 +194,10 @@ function makeDuesDb() {
   };
 }
 
-mock.module("@/lib/db", () => ({ db: makeDuesDb(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null }));
+mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
+  db: makeDuesDb(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null,
+}));
 const realApiUtils = await import("@/lib/api-utils");
 mock.module("@/lib/api-utils", () => ({
   ...realApiUtils,

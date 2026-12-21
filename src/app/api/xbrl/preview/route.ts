@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit, authGuard, jsonError } from "@/lib/api-utils";
 import { financialStatementAsOfError } from "@/lib/fiscal-calendar";
 import { buildFinancialStatements } from "@/lib/financial-statements-server";
-import { db } from "@/lib/db";
+import { db, markFiscalCalendarUsed } from "@/lib/db";
+import { DEFAULT_FISCAL_START_MONTH, LEGACY_ANNUAL_FILING_UNAVAILABLE } from "@/lib/fiscal-calendar";
+import { lockFiscalCalendar, readFiscalStartMonth } from "@/lib/fiscal-calendar-server";
 import { getSettingsRow } from "@/lib/contrack-server";
 import { buildIxbrlDocument, checkCoverage } from "@/lib/xbrl-core";
 
@@ -24,6 +26,10 @@ export async function GET(req: NextRequest) {
   const download = sp.get("download") === "1";
   const force = sp.get("force") === "1";
 
+  // This action prepares a filing document. Generic financial statement exports remain available.
+  if (await readFiscalStartMonth(db) !== DEFAULT_FISCAL_START_MONTH) {
+    return jsonError(LEGACY_ANNUAL_FILING_UNAVAILABLE, 409);
+  }
   const fs = await buildFinancialStatements({ asOf, from: from || undefined });
   const coverage = checkCoverage({
     income: fs.income,
@@ -39,7 +45,9 @@ export async function GET(req: NextRequest) {
   }
   // Task 112 — تدقيق تصدير XBRL (التنزيل يُسجل — المعاينة لا تلوث السجل)
   if (download) {
-    await db.$transaction(async (tx) => {
+    const allowed = await db.$transaction(async (tx) => {
+      if (await lockFiscalCalendar(tx) !== DEFAULT_FISCAL_START_MONTH) return false;
+      await markFiscalCalendarUsed(tx, guard.user.companyId);
       await audit(tx, {
         username: guard.user.username,
         action: "تصدير iXBRL",
@@ -48,7 +56,9 @@ export async function GET(req: NextRequest) {
         entityName: `التقديم ${Number(asOf.slice(0, 4))} حتى ${asOf}${force ? " (مسودة force)" : ""}`,
         newStatus: force ? "draft" : "final",
       });
+      return true;
     });
+    if (!allowed) return jsonError(LEGACY_ANNUAL_FILING_UNAVAILABLE, 409);
   }
   const settings = await getSettingsRow();
   const year = Number(asOf.slice(0, 4));

@@ -11,6 +11,8 @@
 
 import "server-only";
 import { Prisma } from "@prisma/client";
+import { FISCAL_START_MONTH_KEY, DEFAULT_FISCAL_START_MONTH, validFiscalStartMonth } from "./fiscal-calendar";
+import { FISCAL_CONFIG_LOCKED, lockFiscalCalendar, readFiscalCalendarConfig } from "./fiscal-calendar-server";
 import { db, forCompany } from "@/lib/db";
 import { COMPANY_TIME_ZONE_KEY, DEFAULT_COMPANY_TIME_ZONE } from "./company-localization";
 import {
@@ -75,14 +77,17 @@ export function storedRowsToMap(rows: StoredSettingRow[]): Record<string, unknow
 type SettingValue = string | boolean | number;
 type SettingsClient = Pick<Prisma.TransactionClient, "companySetting" | "settingsAudit">;
 
-function resolvedResponse(rows: StoredSettingRow[], applied: boolean): CompanySettingsResolved {
+function resolvedResponse(rows: StoredSettingRow[], applied: boolean, fiscal?: CompanySettingsResolved["fiscal"]): CompanySettingsResolved {
   const meta = new Map(rows.map((r) => [r.key, r]));
-  const settings = resolveAllStoreValues(storedRowsToMap(rows)).map((s) => ({
+  const stored = storedRowsToMap(rows);
+  delete stored[FISCAL_START_MONTH_KEY]; // The durable core column is the sole source.
+  if (fiscal && fiscal.value !== DEFAULT_FISCAL_START_MONTH) stored[FISCAL_START_MONTH_KEY] = fiscal.value;
+  const settings = resolveAllStoreValues(stored).map((s) => ({
     ...s,
     updatedBy: s.source === "stored" ? (meta.get(s.key)?.updatedBy ?? "") : "",
     updatedAt: s.source === "stored" ? (meta.get(s.key)?.updatedAt.toISOString() ?? null) : null,
   }));
-  return { applied, settings };
+  return { applied, settings, fiscal };
 }
 
 async function readRows(client: SettingsClient, key?: string): Promise<StoredSettingRow[]> {
@@ -97,15 +102,21 @@ async function requireAuditSchema(client: SettingsClient) {
   await client.settingsAudit.findFirst({ select: { id: true, companyId: true, key: true, before: true, after: true, by: true, at: true } });
 }
 
-/** No company setting is shown as editable until both tables are available. */
+function fiscalState(value: number, setupOpen: boolean, applied: boolean): NonNullable<CompanySettingsResolved["fiscal"]> {
+  const editable = applied && value === DEFAULT_FISCAL_START_MONTH && setupOpen;
+  return { value, editable, reason: !applied ? STORE_NOT_APPLIED_MESSAGE : editable ? "" : FISCAL_CONFIG_LOCKED };
+}
+
+/** No company setting is shown as editable until both settings tables are available. */
 export async function readCompanySettingsResolved(companyId: number): Promise<CompanySettingsResolved> {
   const client = forCompany(companyId);
+  const { month, setupOpen } = await readFiscalCalendarConfig(client);
   try {
     await requireAuditSchema(client);
-    return resolvedResponse(await readRows(client), true);
+    return resolvedResponse(await readRows(client), true, fiscalState(month, setupOpen, true));
   } catch (e) {
     if (!isStoreNotApplied(e)) throw e;
-    return resolvedResponse([], false);
+    return resolvedResponse([], false, fiscalState(month, setupOpen, false));
   }
 }
 
@@ -152,16 +163,33 @@ export async function writeCompanySettings(
   for (let attempt = 0; ; attempt++) {
     try {
       return await client.$transaction(async (tx) => {
+        // Same company lock as first posting, draft creation, fiscal seeding and tax declaration creation.
+        // Under Read Committed the eligibility check sees the transaction that won the lock.
+        let startMonth = await lockFiscalCalendar(tx);
+        let { setupOpen } = await readFiscalCalendarConfig(tx);
         await requireAuditSchema(tx);
         const rows = await readRows(tx);
         const stored = storedRowsToMap(rows);
         const at = new Date();
         const audits: SettingsAuditRecord[] = [];
         for (const [key, value] of validated) {
-          const effective = resolveStoreValue(key, stored)?.value;
+          const effective = key === FISCAL_START_MONTH_KEY ? startMonth : resolveStoreValue(key, stored)?.value;
           const expectedValue = preconditions.get(key);
           if (expectedValue !== undefined && expectedValue !== effective && value !== effective) {
             throw settingsError("تغيّر الإعداد في جلسة أخرى. راجع القيمة الحالية قبل إعادة الحفظ.", 409);
+          }
+          if (key === FISCAL_START_MONTH_KEY) {
+            if (!validFiscalStartMonth(value)) throw settingsError("شهر بداية السنة المالية غير صالح.", 400);
+            if (value === startMonth) continue;
+            if (startMonth !== DEFAULT_FISCAL_START_MONTH || !setupOpen) {
+              throw settingsError(FISCAL_CONFIG_LOCKED, 409);
+            }
+            await tx.company.update({ where: { id: companyId }, data: { fiscalYearStartMonth: value, fiscalCalendarSetupOpen: false }, select: { id: true } });
+            await tx.settingsAudit.create({ data: { key, before: startMonth, after: value, by, at } });
+            audits.push(buildAuditRecord(companyId, key, startMonth, value, by, at));
+            startMonth = value;
+            setupOpen = false;
+            continue;
           }
           const existing = rows.find((row) => row.key === key);
           if (existing?.value === value || (expectedValue !== undefined && effective === value)) continue;
@@ -175,8 +203,8 @@ export async function writeCompanySettings(
           });
           audits.push(buildAuditRecord(companyId, key, existing?.value, value, by, at));
         }
-        return { written: audits.length, audits, ...resolvedResponse(audits.length ? await readRows(tx) : rows, true) };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        return { written: audits.length, audits, ...resolvedResponse(audits.length ? await readRows(tx) : rows, true, fiscalState(startMonth, setupOpen, true)) };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (e) {
       if (isStoreNotApplied(e)) throw settingsError(STORE_NOT_APPLIED_MESSAGE, 503);
       const code = (e as { code?: string })?.code;

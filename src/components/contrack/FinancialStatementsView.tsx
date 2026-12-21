@@ -44,7 +44,6 @@ import { ApiError, apiGet, getStoredToken } from "./api";
 import { errMessage } from "./contrack-types";
 import { fetchBlobDownload } from "@/lib/download-blob";
 import { formatKWD } from "@/lib/format";
-import { fiscalPeriodForDate } from "@/lib/fiscal-calendar";
 import type {
   BalanceSheetResult,
   CashFlowResult,
@@ -77,14 +76,14 @@ export function FinancialStatementsView({ onAuthError }: { onAuthError: () => vo
 
   // ==================== أدوات التحكم المشتركة ====================
   const [asOf, setAsOf] = React.useState(() => todayStr());
-  const [from, setFrom] = React.useState(() => fiscalPeriodForDate(todayStr())?.window.from ?? "");
+  const [from, setFrom] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState("bs");
   const [exporting, setExporting] = React.useState<"csv" | "xlsx" | "pdf" | null>(null);
 
   const qs = React.useCallback(() => {
     const p = new URLSearchParams();
     p.set("asOf", asOf);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(from)) p.set("from", from);
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) p.set("from", from);
     return p.toString();
   }, [asOf, from]);
 
@@ -187,7 +186,7 @@ export function FinancialStatementsView({ onAuthError }: { onAuthError: () => vo
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="fs-from">بداية فترة الدخل/الحركة</Label>
-            <Input id="fs-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input id="fs-from" type="date" value={from ?? (data?.asOf === asOf ? data.from : "")} onChange={(e) => setFrom(e.target.value || null)} />
           </div>
           <div className="flex items-center gap-2 sm:col-span-2 lg:justify-end">
             <Button size="sm" variant="outline" onClick={() => onExport("csv")} disabled={!data || exporting !== null}>

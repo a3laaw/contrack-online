@@ -114,6 +114,7 @@ export async function POST(req: NextRequest) {
   if (!modulesSel.ok) return jsonError(modulesSel.error);
   const company = await db.company.create({
     data: {
+      fiscalCalendarSetupOpen: true,
       name,
       shortName: String(body.shortName || "").trim(),
       notes: String(body.notes || "").trim(),

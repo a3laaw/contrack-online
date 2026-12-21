@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 
 // عزل طبقة الخادم: بلا قاعدة بيانات حقيقية وبلا جلسة — الوحدات الحقيقية تُحمّل كاملة
 // وتُنشر صادراتها مع استبدال الجواسيس فقط (نمط الجولة 7).
@@ -270,7 +271,10 @@ function makeRouteDb() {
   };
 }
 
-mock.module("@/lib/db", () => ({ db: makeRouteDb(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null }));
+mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
+  db: makeRouteDb(), sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null,
+}));
 const realApiUtils = await import("@/lib/api-utils");
 mock.module("@/lib/api-utils", () => ({
   ...realApiUtils,

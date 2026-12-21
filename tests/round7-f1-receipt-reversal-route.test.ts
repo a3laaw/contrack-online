@@ -13,12 +13,16 @@
  */
 
 import { describe, expect, test, mock } from "bun:test";
+import { fiscalDbMockExports } from "./fixtures/fiscal-db-mock-exports";
 
 // عزل طبقة الخادم عن الاختبار: بلا اتصال قاعدة بيانات وبلا حارس server-only.
 // الوحدات الحقيقية تُحمَّل كاملة ثم تُنشر صادراتها في المصنع مع استبدال الجاسوس
 // فقط — كي لا ينكسر أي استيراد ثابت لملف واقعي آخر مهما كان ترتيب الملفات.
 mock.module("server-only", () => ({}));
-mock.module("@/lib/db", () => ({ db: {}, sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null }));
+mock.module("@/lib/db", () => ({
+  ...fiscalDbMockExports,
+  db: {}, sysDb: {}, forCompany: () => ({}), currentCompanyId: async () => null,
+}));
 
 /** سيناريو الحركات الممررة للجاسوس — يغيره كل اختبار قبل الاستدعاء */
 let movementsCanned: { itemId: number; warehouseId: number; date: string; qty: number; value: number }[] = [];

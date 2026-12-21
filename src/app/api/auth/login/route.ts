@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   if (companiesCount === 0) {
     try {
       const bootstrap = await db.company.create({
-        data: { name: "الشركة الرئيسية", shortName: "الرئيسية" },
+        data: { name: "الشركة الرئيسية", shortName: "الرئيسية", fiscalCalendarSetupOpen: true },
       });
       // (إصلاح عطل M1) بذر الشركة الرئيسية كاملًا عند الإقلاع الأول — الدليل الكويتي
       // وأنواع العقود وقواعد الترحيل — فلا تبدأ الشركة الأولى بدليل فارغ (idempotent).

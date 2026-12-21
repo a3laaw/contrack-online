@@ -1,5 +1,7 @@
 import "server-only";
 import { db, currentCompanyId } from "@/lib/db";
+import { DEFAULT_FISCAL_START_MONTH, LEGACY_ANNUAL_FILING_UNAVAILABLE } from "./fiscal-calendar";
+import { lockFiscalCalendar, readFiscalStartMonth, requireLegacyAnnualFiling } from "./fiscal-calendar-server";
 import { r3 } from "@/lib/accounting-journal";
 import { audit } from "@/lib/api-utils";
 import {
@@ -91,10 +93,14 @@ function declarationToDTO(d: {
 }
 
 /** قائمة إقرارات سنة/كل السنوات + أرقام الجاهزية الحالية من الأستاذ */
-export async function listTaxDeclarations(year?: number): Promise<{ declarations: TaxDeclarationDTO[]; currentNetProfit: number; currentRevenue: number; currentExpense: number; foreignOwned: boolean }> {
+export async function listTaxDeclarations(year?: number): Promise<{ declarations: TaxDeclarationDTO[]; currentNetProfit: number; currentRevenue: number; currentExpense: number; foreignOwned: boolean; unavailableReason?: string }> {
   const companyId = await currentCompanyId();
   if (companyId == null) throw new Error("سياق الشركة مفقود.");
   const company = await db.company.findUnique({ where: { id: companyId }, select: { foreignOwned: true } });
+  if (await readFiscalStartMonth(db) !== DEFAULT_FISCAL_START_MONTH) {
+    return { declarations: [], currentNetProfit: 0, currentRevenue: 0, currentExpense: 0,
+      foreignOwned: company?.foreignOwned ?? false, unavailableReason: LEGACY_ANNUAL_FILING_UNAVAILABLE };
+  }
   const rows = await db.taxDeclaration.findMany({
     where: year ? { year } : {},
     orderBy: [{ year: "desc" }, { id: "desc" }],
@@ -137,6 +143,7 @@ export async function createTaxDeclaration(input: { year: number; kind: TaxKind;
   const actorName = actor || "النظام";
   const companyId = await currentCompanyId();
   if (companyId == null) throw new Error("سياق الشركة مفقود.");
+  requireLegacyAnnualFiling(await readFiscalStartMonth(db));
   const adj = validateAdjustments(input.adjustments);
   if (!adj.ok) throw new Error(adj.error || "تعديلات غير صالحة.");
   const company = await db.company.findUnique({ where: { id: companyId }, select: { foreignOwned: true } });
@@ -151,6 +158,7 @@ export async function createTaxDeclaration(input: { year: number; kind: TaxKind;
   const pnl = await computeYearNetProfit(input.year);
   const comp = computeTax(input.kind, pnl.netProfit, adj.clean);
   const row = await db.$transaction(async (tx) => {
+    requireLegacyAnnualFiling(await lockFiscalCalendar(tx));
     const created = await tx.taxDeclaration.create({
       data: {
         year: input.year,
@@ -181,6 +189,7 @@ export async function approveTaxDeclaration(id: number, actor: string): Promise<
   const companyId = await currentCompanyId();
   if (companyId == null) throw new Error("سياق الشركة مفقود.");
   return db.$transaction(async (tx) => {
+    requireLegacyAnnualFiling(await lockFiscalCalendar(tx));
     const d = await tx.taxDeclaration.findFirst({ where: { id } });
     if (!d) throw new Error("الإقرار غير موجود.");
     const company = await tx.company.findUnique({ where: { id: companyId }, select: { foreignOwned: true } });
