@@ -80,8 +80,8 @@ export function AnnualObligationsView({ companyId, onAuthError, onDirtyChange }:
   return (
     <main className="mx-auto max-w-4xl space-y-4" dir="rtl">
       <header>
-        <h1 className="text-xl font-bold">الالتزامات السنوية</h1>
-        <p className="mt-1 text-sm text-muted-foreground">سجّل ما إذا كان كل التزام ينطبق على هذه الشركة. هذا الإعداد لا يحسب مبالغ، ولا ينشئ إقرارًا أو قيدًا، ولا يغيّر ضريبة الفواتير.</p>
+        <h1 className="text-xl font-bold">المراجعة الداخلية للالتزامات السنوية</h1>
+        <p className="mt-1 text-sm text-muted-foreground">حدّد لكل التزام هل ينطبق على هذه الشركة. يحفظ الزر قرار المراجعة والملاحظة الاختيارية فقط. لا يحسب مبالغ، ولا يُعدّ إقرارًا أو يرسله، ولا ينشئ قيودًا، ولا يغيّر ضريبة الفواتير أو إعداد ضريبة القيمة المضافة.</p>
       </header>
       {companyId <= 0 && <p role="status" className="text-sm">اختر شركة أولًا.</p>}
       {companyId > 0 && query.isLoading && <Skeleton className="h-40 w-full" />}
@@ -97,13 +97,13 @@ export function AnnualObligationsView({ companyId, onAuthError, onDirtyChange }:
                 <CardContent className="space-y-2 p-4">
                   <h2 className="font-semibold">{label}</h2>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid content-start gap-1 text-sm">حالة المراجعة
+                    <label className="grid content-start gap-1 text-sm">هل ينطبق على الشركة؟
                       <select aria-label={`حالة مراجعة ${label}`} className="min-h-10 rounded-md border bg-background px-2" value={item.state} disabled={saving} onChange={(e) => edit(id, { state: e.target.value as ReviewState })}>
                         {REVIEW_STATES.map(({ value, label: stateLabel }) => <option key={value} value={value}>{stateLabel}</option>)}
                       </select>
                     </label>
                     <label className="grid gap-1 text-sm">ملاحظة أو مرجع (اختياري)
-                      <textarea aria-label={`ملاحظة ${label}`} className="min-h-16 rounded-md border bg-background px-2 py-1" maxLength={MAX_REVIEW_NOTE} value={item.note} disabled={saving} onChange={(e) => edit(id, { note: e.target.value })} />
+                      <textarea aria-label={`ملاحظة ${label}`} className="min-h-12 scroll-mt-16 rounded-md border bg-background px-2 py-1 sm:min-h-16" maxLength={MAX_REVIEW_NOTE} value={item.note} disabled={saving} onChange={(e) => edit(id, { note: e.target.value })} />
                     </label>
                   </div>
                 </CardContent>

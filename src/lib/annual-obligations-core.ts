@@ -5,7 +5,7 @@ export const OBLIGATIONS = [
   { id: "nlst", label: "ضريبة دعم العمالة الوطنية (NLST)" },
 ] as const;
 export const REVIEW_STATES = [
-  { value: "not_reviewed", label: "لم يُحدّد بعد" },
+  { value: "not_reviewed", label: "لم يُراجَع بعد" },
   { value: "applicable", label: "ينطبق على الشركة" },
   { value: "not_applicable", label: "لا ينطبق على الشركة" },
 ] as const;

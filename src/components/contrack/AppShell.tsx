@@ -401,8 +401,8 @@ export function AppShell({ user, activeNav, onSelectChild, onLogout, onOpenSearc
         <div className="w-full space-y-3 px-3 pt-3 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-4 lg:px-6">{children}</div>
       </main>
 
-      {/* التذييل — مثبت أسفل الشاشة أثناء تمرير الصفحة (قرار المالك)، ويرتاح في نهاية المحتوى */}
-      <footer className="sticky bottom-0 z-20 border-t bg-muted/40">
+      {/* على الجوال في نموذج الالتزامات فقط، يبقى التذييل بعد النموذج كي لا يحجب الحقول أو الحفظ. */}
+      <footer className={`bottom-0 z-20 border-t bg-muted/40 ${activeNav === "annual-obligations" ? "static min-[900px]:sticky" : "sticky"}`}>
         <div className="px-4 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] text-center text-xs text-muted-foreground">
           ConTrack V9.15 — إدارة العقود والمحاسبة
         </div>
