@@ -44,6 +44,7 @@ import { ApiError, apiGet, getStoredToken } from "./api";
 import { errMessage } from "./contrack-types";
 import { fetchBlobDownload } from "@/lib/download-blob";
 import { formatKWD } from "@/lib/format";
+import { fiscalPeriodForDate } from "@/lib/fiscal-calendar";
 import type {
   BalanceSheetResult,
   CashFlowResult,
@@ -76,7 +77,7 @@ export function FinancialStatementsView({ onAuthError }: { onAuthError: () => vo
 
   // ==================== أدوات التحكم المشتركة ====================
   const [asOf, setAsOf] = React.useState(() => todayStr());
-  const [from, setFrom] = React.useState(() => `${todayStr().slice(0, 4)}-01-01`);
+  const [from, setFrom] = React.useState(() => fiscalPeriodForDate(todayStr())?.window.from ?? "");
   const [tab, setTab] = React.useState("bs");
   const [exporting, setExporting] = React.useState<"csv" | "xlsx" | "pdf" | null>(null);
 

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { fiscalWindow } from "@/lib/fiscal-calendar";
 import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import { r3 } from "@/lib/accounting-journal";
 import {
@@ -71,6 +72,7 @@ export interface YearPnlResult {
  * تُستبعد تلقائيًا بفلتر posted، وقيد الإغلاق الفعلي لسنة سابقة يقع خارج نطاق التاريخ).
  */
 export async function computeYearPnl(client: DbClient, year: number): Promise<YearPnlResult> {
+  const { from, to } = fiscalWindow(year);
   const accounts = await client.account.findMany({
     where: { type: { in: ["revenue", "expense"] }, isActive: true },
     select: { id: true, code: true, name: true, type: true },
@@ -84,7 +86,7 @@ export async function computeYearPnl(client: DbClient, year: number): Promise<Ye
     const lines = await client.journalLine.findMany({
       where: {
         accountId: { in: ids },
-        entry: { status: "posted", entryDate: { gte: `${year}-01-01`, lte: `${year}-12-31` } },
+        entry: { status: "posted", entryDate: { gte: from, lte: to } },
       },
       select: { accountId: true, debit: true, credit: true },
     });
@@ -141,6 +143,7 @@ export async function closeFiscalYearTx(
   const fy = await tx.fiscalYear.findFirst({ where: { year }, select: { id: true } });
   if (!fy) throw new Error("تعذر تجهيز السنة المالية.");
 
+  const window = fiscalWindow(year);
   const pnl = await computeYearPnl(tx, year);
 
   // قيد الإغلاق — فقط عند وجود حركة دخل (سنة بلا حركة تُقفل بلا قيد — موثق في السجل)
@@ -152,16 +155,15 @@ export async function closeFiscalYearTx(
     const retained = await resolveRetainedEarnings(tx, accCodes);
     const built = buildClosingLines(pnl.rows, retained);
     if (built) {
-      // ديسمبر يجب أن يقبل قيد الإغلاق — يعاد فتحه مؤقتًا داخل المعاملة ثم تُقفل السنة كلها بعده
-      const decKey = `${year}-12`;
-      const dec = await tx.fiscalPeriod.findFirst({ where: { periodDate: decKey }, select: { id: true, status: true } });
-      if (dec && dec.status === "closed") {
-        await tx.fiscalPeriod.update({ where: { id: dec.id }, data: { status: "open" } });
+      // Open the final month only within this close transaction, then close the whole year.
+      const last = await tx.fiscalPeriod.findFirst({ where: { fiscalYearId: fy.id, periodDate: window.months[11] }, select: { id: true, status: true } });
+      if (last && last.status === "closed") {
+        await tx.fiscalPeriod.update({ where: { id: last.id }, data: { status: "open" } });
       }
       const posted = await postJournalEntry(
         tx,
         {
-          entryDate: `${year}-12-31`,
+          entryDate: window.to,
           description: closingEntryDescription(year),
           sourceType: CLOSE_SOURCE_TYPE,
           lines: built.lines,
@@ -182,7 +184,7 @@ export async function closeFiscalYearTx(
   await ensureFiscalYear(tx, year + 1);
 
   // ميزان الافتتاحية الموثق — أرصدة نهاية السنة بعد الإغلاق (النتيجة صفر والنتج في المحتجزة)
-  const openingSnapshot = await buildOpeningSnapshotTx(tx, `${year}-12-31`);
+  const openingSnapshot = await buildOpeningSnapshotTx(tx, window.to);
 
   const values = {
     year,
@@ -318,18 +320,18 @@ async function buildOpeningSnapshotTx(tx: DbClient, asOf: string): Promise<Openi
 }
 
 /** افتتاحية سنة معينة = أرصدة نهاية السنة السابقة (بعد إغلاق نتيجتها إن أُقفلت) */
-export async function buildOpeningTrialBalance(year: number): Promise<{
+export async function buildOpeningTrialBalance(year: number, client: DbClient = db): Promise<{
   year: number;
   asOf: string;
   priorYearClosed: boolean;
   result: OpeningTrialResult;
 }> {
-  const asOf = `${year - 1}-12-31`;
-  const prior = await db.fiscalClosing.findFirst({
+  const { openingAsOf: asOf } = fiscalWindow(year);
+  const prior = await client.fiscalClosing.findFirst({
     where: { year: year - 1 },
     select: { status: true },
   });
-  const result = await buildOpeningSnapshotTx(db, asOf);
+  const result = await buildOpeningSnapshotTx(client, asOf);
   return { year, asOf, priorYearClosed: prior?.status === "closed", result };
 }
 

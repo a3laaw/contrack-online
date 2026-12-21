@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { fiscalPeriodForDate, fiscalWindow } from "@/lib/fiscal-calendar";
 import type { ResolvedAccountCodes } from "@/lib/default-accounts-server";
 import {
   buildReversalLines,
@@ -43,10 +44,11 @@ export async function nextEntryNo(tx: DbClient): Promise<number> {
 export async function ensureFiscalYear(tx: DbClient, year: number): Promise<void> {
   const existing = await tx.fiscalYear.findFirst({ where: { year }, select: { id: true } });
   if (existing) return;
+  const window = fiscalWindow(year);
   const fy = await tx.fiscalYear.create({ data: { year, status: "open" } });
-  const periods = Array.from({ length: 12 }, (_, i) => ({
+  const periods = window.months.map((periodDate) => ({
     fiscalYearId: fy.id,
-    periodDate: `${year}-${String(i + 1).padStart(2, "0")}`,
+    periodDate,
     status: "open",
   }));
   await tx.fiscalPeriod.createMany({ data: periods });
@@ -57,12 +59,11 @@ export async function ensurePeriodForDate(
   tx: DbClient,
   entryDate: string
 ): Promise<{ open: boolean }> {
-  const key = String(entryDate || "").slice(0, 7);
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) return { open: false };
-  const year = Number(key.slice(0, 4));
-  await ensureFiscalYear(tx, year);
+  const periodDate = fiscalPeriodForDate(entryDate);
+  if (!periodDate) return { open: false };
+  await ensureFiscalYear(tx, periodDate.window.year);
   const period = await tx.fiscalPeriod.findFirst({
-    where: { periodDate: key },
+    where: { periodDate: periodDate.periodKey },
     select: { status: true },
   });
   return { open: (period?.status ?? "open") !== "closed" };

@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if ("response" in guard) return guard.response;
 
   const year = Number(req.nextUrl.searchParams.get("year")) || 0;
-  if (!year) return jsonError("حدد السنة المطلوب افتتاحيتها.", 400);
+  if (!Number.isInteger(year) || year < 2 || year > 9998) return jsonError("حدد السنة المطلوب افتتاحيتها.", 400);
 
   const data = await buildOpeningTrialBalance(year);
   return ok(data);

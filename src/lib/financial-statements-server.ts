@@ -1,5 +1,6 @@
 import "server-only";
 import { db, currentCompanyId } from "@/lib/db";
+import { fiscalPeriodForDate } from "@/lib/fiscal-calendar";
 import { r3 } from "@/lib/accounting-journal";
 import {
   buildBalanceSheet,
@@ -40,14 +41,11 @@ export interface FinancialStatementsResult {
   checks: StatementsChecks;
 }
 
-/** أول يوم في السنة المالية لـ asOf — السنوات هنا تقويمية (فترات T109 شهريًا على سنوات كاملة) */
-function fiscalYearStart(asOf: string): string {
-  return `${asOf.slice(0, 4)}-01-01`;
-}
-
 export async function buildFinancialStatements(opts: { asOf: string; from?: string }): Promise<FinancialStatementsResult> {
   const asOf = opts.asOf;
-  const from = opts.from && /^\d{4}-\d{2}-\d{2}$/.test(opts.from) ? opts.from : fiscalYearStart(asOf);
+  // Preserve explicit ranges; only the implicit start comes from the accounting calendar.
+  const from = opts.from && /^\d{4}-\d{2}-\d{2}$/.test(opts.from) ? opts.from : fiscalPeriodForDate(asOf)?.window.from;
+  if (!from) throw new Error("تاريخ القوائم المالية غير صالح.");
 
   const [accounts, openingAgg, periodAgg] = await Promise.all([
     db.account.findMany({

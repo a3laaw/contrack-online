@@ -91,6 +91,8 @@ interface ClosingDto {
 interface YearDto {
   id: number;
   year: number;
+  from?: string;
+  to?: string;
   status: string;
   pnl: { totalRevenue: number; totalExpense: number; net: number };
   closing: ClosingDto | null;
@@ -100,6 +102,7 @@ interface YearDto {
 interface FiscalData {
   years: YearDto[];
   currentYear: number;
+  currentPeriodKey?: string;
 }
 
 interface OpeningRow {
@@ -248,7 +251,7 @@ export function FiscalPeriodsView({ user, onAuthError }: FiscalPeriodsViewProps)
   // ==================== اشتقاقات ====================
 
   const years = data?.years ?? [];
-  const currentPeriodKey = `${data?.currentYear ?? new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+  const currentPeriodKey = data?.currentPeriodKey ?? `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
   const currentPeriod = years
     .flatMap((y) => y.periods)
     .find((p) => p.periodDate === currentPeriodKey);
@@ -446,6 +449,11 @@ export function FiscalPeriodsView({ user, onAuthError }: FiscalPeriodsViewProps)
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
+                {y.from && y.to && (
+                  <div className="text-sm text-muted-foreground">
+                    السنة المالية من <bdi>{y.from}</bdi> إلى <bdi>{y.to}</bdi>
+                  </div>
+                )}
                 {/* نتيجة السنة */}
                 <div className="grid grid-cols-3 gap-3">
                   <div className="rounded-lg border p-3">

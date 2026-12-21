@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { computeYearPnl, toggleFiscalPeriod, TX_OPTS } from "@/lib/fiscal-close-server";
+import { fiscalPeriodForDate, fiscalWindow } from "@/lib/fiscal-calendar";
 import { ensureFiscalYear } from "@/lib/journal-server";
 
 /**
@@ -18,14 +19,16 @@ export async function GET(req: NextRequest) {
   // (إصلاح عطل M6-3) كانت تُبذر «السنة القادمة» تلقائيًا فتظهر سنة 2027 مفتوحة
   // والفترة الحالية ديسمبر 2026 — السنة القادمة تُبذر حين تظهر قيودها فعلًا
   // (parseYear يقبل حتى currentYear+2 عند وجود قيود حقيقية).
-  const currentYear = new Date().getFullYear();
+  const today = new Date();
+  const period = fiscalPeriodForDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`)!;
+  const currentYear = period.window.year;
   const [minEntry, maxEntry] = await Promise.all([
     db.journalEntry.aggregate({ _min: { entryDate: true } }),
     db.journalEntry.aggregate({ _max: { entryDate: true } }),
   ]);
   const years = new Set<number>([currentYear]);
   const parseYear = (d: string | null) => {
-    const y = Number(String(d || "").slice(0, 4));
+    const y = d ? fiscalPeriodForDate(d)?.window.year ?? 0 : 0;
     if (y >= 2015 && y <= currentYear + 2) years.add(y);
   };
   parseYear(minEntry._min.entryDate);
@@ -63,6 +66,8 @@ export async function GET(req: NextRequest) {
   type YearDtoOut = {
     id: number;
     year: number;
+    from: string;
+    to: string;
     status: string;
     pnl: { totalRevenue: number; totalExpense: number; net: number };
     closing:
@@ -101,8 +106,11 @@ export async function GET(req: NextRequest) {
           }))
         : { totalRevenue: 0, totalExpense: 0, net: 0 };
 
+    const { from, to } = fiscalWindow(y.year);
     yearDtos.push({
       id: y.id,
+      from,
+      to,
       year: y.year,
       status: y.status,
       pnl,
@@ -134,6 +142,7 @@ export async function GET(req: NextRequest) {
     years: yearDtos,
     canManage: true, // إدارة الفترات للمدير — الواجهة تخفي الأزرار بلا صلاحية المدير عبر /api/auth/session
     currentYear,
+    currentPeriodKey: period.periodKey,
   });
 }
 
