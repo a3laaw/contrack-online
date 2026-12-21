@@ -46,6 +46,7 @@ export type ViewName =
   | "other-company"
   | "chart-of-accounts"
   | "journal-entries"
+  | "numbering-sequences"
   | "ledger"
   | "fiscal-close"
   | "financial-statements"

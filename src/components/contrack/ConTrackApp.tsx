@@ -45,6 +45,7 @@ import { OtherCompanyView } from "./OtherCompanyView";
 import { ChartOfAccountsView } from "./ChartOfAccountsView";
 import { JournalEntriesView } from "./JournalEntriesView";
 import { LedgerView } from "./LedgerView";
+import { NumberingSequencesView } from "./NumberingSequencesView";
 import { FiscalPeriodsView } from "./FiscalPeriodsView";
 import { FinancialStatementsView } from "./FinancialStatementsView";
 import { BankReconView } from "./BankReconView";
@@ -240,8 +241,8 @@ function AppRoot() {
         : view === "ref-lists"
         ? (NAV_MODULES.flatMap((m) => m.children).find((c) => c.view === "ref-lists" && c.section === refListsSection)?.id ??
           "ref-lists")
-        : view === "data-mgmt"
-          ? "data-mgmt"
+        : view === "numbering-sequences"
+          ? "cfg-sequences"
           : view;
 
   const user = authQuery.data?.user ?? null;
@@ -669,6 +670,7 @@ function AppRoot() {
         <JournalEntriesView user={user} onAuthError={onAuthError} perms={perms} presetQ={journalPresetQ} onConsumePresetQ={() => setJournalPresetQ(null)} />
       )}
       {view === "ledger" && <LedgerView user={user} onAuthError={onAuthError} />}
+      {view === "numbering-sequences" && manager && <NumberingSequencesView companyId={user.companyId ?? 0} onAuthError={onAuthError} />}
       {view === "fiscal-close" && <FiscalPeriodsView user={user} onAuthError={onAuthError} />}
       {view === "financial-statements" && <FinancialStatementsView onAuthError={onAuthError} />}
       {view === "bank-recon" && <BankReconView user={user} onAuthError={onAuthError} />}

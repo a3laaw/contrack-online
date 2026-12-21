@@ -271,12 +271,14 @@ describe("R1 المهمة 2 — قائمة «التهيئة» (Configuration) د
     expect(cfg[0].perm).toBe("screen_chart_of_accounts");
     expect(cfg[1].view).toBe("journal-entries");
     expect(cfg[1].perm).toBe("screen_journal_entries");
-    // وplaceholders الثلاثة موسومة «تُفعّل في جولة التوطين» ومعطلة
-    for (const c of cfg.slice(2)) {
+    // تبقى الضرائب والأوضاع الضريبية مؤجلة؛ تسلسل الأرقام للمدير.
+    for (const c of cfg.slice(2, 4)) {
       expect(c.placeholder).toBe("تُفعّل في جولة التوطين");
       expect(c.adminOnly).toBe(true);
     }
     for (const c of cfg.slice(0, 2)) expect(c.placeholder).toBeUndefined();
+    expect(cfg[4]).toMatchObject({ view: "numbering-sequences", adminOnly: true });
+    expect(cfg[4].placeholder).toBeUndefined();
   });
 
   test("مجموعة التهيئة مفصولة بفاصل داخل القائمة — والقسم أحادي البند رابط مباشر في وحدتين", () => {

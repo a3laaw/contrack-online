@@ -135,7 +135,7 @@ export function canOpenView(
   gate: { isAdmin: boolean; isDeveloper?: boolean; permOn: (k: string) => boolean }
 ): boolean {
   if (view === "dev-console") return !!gate.isDeveloper;
-  if (view === "users" || view === "data-mgmt") return gate.isAdmin;
+  if (view === "users" || view === "data-mgmt" || view === "numbering-sequences") return gate.isAdmin;
   const key = VIEW_PERMS[view];
   if (!key) return true; // الرئيسية بلا باب كالمكتبي
   return gate.permOn(key);

@@ -408,13 +408,13 @@ export const NAV_MODULES: NavModule[] = [
       // «الإعدادات» بفاصل مجموعة groupLabel: روابط لشاشات قائمة بلا شاشات جديدة
       // (دليل الحسابات · القيود اليومية) وبنود placeholder معلَّمة «تُفعّل في جولة
       // التوطين» — تثبيت هيكل Odoo (CoA → Journals → Taxes → Fiscal Positions)
-      // وتسلسل الأرقام بلا أي وظيفة جديدة.
+      // مع شاشة تسلسل الأرقام للقراءة فقط.
       { id: "cfg-chart-of-accounts", label: "دليل الحسابات", icon: BookText, view: "chart-of-accounts", perm: "screen_chart_of_accounts", groupLabel: "التهيئة" },
       { id: "cfg-journals", label: "القيود اليومية", icon: ScrollText, view: "journal-entries", perm: "screen_journal_entries", groupLabel: "التهيئة" },
       // placeholders: view شكلي يمرر النمط فحسب — البند معطل في القائمة ولا يُفتح (placeholder)
       { id: "cfg-taxes", label: "الضرائب", icon: Receipt, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
       { id: "cfg-fiscal-positions", label: "الأوضاع الضريبية", icon: Scale, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
-      { id: "cfg-sequences", label: "تسلسل الأرقام", icon: ListChecks, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
+      { id: "cfg-sequences", label: "تسلسل الأرقام", icon: ListChecks, view: "numbering-sequences", adminOnly: true, groupLabel: "التهيئة" },
     ],
     // الجلسة 15 — 16 بندًا ← 6 أقسام (أسوأ حالة أثقل وحدة — تبقى الشريط ثابت العرض)
     // R1 — الاستثناء الموثق للسقف: المحاسبة 7 أقسام (كانت 6) — قسم «الإعدادات»
