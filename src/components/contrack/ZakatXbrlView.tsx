@@ -64,6 +64,7 @@ interface DeclarationsResponse {
   currentRevenue: number;
   currentExpense: number;
   foreignOwned: boolean;
+  unavailableReason?: string;
 }
 
 interface UncoveredLine {
@@ -210,7 +211,7 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
   const covQ = useQuery({
     queryKey: ["xbrl-coverage", asOf],
     queryFn: async () => apiGet<CoverageResponse>(`/api/xbrl/completeness?asOf=${asOf}`),
-    enabled: /^\d{4}-\d{2}-\d{2}$/.test(asOf) && tab === "xbrl",
+    enabled: !!decQ.data && !decQ.data.unavailableReason && /^\d{4}-\d{2}-\d{2}$/.test(asOf) && tab === "xbrl",
   });
 
   React.useEffect(() => {
@@ -280,7 +281,8 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
         {/* ==================== تبويب الزكاة والضريبة ==================== */}
         <TabsContent value="zakat" className="space-y-4">
           {/* جاهزية السنة */}
-          {data && (
+          {data?.unavailableReason && <p role="status" className="rounded-lg border p-4 text-sm">{data.unavailableReason}</p>}
+          {data && !data.unavailableReason && (
             <Card>
               <CardContent className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-4 sm:items-center">
                 <div>
@@ -319,7 +321,7 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
           )}
 
           {/* علم الشركة الأجنبية */}
-          {data && manager && (
+          {data && !data.unavailableReason && manager && (
             <Card>
               <CardContent className="flex items-center justify-between gap-4 p-4">
                 <div className="flex items-center gap-2">
@@ -335,7 +337,7 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
           )}
 
           {/* جدول الإقرارات */}
-          <div className="overflow-x-auto rounded-lg border">
+          {!data?.unavailableReason && <div className="overflow-x-auto rounded-lg border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -400,8 +402,8 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
                 ))}
               </TableBody>
             </Table>
-          </div>
-          {data && !data.foreignOwned && (
+          </div>}
+          {data && !data.unavailableReason && !data.foreignOwned && (
             <p className="text-xs text-muted-foreground">
               وحدة ضريبة دخل الأجانب معطلة لهذه الشركة — يظهر خيارها في المسودات بعد تفعيل العلم أعلاه (للمدير).
             </p>
@@ -410,26 +412,27 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
 
         {/* ==================== تبويب تقديم XBRL ==================== */}
         <TabsContent value="xbrl" className="space-y-4">
-          <Card>
+          {data?.unavailableReason && <p role="status" className="rounded-lg border p-4 text-sm">{data.unavailableReason}</p>}
+          {data && !data.unavailableReason && <Card>
             <CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3 sm:items-end">
               <div className="space-y-1.5">
                 <Label htmlFor="xbrl-asof">حتى تاريخ (لحظة المركز المالي)</Label>
                 <Input id="xbrl-asof" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
               </div>
               <div className="flex items-center gap-2 sm:col-span-2 sm:justify-end">
-                <Button size="sm" variant="outline" onClick={() => onXbrl("preview", false)} disabled={exporting !== null}>
+                <Button size="sm" variant="outline" onClick={() => onXbrl("preview", false)} disabled={!!data?.unavailableReason || exporting !== null}>
                   {exporting === "preview" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                   معاينة iXBRL
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => onXbrl("download", false)} disabled={exporting !== null}>
+                <Button size="sm" variant="outline" onClick={() => onXbrl("download", false)} disabled={!!data?.unavailableReason || exporting !== null}>
                   {exporting === "download" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileBadge className="h-4 w-4" />}
                   تنزيل ملف التقديم
                 </Button>
               </div>
             </CardContent>
-          </Card>
+          </Card>}
 
-          {covQ.data && (
+          {!data?.unavailableReason && covQ.data && (
             <>
               <Card className={covQ.data.complete ? "border-status-done/40" : "border-status-warn/50"}>
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -478,7 +481,7 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
               </p>
             </>
           )}
-          {covQ.isLoading && (
+          {!data?.unavailableReason && covQ.isLoading && (
             <div className="flex items-center justify-center py-10 text-muted-foreground">
               <Loader2 className="ml-2 h-5 w-5 animate-spin" /> جارٍ فحص الاكتمال…
             </div>
@@ -546,7 +549,7 @@ export function ZakatXbrlView({ user, onAuthError }: { user: User; onAuthError: 
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setDraftOpen(false)} disabled={createDraftQ.isPending}>إلغاء</Button>
-            <Button onClick={() => createDraftQ.mutate()} disabled={createDraftQ.isPending || draftAdjustments.some((a) => !a.label.trim() && a.amount !== 0)}>
+            <Button onClick={() => createDraftQ.mutate()} disabled={!!data?.unavailableReason || createDraftQ.isPending || draftAdjustments.some((a) => !a.label.trim() && a.amount !== 0)}>
               {createDraftQ.isPending ? "جارٍ الإنشاء…" : "إنشاء المسودة"}
             </Button>
           </DialogFooter>

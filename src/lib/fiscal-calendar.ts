@@ -1,5 +1,11 @@
 /** Accounting date-only rules. An FY label is the calendar year in which it starts. */
 export const DEFAULT_FISCAL_START_MONTH = 1;
+export const FISCAL_START_MONTH_KEY = "localization.fiscalYearStartMonth";
+export const LEGACY_ANNUAL_FILING_UNAVAILABLE = "الإقرارات السنوية الحالية متاحة فقط للشركات التي تبدأ سنتها المالية في يناير. لم تُضبط بعد قواعد الإقرار لهذه السنة المالية.";
+
+export function validFiscalStartMonth(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 12;
+}
 
 export interface FiscalWindow {
   year: number;

@@ -6,7 +6,7 @@ import { isSuperRole } from "@/lib/permissions-catalog";
 import { ensureChartOfAccounts } from "@/lib/accounting-server";
 import {
   buildAccountResolver,
-  nextEntryNo,
+  reserveDraftEntryNo,
   postJournalEntry,
   TX_OPTS,
 } from "@/lib/journal-server";
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
       // مسودة: رقم القيد يُحجز منذ الإنشاء (unique companyId+entryNo) وبلا أثر مالي —
       // بلا فحص فترة (النشر يتحقق لاحقًا) وبلا بذر احتياطي للمرفقين
       const draft = await db.$transaction(async (tx) => {
-        const entryNo = await nextEntryNo(tx);
+        const entryNo = await reserveDraftEntryNo(tx);
         const row = await tx.journalEntry.create({
           data: {
             entryNo,

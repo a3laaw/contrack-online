@@ -18,6 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const dto = await approveTaxDeclaration(id, guard.user.username);
     return ok({ declaration: dto });
   } catch (e) {
-    return jsonError(e instanceof Error ? e.message : "تعذر الاعتماد.", 400);
+    const status = (e as { status?: number })?.status === 409 ? 409 : 400;
+    return jsonError(e instanceof Error ? e.message : "تعذر الاعتماد.", status);
   }
 }

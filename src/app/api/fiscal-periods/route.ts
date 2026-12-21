@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { adminGuard, authGuard, jsonError, ok } from "@/lib/api-utils";
 import { computeYearPnl, toggleFiscalPeriod, TX_OPTS } from "@/lib/fiscal-close-server";
+import { lockFiscalCalendar, readFiscalCalendarConfig } from "@/lib/fiscal-calendar-server";
 import { fiscalPeriodForDate, fiscalWindow } from "@/lib/fiscal-calendar";
 import { ensureFiscalYear } from "@/lib/journal-server";
 
@@ -19,27 +20,33 @@ export async function GET(req: NextRequest) {
   // (إصلاح عطل M6-3) كانت تُبذر «السنة القادمة» تلقائيًا فتظهر سنة 2027 مفتوحة
   // والفترة الحالية ديسمبر 2026 — السنة القادمة تُبذر حين تظهر قيودها فعلًا
   // (parseYear يقبل حتى currentYear+2 عند وجود قيود حقيقية).
-  const today = new Date();
-  const period = fiscalPeriodForDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`)!;
-  const currentYear = period.window.year;
-  const [minEntry, maxEntry] = await Promise.all([
-    db.journalEntry.aggregate({ _min: { entryDate: true } }),
-    db.journalEntry.aggregate({ _max: { entryDate: true } }),
-  ]);
-  const years = new Set<number>([currentYear]);
-  const parseYear = (d: string | null) => {
-    const y = d ? fiscalPeriodForDate(d)?.window.year ?? 0 : 0;
-    if (y >= 2015 && y <= currentYear + 2) years.add(y);
-  };
-  parseYear(minEntry._min.entryDate);
-  parseYear(maxEntry._max.entryDate);
+  const { startMonth, period, currentYear, years, setupOpen } = await db.$transaction(async (tx) => {
+    const startMonth = await lockFiscalCalendar(tx);
+    const today = new Date();
+    const period = fiscalPeriodForDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, startMonth)!;
+    const currentYear = period.window.year;
+    // Opening the screen does not count as first use for a new company.
+    if ((await readFiscalCalendarConfig(tx)).setupOpen) {
+      return { startMonth, period, currentYear, years: new Set<number>(), setupOpen: true };
+    }
+    const [minEntry, maxEntry, existing] = await Promise.all([
+      tx.journalEntry.aggregate({ _min: { entryDate: true } }),
+      tx.journalEntry.aggregate({ _max: { entryDate: true } }),
+      tx.fiscalYear.findMany({ select: { year: true } }),
+    ]);
+    const years = new Set<number>([currentYear]);
+    for (const date of [minEntry._min.entryDate, maxEntry._max.entryDate]) {
+      const year = date ? fiscalPeriodForDate(date, startMonth)?.window.year : undefined;
+      if (year !== undefined && year >= 2015 && year <= currentYear + 2) years.add(year);
+    }
+    const existingYears = new Set(existing.map((e) => e.year));
+    for (const year of [...years].sort((a, b) => a - b)) {
+      if (!existingYears.has(year)) await ensureFiscalYear(tx, year, startMonth);
+    }
+    return { startMonth, period, currentYear, years, setupOpen: false };
+  }, TX_OPTS);
 
-  const existing = await db.fiscalYear.findMany({ select: { year: true } });
-  const existingYears = new Set(existing.map((e) => e.year));
-  for (const year of [...years].sort((a, b) => a - b)) {
-    if (existingYears.has(year)) continue;
-    await ensureFiscalYear(db, year);
-  }
+  if (setupOpen) return ok({ years: [], canManage: false, currentYear, currentPeriodKey: period.periodKey, setupOpen });
 
   const [rows, closings, postedEntries] = await Promise.all([
     db.fiscalYear.findMany({
@@ -99,14 +106,14 @@ export async function GET(req: NextRequest) {
           net: Number(record!.netResult),
         }
       : y.year >= minYear
-        ? await computeYearPnl(db, y.year).then((r) => ({
+        ? await computeYearPnl(db, y.year, startMonth).then((r) => ({
             totalRevenue: r.totalRevenue,
             totalExpense: r.totalExpense,
             net: r.net,
           }))
         : { totalRevenue: 0, totalExpense: 0, net: 0 };
 
-    const { from, to } = fiscalWindow(y.year);
+    const { from, to } = fiscalWindow(y.year, startMonth);
     yearDtos.push({
       id: y.id,
       from,

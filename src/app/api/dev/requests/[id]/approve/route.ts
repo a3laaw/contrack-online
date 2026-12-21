@@ -127,6 +127,7 @@ export async function POST(req: NextRequest, { params }: P) {
   // جولة الهوية: إيميل/تليفون الشركة والصيغ الموحدة تُخزَّن من لحظة الاعتماد
   const company = await db.company.create({
     data: {
+      fiscalCalendarSetupOpen: true,
       name: request.companyName,
       shortName: request.shortName,
       notes: `انضمام ذاتي — مسؤول التواصل: ${request.contactName}${phone ? ` · ${phone}` : ""}${email ? ` · ${email}` : ""}`,

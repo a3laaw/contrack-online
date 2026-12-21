@@ -108,6 +108,11 @@ function maxEntryNo(): number {
  */
 function makeSpyTx(): { tx: unknown; hits: string[] } {
   const models: Record<string, unknown> = {
+    $queryRaw: async (sql: TemplateStringsArray, companyId: number) => {
+      expect(sql.join("?")).toContain("FROM public.companies WHERE id = ? FOR UPDATE");
+      expect(companyId).toBe(1);
+      return [{ month: 1 }];
+    },
     account: {
       findFirst: async (a: { where?: Record<string, unknown> }) => first(accountRows, a?.where),
       findMany: async (a: { where?: Record<string, unknown> }) => accountRows.filter((r) => matchWhere(r, a?.where)),
@@ -223,6 +228,7 @@ mock.module("@/lib/db", () => ({
   sysDb: {},
   forCompany: () => ({}),
   currentCompanyId: async () => 1,
+  scopedCompanyId: async () => 1,
 }));
 
 // ==================== استيراد الوحدات الحقيقية (بعد الزوائف) ====================

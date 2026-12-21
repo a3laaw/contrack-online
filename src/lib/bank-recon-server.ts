@@ -16,7 +16,7 @@ import {
   type GlSideLine,
   type ReconResult,
 } from "@/lib/bank-recon-core";
-import { postJournalEntry, nextEntryNo, TX_OPTS } from "@/lib/journal-server";
+import { postJournalEntry, reserveDraftEntryNo, TX_OPTS } from "@/lib/journal-server";
 import { r3 } from "@/lib/accounting-journal";
 import type { ReportTable } from "@/lib/report-server";
 
@@ -234,7 +234,7 @@ export async function quickPostBankLine(
 
   if (asDraft) {
     const draft = await db.$transaction(async (tx) => {
-      const entryNo = await nextEntryNo(tx);
+      const entryNo = await reserveDraftEntryNo(tx);
       const row = await tx.journalEntry.create({
         data: {
           entryNo,

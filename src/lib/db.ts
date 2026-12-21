@@ -238,7 +238,54 @@ const MODEL_AR_LABELS = new Map<string, string>([
   ["project", "المشروع"],
 ]);
 
-function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null, modelName = "") {
+// Durable first use: transactional with the first operational row, so deletion or
+// reset does not reopen fiscal configuration. Bare contact cards and empty HR
+// team headers are setup, like the chart and other reference catalogs. Their
+// operational links (contracts, invoices, team members, etc.) count as first use.
+const FISCAL_REFERENCE_MODELS = new Set(["customer", "supplier", "subcontractor", "workTeam"]);
+const FISCAL_BUSINESS_MODELS = new Set([
+  "contract", "voucher", "project", "quotation", "addendum", "claim",
+  "subContract", "subCertificate", "invoice", "employee", "task", "visit",
+  "gatewayOp", "bankLine", "otherCompanyTransfer", "otherCompanyOpening", "gatewayFeeVoucher",
+  "journalEntry", "journalLine", "fiscalYear", "fiscalPeriod", "fiscalClosing", "taxDeclaration", "bankRecon",
+  "consultingProject", "engineer", "engineerTimesheet", "engineerAppointment", "engineerLeave",
+  "employeeAttendance", "employeeLeave", "payrollBatch", "payrollRecord", "employeePermission",
+  "employeeTermination", "workTeamMember", "employeeAssignment", "laborAllocation", "stockDoc", "stockDocLine",
+  "maintenancePlan", "maintenanceOccurrence", "workOrder", "consultingRevision", "opportunity",
+  "purchaseOrder", "purchaseRequest", "purchaseRfq", "fieldExecution", "scheduleImport",
+  "scheduleActivity", "boqDoc", "formDocument", "cheque",
+]);
+
+function usesFiscalCalendar(model: string, method: string, args: { data?: unknown; create?: unknown; update?: unknown }) {
+  if (FISCAL_REFERENCE_MODELS.has(model)) return false;
+  const create = method === "create" || method === "createMany" || method === "createManyAndReturn" || method === "upsert";
+  if (create && FISCAL_BUSINESS_MODELS.has(model)) return !Array.isArray(args.data) || args.data.length > 0;
+  const fields = model === "account" ? ["openingBalance"]
+    : model === "setting" ? ["openingBalanceBank", "openingBalanceCash", "openingBalanceDate"] : [];
+  const records = [args.data, args.create, args.update].flat();
+  return records.some((item) => item != null && typeof item === "object" && fields.some((field) => {
+    const v = (item as Record<string, unknown>)[field];
+    return v != null && v !== "" && v !== 0 && v !== "0";
+  }));
+}
+
+export async function markFiscalCalendarUsed(client: Pick<PrismaClient, "$executeRaw">, companyId: number) {
+  // Closed companies do not take a row lock here. Open companies serialize
+  // against the same row used by the settings writer, then close only once.
+  await client.$executeRaw`UPDATE public.companies SET fiscal_calendar_setup_open = FALSE
+    WHERE id = ${companyId} AND fiscal_calendar_setup_open = TRUE`;
+}
+
+function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null, modelName: string, tx?: PrismaClient) {
+  function write(method: string, args: { data?: unknown; create?: unknown; update?: unknown }, companyId: number) {
+    if (!usesFiscalCalendar(modelName, method, args)) return (delegate[method] as (a: unknown) => unknown)(args);
+    const perform = async (client: Pick<PrismaClient, "$executeRaw">, model: Record<string, unknown>) => {
+      await markFiscalCalendarUsed(client, companyId);
+      return (model[method] as (a: unknown) => unknown)(args);
+    };
+    return tx ? perform(tx, delegate) : base.$transaction((inner) =>
+      perform(inner, (inner as unknown as Record<string, Record<string, unknown>>)[modelName]));
+  }
   return new Proxy(delegate, {
     get(target, prop, recv) {
       if (typeof prop !== "string") return Reflect.get(target, prop, recv);
@@ -267,7 +314,7 @@ function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null
           return async (args: { data: Record<string, unknown> }) => {
             const ctx = await resolveCtx(fixedId);
             args.data = { ...args.data, companyId: ctx.companyId };
-            return (target.create as (a: unknown) => unknown)(args);
+            return write(prop, args, ctx.companyId);
           };
         case "createMany":
         case "createManyAndReturn":
@@ -276,7 +323,7 @@ function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null
             const d = args.data;
             if (Array.isArray(d)) args.data = d.map((x) => ({ ...(x as object), companyId: ctx.companyId }));
             else args.data = { ...(d as object), companyId: ctx.companyId };
-            return (target[prop] as (a: unknown) => unknown)(args);
+            return write(prop, args, ctx.companyId);
           };
         case "update":
         case "upsert":
@@ -293,14 +340,14 @@ function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null
               args.where = injectCompound(w, ctx);
             }
             if (prop === "upsert") args.create = { ...(args.create ?? {}), companyId: ctx.companyId };
-            return (target[prop] as (a: unknown) => unknown)(args);
+            return write(prop, args, ctx.companyId);
           };
         case "updateMany":
         case "deleteMany":
-          return async (args: { where?: unknown } = {}) => {
+          return async (args: { where?: unknown; data?: unknown } = {}) => {
             const ctx = await resolveCtx(fixedId);
             args.where = mergeWhere(args.where, ctx);
-            return (target[prop] as (a: unknown) => unknown)(args);
+            return write(prop, args, ctx.companyId);
           };
         default:
           return Reflect.get(target, prop, recv);
@@ -309,8 +356,18 @@ function scopeDelegate(delegate: Record<string, unknown>, fixedId: number | null
   });
 }
 
-function wrapClient<T extends object>(client: T, fixedId: number | null): T {
-  return new Proxy(client, {
+const wrappedCompanyScope = new WeakMap<object, number | null>();
+
+/** Recover the tenant of a scoped client, including fixed-company background transactions. */
+export async function scopedCompanyId(client: object): Promise<number> {
+  if (!wrappedCompanyScope.has(client)) throw new Error("يلزم عميل قاعدة بيانات محصور بالشركة.");
+  const { companyId } = await resolveCtx(wrappedCompanyScope.get(client) ?? null);
+  if (!Number.isInteger(companyId) || companyId <= 0) throw new Error("اختر شركة أولًا.");
+  return companyId;
+}
+
+function wrapClient<T extends object>(client: T, fixedId: number | null, inTransaction = false): T {
+  const wrapped = new Proxy(client, {
     get(t, prop, recv) {
       if (prop === "$transaction") {
         const orig = (t as unknown as { $transaction: (...a: unknown[]) => unknown }).$transaction;
@@ -318,7 +375,7 @@ function wrapClient<T extends object>(client: T, fixedId: number | null): T {
           const cb = args[0];
           if (typeof cb === "function") {
             return orig.call(t, async (tx: unknown, ...rest: unknown[]) =>
-              (cb as (a: unknown, ...r: unknown[]) => unknown)(wrapClient(tx as object, fixedId), ...rest), args[1]);
+              (cb as (a: unknown, ...r: unknown[]) => unknown)(wrapClient(tx as object, fixedId, true), ...rest), args[1]);
           }
           // درس PATCH 500: الشكل المصفوفة $transaction([q1, q2]) عبر الغلاف يُنشئ
           // الاستعلامات فورًا خارج المعاملة (أسلوب الـasync wrapper) ثم يرفضها Prisma —
@@ -333,11 +390,13 @@ function wrapClient<T extends object>(client: T, fixedId: number | null): T {
       }
       const v = Reflect.get(t, prop, recv);
       if (typeof prop === "string" && TENANT_MODELS.has(prop) && v && typeof v === "object") {
-        return scopeDelegate(v as Record<string, unknown>, fixedId, prop);
+        return scopeDelegate(v as Record<string, unknown>, fixedId, prop, inTransaction ? t as unknown as PrismaClient : undefined);
       }
       return v;
     },
   });
+  wrappedCompanyScope.set(wrapped, fixedId);
+  return wrapped;
 }
 
 /** العميل المحمي — يُستخدم في كل المسارات كما كان (db.customer.findMany...) */

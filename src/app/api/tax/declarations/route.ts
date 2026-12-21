@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     );
     return ok({ declaration: dto });
   } catch (e) {
-    return jsonError(e instanceof Error ? e.message : "تعذر إنشاء المسودة.", 400);
+    const status = (e as { status?: number })?.status === 409 ? 409 : 400;
+    return jsonError(e instanceof Error ? e.message : "تعذر إنشاء المسودة.", status);
   }
 }
