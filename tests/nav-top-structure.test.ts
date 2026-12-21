@@ -80,11 +80,11 @@ describe("تغطية أقسام الشريط العلوي — لا بند يتي
 });
 
 describe("سقف الأقسام الظاهرة — الشريط لا يتضخم مهما كبر النظام", () => {
-  test("أقصى وحدة (المحاسبة 22 بندًا) تظهر في 7 أقسام — الاستثناء الموثق للجولة R1", () => {
+  test("أقصى وحدة (المحاسبة 23 بندًا) تظهر في 7 أقسام — الاستثناء الموثق للجولة R1", () => {
     const accounting = moduleById("accounting");
     // R1: كانت 16 بندًا في 6 أقسام — قسم «الإعدادات» الجديد (لوحة مجال المحاسبة
     // المنتقلة + قائمة «التهيئة» الفرعية) يرفع السقف إلى 7 بقرار المالك (وثّق الاستثناء).
-    expect(accounting.children.length).toBe(22);
+    expect(accounting.children.length).toBe(23);
     const sections = topSectionsFor(accounting, ALL_VISIBLE);
     expect(sections.length).toBe(7);
   });

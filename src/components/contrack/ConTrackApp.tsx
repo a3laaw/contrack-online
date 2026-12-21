@@ -45,6 +45,7 @@ import { OtherCompanyView } from "./OtherCompanyView";
 import { ChartOfAccountsView } from "./ChartOfAccountsView";
 import { JournalEntriesView } from "./JournalEntriesView";
 import { LedgerView } from "./LedgerView";
+import { AnnualObligationsView } from "./AnnualObligationsView";
 import { NumberingSequencesView } from "./NumberingSequencesView";
 import { FiscalPeriodsView } from "./FiscalPeriodsView";
 import { FinancialStatementsView } from "./FinancialStatementsView";
@@ -284,7 +285,8 @@ function AppRoot() {
         toast({ title: NAVIGATE_DENIED_MSG });
         return;
       }
-      if (viewRef.current === "settings" && child.view !== "settings" && settingsDirtyRef.current) {
+      if (((viewRef.current === "settings" && child.view !== "settings") ||
+          (viewRef.current === "annual-obligations" && child.view !== "annual-obligations")) && settingsDirtyRef.current) {
         setPendingNavChild(child);
         return;
       }
@@ -670,6 +672,7 @@ function AppRoot() {
         <JournalEntriesView user={user} onAuthError={onAuthError} perms={perms} presetQ={journalPresetQ} onConsumePresetQ={() => setJournalPresetQ(null)} />
       )}
       {view === "ledger" && <LedgerView user={user} onAuthError={onAuthError} />}
+      {view === "annual-obligations" && manager && <AnnualObligationsView key={user.companyId ?? 0} companyId={user.companyId ?? 0} onAuthError={onAuthError} onDirtyChange={handleSettingsDirty} />}
       {view === "numbering-sequences" && manager && <NumberingSequencesView companyId={user.companyId ?? 0} onAuthError={onAuthError} />}
       {view === "fiscal-close" && <FiscalPeriodsView user={user} onAuthError={onAuthError} />}
       {view === "financial-statements" && <FinancialStatementsView onAuthError={onAuthError} />}
@@ -781,7 +784,7 @@ function AppRoot() {
           <AlertDialogHeader>
             <AlertDialogTitle>تغييرات غير محفوظة في الإعدادات</AlertDialogTitle>
             <AlertDialogDescription>
-              لديك تعديلات لم تُحفظ بعد. «متابعة بلا حفظ» ستهجرها وتبدّل الشاشة، و«البقاء» يعيدك للإعدادات لحفظها أو تجاهلها من الشريط الثابت.
+              لديك تعديلات لم تُحفظ بعد. «متابعة بلا حفظ» ستهجرها وتبدّل الشاشة، و«البقاء» يعيدك للإعدادات لحفظها أو تجاهلها من داخل الصفحة.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

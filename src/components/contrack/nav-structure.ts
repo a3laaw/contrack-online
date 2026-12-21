@@ -414,6 +414,7 @@ export const NAV_MODULES: NavModule[] = [
       // placeholders: view شكلي يمرر النمط فحسب — البند معطل في القائمة ولا يُفتح (placeholder)
       { id: "cfg-taxes", label: "الضرائب", icon: Receipt, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
       { id: "cfg-fiscal-positions", label: "الأوضاع الضريبية", icon: Scale, view: "settings", placeholder: "تُفعّل في جولة التوطين", adminOnly: true, groupLabel: "التهيئة" },
+      { id: "annual-obligations", label: "الالتزامات السنوية", icon: FileStack, view: "annual-obligations", adminOnly: true, groupLabel: "التهيئة" },
       { id: "cfg-sequences", label: "تسلسل الأرقام", icon: ListChecks, view: "numbering-sequences", adminOnly: true, groupLabel: "التهيئة" },
     ],
     // الجلسة 15 — 16 بندًا ← 6 أقسام (أسوأ حالة أثقل وحدة — تبقى الشريط ثابت العرض)
@@ -428,7 +429,7 @@ export const NAV_MODULES: NavModule[] = [
       { id: "t-acc-billing", label: "الفوترة والبوابة", children: ["invoices", "gateway", "other-company"] },
       // R1 — «الإعدادات» + قائمة «التهيئة» الفرعية بمجموعتها (فاصل groupLabel):
       // إعدادات الوحدة ثم روابط التهيئة وplaceholdersها بالترتيب
-      { id: "t-acc-settings", label: "الإعدادات", children: ["acc-settings", "cfg-chart-of-accounts", "cfg-journals", "cfg-taxes", "cfg-fiscal-positions", "cfg-sequences"] },
+      { id: "t-acc-settings", label: "الإعدادات", children: ["acc-settings", "cfg-chart-of-accounts", "cfg-journals", "cfg-taxes", "cfg-fiscal-positions", "cfg-sequences", "annual-obligations"] },
     ],
   },
   {

@@ -249,8 +249,9 @@ describe("R1 المهمة 2 — قائمة «التهيئة» (Configuration) د
       "cfg-taxes",
       "cfg-fiscal-positions",
       "cfg-sequences",
+      "annual-obligations",
     ]);
-    const cfgIds = ["cfg-chart-of-accounts", "cfg-journals", "cfg-taxes", "cfg-fiscal-positions", "cfg-sequences"];
+    const cfgIds = ["cfg-chart-of-accounts", "cfg-journals", "cfg-taxes", "cfg-fiscal-positions", "cfg-sequences", "annual-obligations"];
     const cfg = cfgIds.map((id) => accounting.children.find((c) => c.id === id)!);
     expect(cfg.map((c) => c.label)).toEqual([
       "دليل الحسابات", // CoA
@@ -258,6 +259,7 @@ describe("R1 المهمة 2 — قائمة «التهيئة» (Configuration) د
       "الضرائب", // Taxes
       "الأوضاع الضريبية", // Fiscal Positions
       "تسلسل الأرقام", // Sequences — الخامس من تعداد المهمة
+      "الالتزامات السنوية",
     ]);
     // الروابط الأربعة الأولى (هيكل Odoo) بالترتيب الصحيح
     expect(cfg.slice(0, 4).map((c) => c.label)).toEqual([
@@ -278,6 +280,7 @@ describe("R1 المهمة 2 — قائمة «التهيئة» (Configuration) د
     }
     for (const c of cfg.slice(0, 2)) expect(c.placeholder).toBeUndefined();
     expect(cfg[4]).toMatchObject({ view: "numbering-sequences", adminOnly: true });
+    expect(cfg[5]).toMatchObject({ view: "annual-obligations", adminOnly: true });
     expect(cfg[4].placeholder).toBeUndefined();
   });
 
@@ -295,6 +298,7 @@ describe("R1 المهمة 2 — قائمة «التهيئة» (Configuration) د
       "cfg-taxes",
       "cfg-fiscal-positions",
       "cfg-sequences",
+      "annual-obligations",
     ]);
   });
 });
