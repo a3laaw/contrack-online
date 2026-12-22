@@ -8,6 +8,7 @@ import {
   Pencil,
   Trash2,
   ShieldCheck,
+  ListChecks,
   Loader2,
   Monitor,
   BarChart3,
@@ -55,6 +56,7 @@ import type {
 } from "./contrack-types";
 import { ROLE_LABEL, errMessage } from "./contrack-types";
 import { UserEditPage } from "./UserEditPage";
+import { PermissionSourcesDialog } from "./PermissionSourcesDialog";
 import { contractingEnabledPerms } from "./nav-perms";
 import { CONTRACTING_PERM_KEYS } from "@/lib/permissions-catalog";
 
@@ -79,6 +81,11 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
   const [userPage, setUserPage] = React.useState<{ editing: UserListItem | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<UserListItem | null>(null);
   const [permsId, setPermsId] = React.useState<number | null>(null);
+  const companyId = user.companyId ?? 0;
+  const sourcesScope = user.role === "admin" && companyId > 0 && user.homeCompanyId === companyId
+    ? `${user.id}:${companyId}` : null;
+  const [sources, setSources] = React.useState<{ scope: string; id: number; opener: HTMLButtonElement } | null>(null);
+  React.useEffect(() => { setSources(null); }, [sourcesScope]);
 
   const fail = React.useCallback(
     (e: unknown, title: string) => {
@@ -182,6 +189,12 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
                         <Button variant="ghost" size="icon" className="size-8" onClick={() => setPermsId(u.id)} aria-label="الصلاحيات">
                           <ShieldCheck className="size-4" />
                         </Button>
+                        {sourcesScope && u.role !== "developer" && (
+                          <Button variant="ghost" size="icon" className="size-8" title="مصادر الصلاحيات" aria-label="مصادر الصلاحيات"
+                            onClick={(e) => setSources({ scope: sourcesScope, id: u.id, opener: e.currentTarget })}>
+                            <ListChecks className="size-4" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -236,6 +249,13 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
+                {sourcesScope && u.role !== "developer" && (
+                  <Button variant="ghost" size="sm" className="mt-1 h-9 w-full gap-1.5 text-muted-foreground"
+                    onClick={(e) => setSources({ scope: sourcesScope, id: u.id, opener: e.currentTarget })}>
+                    <ListChecks className="size-4" />
+                    مصادر الصلاحيات
+                  </Button>
+                )}
               </Card>
             ))}
           </div>
@@ -266,6 +286,11 @@ export function UsersView({ user, onAuthError }: UsersViewProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {sources && sources.scope === sourcesScope && (
+        <PermissionSourcesDialog key={`${sources.scope}:${sources.id}`} companyId={companyId} targetId={sources.id} opener={sources.opener}
+          onClose={() => setSources(null)} onAuthError={onAuthError} />
+      )}
 
       {/* الصلاحيات */}
       {permsId !== null && (

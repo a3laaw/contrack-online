@@ -1,6 +1,7 @@
 import "server-only";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import {
   PERMISSIONS,
@@ -132,11 +133,13 @@ export async function hasPermission(userId: number, role: string, permKey: strin
 }
 
 /** خريطة صلاحيات كاملة لمستخدم (لبناء القائمة وAppShell) — استعلام واحد + افتراضيات الدور */
-export async function permsForUser(userId: number, role: string): Promise<Record<string, boolean>> {
+export async function permsForUser(
+  userId: number, role: string, reader: Pick<Prisma.TransactionClient, "userPermission"> = db,
+): Promise<Record<string, boolean>> {
   if (isSuperRole(role)) {
     return Object.fromEntries(PERMISSIONS.map((p) => [p.key, true]));
   }
-  const rows = await db.userPermission.findMany({ where: { userId }, select: { permKey: true, allowed: true } });
+  const rows = await reader.userPermission.findMany({ where: { userId }, select: { permKey: true, allowed: true } });
   const custom = new Map(rows.map((r) => [r.permKey, r.allowed]));
   return Object.fromEntries(
     PERMISSIONS.map((p) => [p.key, custom.has(p.key) ? (custom.get(p.key) as boolean) : roleDefaultAllowed(role, p.key)])
