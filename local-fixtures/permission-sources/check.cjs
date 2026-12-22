@@ -52,7 +52,7 @@ async function checkBrowser() {
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true });
     const writes = [];
-    page.on('request', (r) => { if (/\/api\/users(?:\/|$)/.test(r.url()) && r.method() !== 'GET') writes.push(r.method()); });
+    page.on('request', (r) => { if (/\/api\//.test(r.url()) && !r.url().endsWith('/api/auth/login') && r.method() !== 'GET') writes.push(r.method()); });
     if (process.env.MOUNTED_VIEW === '1') {
       const r = await page.request.post(base + '/api/auth/login', { data: { username: 'sourcesadmin', password } });
       assert.equal(r.status(), 200);
@@ -78,6 +78,20 @@ async function checkBrowser() {
     assert.equal(await dialog.getByRole('switch').count(), 0);
     await dialog.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished.catch(() => undefined))));
     await page.screenshot({ path: '/downloads/ct-permission-sources-desktop.png', animations: 'disabled' });
+    const simulate = dialog.getByRole('button', { name: 'محاكاة أثر الصلاحيات', exact: true });
+    const summary = dialog.locator('[data-whatif-summary]');
+    await simulate.click();
+    await entry.locator('select').selectOption('allow');
+    await entry.locator('[data-whatif-effect="gained"]').waitFor();
+    assert.match(await summary.textContent(), /سماح جديد: 1/);
+    assert.equal(await entry.getByText('غير مسموح', { exact: true }).count(), 1);
+    await dialog.getByRole('checkbox', { name: 'عرض المقترحات فقط' }).check();
+    assert.equal(await dialog.locator('[data-permission-key]').count(), 1);
+    assert.equal(await dialog.getByRole('button', { name: /حفظ/ }).count(), 0);
+    await page.screenshot({ path: '/downloads/ct-permission-whatif-desktop.png', animations: 'disabled' });
+    await dialog.getByRole('button', { name: 'مسح المقترحات' }).click();
+    assert.match(await summary.textContent(), /سماح جديد: 0/);
+    assert.equal(await entry.locator('select').inputValue(), 'unchanged');
     await page.keyboard.press('Escape');
     await staffButton().filter({ visible: true }).waitFor();
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'مصادر الصلاحيات');
@@ -94,6 +108,13 @@ async function checkBrowser() {
     assert.equal(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().width <= innerWidth), true);
     await dialog.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished.catch(() => undefined))));
     await page.screenshot({ path: '/downloads/ct-permission-sources-mobile.png', animations: 'disabled' });
+    await simulate.tap();
+    await entry.locator('select').selectOption('allow');
+    await dialog.getByRole('checkbox', { name: 'عرض المقترحات فقط' }).check();
+    await entry.locator('[data-whatif-effect="gained"]').waitFor();
+    await page.screenshot({ path: '/downloads/ct-permission-whatif-mobile.png', animations: 'disabled' });
+    await dialog.getByRole('button', { name: 'الخروج من المحاكاة' }).tap();
+    assert.equal(await dialog.locator('select').count(), 0);
     const close = dialog.getByRole('button', { name: 'إغلاق', exact: true });
     const list = dialog.getByRole('region', { name: 'قائمة مصادر الصلاحيات' });
     const topBefore = await close.boundingBox();
@@ -107,9 +128,16 @@ async function checkBrowser() {
     await page.waitForFunction(() => document.activeElement?.closest('[data-slot="card"]')?.textContent.includes('sourcesstaff'));
     await mobileOpener.tap();
     await close.waitFor();
+    await simulate.tap();
+    assert.equal(await entry.locator('select').inputValue(), 'unchanged');
+    await dialog.getByRole('button', { name: 'الخروج من المحاكاة' }).tap();
+    await close.focus();
     await page.keyboard.press('Tab');
+    assert.equal(await list.evaluate(e => e === document.activeElement), true);
     await page.keyboard.press('Tab');
-    assert.equal(await close.evaluate((e) => e === document.activeElement), true);
+    assert.equal(await simulate.evaluate(e => e === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await close.evaluate(e => e === document.activeElement), true);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.deepEqual(writes, []);
@@ -161,5 +189,5 @@ async function checkBrowser() {
   if (process.env.WITHOUT_BROWSER === '1') return;
   await checkBrowser();
   assert.equal(await digest(), before);
-  console.log(JSON.stringify({ browser: 'PASS', actualUsersView: true, fullSettingsShell: process.env.MOUNTED_VIEW !== '1', rtlDesktopMobile: true, touchCloseAfterFullScroll: true, escapeBackdropFocus: true, oldBehaviorUnchanged: true, noWrites: true }));
+  console.log(JSON.stringify({ browser: 'PASS', actualUsersView: true, fullSettingsShell: process.env.MOUNTED_VIEW !== '1', rtlDesktopMobile: true, whatIfDesktopMobile: true, whatIfResetAndScope: true, touchCloseAfterFullScroll: true, escapeBackdropFocus: true, oldBehaviorUnchanged: true, noWrites: true }));
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => db.$disconnect());

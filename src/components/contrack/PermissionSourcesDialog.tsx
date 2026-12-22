@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { previewPermissionImpact, type PermissionWhatIfChange } from "@/lib/permission-impact-preview";
 import type { PermissionArea, PermissionSourcesSnapshot } from "@/lib/permission-sources";
 import { ApiError, apiFetch } from "./api";
 import { ROLE_LABEL } from "./contrack-types";
@@ -18,6 +19,9 @@ const sourceLabel = { explicit: "تخصيص للمستخدم", default: "افت�
 type Props = { companyId: number; targetId: number; opener: HTMLButtonElement; onClose: () => void; onAuthError: () => void };
 export function PermissionSourcesDialog({ companyId, targetId, opener, onClose, onAuthError }: Props) {
   const [snapshot, setSnapshot] = React.useState<PermissionSourcesSnapshot | null>(null);
+  const [whatIf, setWhatIf] = React.useState(false);
+  const [changes, setChanges] = React.useState<PermissionWhatIfChange[]>([]);
+  const [changesOnly, setChangesOnly] = React.useState(false);
   const [error, setError] = React.useState("");
   React.useEffect(() => {
     let current = true;
@@ -34,6 +38,25 @@ export function PermissionSourcesDialog({ companyId, targetId, opener, onClose, 
       });
     return () => { current = false; };
   }, [companyId, targetId, onAuthError]);
+
+  const scoped = snapshot?.companyId === companyId && snapshot.user.id === targetId ? snapshot : null;
+  const impact = whatIf && scoped ? previewPermissionImpact(scoped, { companyId, userId: targetId }, changes) : null;
+  const counts = impact?.rows.reduce((n, row) => { n[row.effect] += 1; return n; },
+    { gained: 0, lost: 0, "source-only": 0, unchanged: 0 });
+  const impactByKey = new Map(impact?.rows.map(row => [row.key, row]));
+  const stageByKey = new Map(changes.map(row => [row.key, row.explicit]));
+  const effects = { gained: "سماح جديد", lost: "فقدان السماح", "source-only": "تغيّر المصدر فقط", unchanged: "بلا تغيير" };
+  function setStage(key: string, value: string) {
+    setChanges(previous => {
+      const rest = previous.filter(change => change.key !== key);
+      return value === "unchanged" ? rest : [...rest, { key, explicit: value === "default" ? null : value === "allow" }];
+    });
+  }
+  function toggleMode() {
+    setChanges([]);
+    setChangesOnly(false);
+    setWhatIf(!whatIf);
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -58,20 +81,35 @@ export function PermissionSourcesDialog({ companyId, targetId, opener, onClose, 
         </DialogHeader>
         <div role="region" aria-label="قائمة مصادر الصلاحيات" tabIndex={0}
           className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:px-6">
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !snapshot ? (
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !scoped ? (
           <p role="status" className="text-sm text-muted-foreground">جارٍ قراءة مصادر الصلاحيات…</p>
         ) : (
           <div className="min-w-0 space-y-4" data-permission-sources>
             <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-sm">
-              <p className="break-words font-medium">{snapshot.user.fullName || snapshot.user.username}</p>
-              <p className="text-muted-foreground">{ROLE_LABEL[snapshot.user.role] || snapshot.user.role} · {snapshot.user.active ? "حساب نشط" : "حساب معطّل"}</p>
+              <p className="break-words font-medium">{scoped.user.fullName || scoped.user.username}</p>
+              <p className="text-muted-foreground">{ROLE_LABEL[scoped.user.role] || scoped.user.role} · {scoped.user.active ? "حساب نشط" : "حساب معطّل"}</p>
               <p className="text-xs text-muted-foreground">حالة النشاط مستقلة عن نتيجة المفتاح. السجلات والتقارير تخضع لضوابطها على الخادم.</p>
             </div>
+            <section aria-label="محاكاة أثر الصلاحيات" className="space-y-2 rounded-lg border p-3 text-sm">
+              <Button type="button" variant="outline" className="min-h-11" aria-pressed={whatIf} onClick={toggleMode}>
+                {whatIf ? "الخروج من المحاكاة" : "محاكاة أثر الصلاحيات"}
+              </Button>
+              {counts && <>
+                <p>محاكاة فقط لهذا المستخدم. لا حفظ ولا تغيير للصلاحيات، ولا ضمان للوصول للسجلات.</p>
+                <p role="status" data-whatif-summary>سماح جديد: {counts.gained} · فقدان السماح: {counts.lost} · تغيّر المصدر فقط: {counts["source-only"]}</p>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={changesOnly} onChange={e => setChangesOnly(e.target.checked)} /> عرض المقترحات فقط</label>
+                  <Button type="button" variant="ghost" className="min-h-11" disabled={!changes.length} onClick={() => { setChanges([]); setChangesOnly(false); }}>مسح المقترحات</Button>
+                </div>
+                {changesOnly && changes.length === 0 && <p>لا توجد مقترحات لعرضها.</p>}
+              </>}
+            </section>
             {areas.map(([id, title]) => {
-              const entries = snapshot.entries.filter((entry) => entry.area === id);
-              const status = id === "contracting" ? archiveLabel[snapshot.activity.contracting]
+              const entries = scoped.entries.filter((entry) => entry.area === id && (!whatIf || !changesOnly || stageByKey.has(entry.key)));
+              if (!entries.length && whatIf && changesOnly) return null;
+              const status = id === "contracting" ? archiveLabel[scoped.activity.contracting]
                 : id === "legacy" ? "تختلف حسب الشاشة أو الإجراء"
-                  : snapshot.activity[id] ? "مفعّل للشركة" : "غير مفعّل للشركة";
+                  : scoped.activity[id] ? "مفعّل للشركة" : "غير مفعّل للشركة";
               return (
                 <section key={id} aria-label={title} className="rounded-lg border">
                   <div className="flex flex-wrap items-center justify-between gap-1 rounded-t-lg bg-muted/40 px-3 py-2">
@@ -79,8 +117,11 @@ export function PermissionSourcesDialog({ companyId, targetId, opener, onClose, 
                     <span className="text-xs text-muted-foreground">{status}</span>
                   </div>
                   <ul className="divide-y">
-                    {entries.map((entry) => (
-                      <li key={entry.key} data-permission-key={entry.key} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                    {entries.map((entry) => {
+                      const row = impactByKey.get(entry.key);
+                      const staged = stageByKey.get(entry.key);
+                      return (
+                      <li key={entry.key} data-permission-key={entry.key} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-3 py-2 text-sm">
                         <span className="min-w-0 break-words">{entry.label}</span>
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <Badge variant={entry.allowed ? "secondary" : "outline"}>{entry.allowed ? "مسموح" : "غير مسموح"}</Badge>
@@ -89,8 +130,22 @@ export function PermissionSourcesDialog({ companyId, targetId, opener, onClose, 
                             <span className="text-xs text-muted-foreground">{entry.stored ? "سماح محفوظ" : "منع محفوظ"} غير مطبّق هنا</span>
                           )}
                         </span>
+                        {row && <div className="w-full space-y-2 rounded-md bg-muted/30 p-2">
+                          <label className="flex flex-wrap items-center gap-2">
+                            <span>المقترح</span>
+                            <select aria-label={`المقترح: ${entry.label}`} className="min-h-11 min-w-0 max-w-full rounded border bg-background px-2"
+                              value={staged === undefined ? "unchanged" : staged === null ? "default" : staged ? "allow" : "deny"}
+                              onChange={event => setStage(entry.key, event.target.value)}>
+                              <option value="unchanged">بدون مقترح</option>
+                              <option value="allow">سماح صريح</option>
+                              <option value="deny">منع صريح</option>
+                              <option value="default">إزالة التخصيص والرجوع للدور</option>
+                            </select>
+                          </label>
+                          <p data-whatif-effect={row.effect}>المحاكاة: {row.simulated.allowed ? "مسموح" : "غير مسموح"} · {sourceLabel[row.simulated.source]} · {effects[row.effect]}</p>
+                        </div>}
                       </li>
-                    ))}
+                    );})}
                   </ul>
                 </section>
               );
